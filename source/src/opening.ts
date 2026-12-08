@@ -32,7 +32,7 @@ export class Opening {
   private L = new THREE.Vector3(); private patrol: Enemy[] = []; private victim: Enemy | null = null;
   private slowT = 0; private cutDone = false; private subT = 0; private lastLine = -1; private said = new Set<string>();
   private camFrom = new THREE.Vector3(); private look = new THREE.Vector3(); private v = new THREE.Vector3();
-  constructor(private game: Game, private camera: THREE.PerspectiveCamera, private post: Post, private CAM: THREE.Vector3, env: THREE.Texture | null, private quality: 'high' | 'low', private done: (landed: boolean) => void) {
+  constructor(private game: Game, private camera: THREE.PerspectiveCamera, private post: Post, private CAM: THREE.Vector3, env: THREE.Texture | null, private quality: 'high' | 'low', private lite: boolean, renderer: THREE.WebGLRenderer, private done: (landed: boolean) => void) {
     // ---- the launch deck
     const hs = this.hs; hs.background = nightSky(); hs.environment = env; hs.environmentIntensity = 0.12;
     hs.fog = new THREE.Fog(0x05060c, 40, 140);
@@ -49,24 +49,44 @@ export class Opening {
       // fallback deck if the set failed to load
       const f = new THREE.Mesh(new THREE.BoxGeometry(16, 0.3, 64), new THREE.MeshStandardMaterial({ color: 0x3a3e46 })); f.position.set(0, -0.15, 26); hs.add(f);
     }
-    for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xffe6c8, 55, 26, 1.5); l.position.set(0, 9, -2 + i * 13); hs.add(l); }
-    for (const sx of [-1, 1]) { const l = new THREE.PointLight(0xff2010, 30, 30, 1.6); l.position.set(sx * 6, 2, 20); hs.add(l); this.redL.push(l); }
-    const spot = new THREE.SpotLight(0xcfe0ff, 260, 40, 0.42, 0.6, 1.4); spot.position.set(3, 12, 10); spot.target.position.set(0, 2, 2); hs.add(spot, spot.target);
+    if (lite) {
+      // light version (touch devices): every light costs every pixel, so 2 lights and a brighter sky fill instead of 8
+      hs.add(new THREE.HemisphereLight(0x5a6a90, 0x141416, 0.6));
+      const key = new THREE.PointLight(0xffe6c8, 140, 70, 1.2); key.position.set(2, 10, 6); hs.add(key);
+      const red = new THREE.PointLight(0xff2010, 45, 40, 1.4); red.position.set(0, 2, 20); hs.add(red); this.redL.push(red);
+    } else {
+      for (let i = 0; i < 5; i++) { const l = new THREE.PointLight(0xffe6c8, 55, 26, 1.5); l.position.set(0, 9, -2 + i * 13); hs.add(l); }
+      for (const sx of [-1, 1]) { const l = new THREE.PointLight(0xff2010, 30, 30, 1.6); l.position.set(sx * 6, 2, 20); hs.add(l); this.redL.push(l); }
+      const spot = new THREE.SpotLight(0xcfe0ff, 260, 40, 0.42, 0.6, 1.4); spot.position.set(3, 12, 10); spot.target.position.set(0, 2, 2); hs.add(spot, spot.target);
+    }
     this.shuttle = cine('shuttle'); if (this.shuttle) { this.shuttle.position.set(0, 0, 2); hs.add(this.shuttle); }
     for (const [name, x, z, ry] of [['crewA', -4.2, 7, 0.5], ['crewB', 4.6, 10, -0.8], ['crewA', 5.2, 4, -1.9]] as const) {
       const c = cine(name); if (!c) continue; c.position.set(x, 0, z); c.rotation.y = ry; hs.add(c); this.crew.push(c);
       c.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && /wand/.test(m.name)) m.material = new THREE.MeshBasicMaterial({ color: 0xff9a30 }); });
     }
     this.hm = new Mech('kestrel', HERO); this.hm.root.position.set(0, 0.45, 2); hs.add(this.hm.root);
-    this.hfx = new Fx(hs, quality); this.hfx.setScale(game.fx.boom.mat.uniforms.uScale.value);
+    this.hfx = new Fx(hs, lite ? 'low' : quality); this.hfx.setScale(game.fx.boom.mat.uniforms.uScale.value);
     // ---- the drop site and the patrol waiting on it
     this.L.set(game.p.x, 0, game.p.z);
     // ---- the overlay
     ($('opEyes') as HTMLImageElement).src = eyesImg; ($('opFace') as HTMLImageElement).src = faceImg;
     $('opening').className = 'on'; $('opBoot').innerHTML = ''; $('opSub').textContent = '';
     $('cine').classList.add('on'); $('cinetext').innerHTML = '';
+    this.makePod();
+    // compile every shader now, while the screen is still black, instead of stalling at each cut
+    try { renderer.compile(hs, camera); renderer.compile(game.scene, camera); } catch { /* compile is only a head start */ }
+    if (this.pod) this.pod.visible = false;
     game.p.mech.root.visible = false; game.p.inv = 999;
     audio.song(null);
+  }
+
+  private makePod() {
+    const g = this.game;
+    this.pod = cine('pod');
+    if (this.pod) {
+      g.scene.add(this.pod); this.pod.position.set(this.L.x, 0, this.L.z + 30);
+      this.pod.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.name === 'podglow') { this.podGlow = new THREE.MeshBasicMaterial({ color: 0xff5010, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }); m.material = this.podGlow; } else if (m.isMesh) { const mm = (m.material as THREE.MeshStandardMaterial).clone(); mm.emissive = new THREE.Color(0x401008); m.material = mm; } });
+    }
   }
 
   private sub(id: string, who: string, line: string) {
@@ -150,9 +170,9 @@ export class Opening {
     if (t > T.launch - 0.9 && this.once('launchcall')) { this.sub('o1', 'CHIEF OKAFOR', 'Kestrel, LAUNCH!'); audio.play('catapult', 1); }
     if (lt > 0) {
       // rail sparks, blast smoke off the deflector, the frame's jets at full
-      for (let i = 0; i < 3; i++) this.hfx.glow.emit((Math.random() - 0.5) * 0.6, 0.15, z - 1.8, (Math.random() - 0.5) * 6, 1 + Math.random() * 3, -10 - Math.random() * 10, 0.4, 0.35, 0.1, 0xffe0a0, 0xff6010, 1, 1, -14);
+      for (let i = 0; i < (this.lite ? 1 : 3); i++) this.hfx.glow.emit((Math.random() - 0.5) * 0.6, 0.15, z - 1.8, (Math.random() - 0.5) * 6, 1 + Math.random() * 3, -10 - Math.random() * 10, 0.4, 0.35, 0.1, 0xffe0a0, 0xff6010, 1, 1, -14);
       for (const f of m.flames) { f.getWorldPosition(this.v); this.hfx.thrust(this.v.x, this.v.y, this.v.z, 0, -8, 0, -1, 1); }
-      if (Math.random() < 0.6) this.hfx.cel.emit((Math.random() - 0.5) * 4, 0.5, z - 3, (Math.random() - 0.5) * 3, 1.5, -3, 1.6, 1.4, 4, 0xd8d4d0, 0x6a6670, 0.7, 1.2, 0.2);
+      if (Math.random() < (this.lite ? 0.3 : 0.6)) this.hfx.cel.emit((Math.random() - 0.5) * 4, 0.5, z - 3, (Math.random() - 0.5) * 3, 1.5, -3, 1.6, 1.4, 4, 0xd8d4d0, 0x6a6670, 0.7, 1.2, 0.2);
       if (this.once('launchboom')) { this.hfx.flashLight(0, 2, z, 0x9fd8ff, 30, 0.5); }
     }
     // cameras: the eye close-up, the wide deck, the chase out of the bay
@@ -185,11 +205,7 @@ export class Opening {
     for (const e of [this.victim, ...this.patrol]) { e.yaw = Math.PI; e.hx = e.x; e.hz = e.z; }
     // park the (hidden) Kestrel behind the drop site until it lands
     p.x = L.x; p.z = L.z + 46; p.vx = p.vz = 0;
-    this.pod = cine('pod');
-    if (this.pod) {
-      g.scene.add(this.pod);
-      this.pod.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && m.name === 'podglow') { this.podGlow = new THREE.MeshBasicMaterial({ color: 0xff5010, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }); m.material = this.podGlow; } else if (m.isMesh) { const mm = (m.material as THREE.MeshStandardMaterial).clone(); mm.emissive = new THREE.Color(0x401008); m.material = mm; } });
-    }
+    if (this.pod) this.pod.visible = true;
     this.podPos.set(L.x + 46, 150, L.z - 70); this.podVel.set(-26, -44, 38).multiplyScalar(0.95);
     audio.play('surge', 0.8, 0.6); audio.song('zone');
     this.sub('o2', 'CHIEF OKAFOR', 'Re-entry looks good. Shell separation on my mark.');
@@ -211,9 +227,9 @@ export class Opening {
       }
       if (this.podGlow) this.podGlow.opacity = 0.7 + Math.random() * 0.3;
       const dir = this.podVel.clone().normalize(), hx = this.podPos.x + dir.x * 0.3, hy = this.podPos.y + dir.y * 0.3, hz = this.podPos.z + dir.z * 0.3;
-      for (let i = 0; i < 3; i++) g.fx.fire.emit(hx + (Math.random() - 0.5) * 3, hy + (Math.random() - 0.5) * 2, hz + (Math.random() - 0.5) * 3, -this.podVel.x * 0.35, -this.podVel.y * 0.35, -this.podVel.z * 0.35, 0.35 + Math.random() * 0.2, 3, 1.2, 0xfff0a0, 0xd03010, 1, 1.5, 0);
+      for (let i = 0; i < (this.lite ? 1 : 3); i++) g.fx.fire.emit(hx + (Math.random() - 0.5) * 3, hy + (Math.random() - 0.5) * 2, hz + (Math.random() - 0.5) * 3, -this.podVel.x * 0.35, -this.podVel.y * 0.35, -this.podVel.z * 0.35, 0.35 + Math.random() * 0.2, 3, 1.2, 0xfff0a0, 0xd03010, 1, 1.5, 0);
       g.fx.glow.emit(hx, hy, hz, 0, 0, 0, 0.1, 9, 6, 0xffb060, 0xff4010, 0.8);
-      if (Math.random() < 0.8) g.fx.cel.emit(this.podPos.x - dir.x * 4, this.podPos.y - dir.y * 4, this.podPos.z - dir.z * 4, -this.podVel.x * 0.1, -this.podVel.y * 0.1, -this.podVel.z * 0.1, 2.2 + Math.random(), 2.4, 6, 0x6a5a5a, 0x2a2630, 0.8, 0.6, 0.1);
+      if (Math.random() < (this.lite ? 0.4 : 0.8)) g.fx.cel.emit(this.podPos.x - dir.x * 4, this.podPos.y - dir.y * 4, this.podPos.z - dir.z * 4, -this.podVel.x * 0.1, -this.podVel.y * 0.1, -this.podVel.z * 0.1, 2.2 + Math.random(), 2.4, 6, 0x6a5a5a, 0x2a2630, 0.8, 0.6, 0.1);
       // camera: flying alongside, the moon and the Dry Sea beyond
       const pk = (t - T.pod) / (T.blow - T.pod);
       cam.position.set(this.podPos.x - 19 + pk * 4, this.podPos.y + 1 + pk * 6, this.podPos.z + 14 - pk * 2);
@@ -232,10 +248,10 @@ export class Opening {
       m.animate(dt, 0, true, 0, 0); m.flare = Math.max(m.flare, brake ? 1 : 0.3);
       for (const f of m.flames) f.scale.set(1.2 + (brake ? 0.5 : 0), 1.6 + (brake ? 1.4 : 0), 1.2 + (brake ? 0.5 : 0));
       if (Math.random() < 0.8) g.fx.thrust(x, y + 1.5, z + 0.5, 0, 0);
-      if (brake && y < 14) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28; g.fx.dust(L.x + Math.sin(a) * 2, L.z + Math.cos(a) * 2, Math.sin(a) * 10, Math.cos(a) * 10, 1.1); }
+      if (brake && y < 14) for (let i = 0; i < (this.lite ? 1 : 3); i++) { const a = Math.random() * 6.28; g.fx.dust(L.x + Math.sin(a) * 2, L.z + Math.cos(a) * 2, Math.sin(a) * 10, Math.cos(a) * 10, 1.1); }
       if (brake && this.once('brake')) audio.play('dash', 0.9, 0.7);
       // the flying shell pieces
-      for (const f of this.flying) { f.v.y -= 22 * dt; f.o.position.addScaledVector(f.v, dt); f.o.rotation.x += f.spin.x * dt; f.o.rotation.z += f.spin.z * dt; if (Math.random() < 0.4) g.fx.cel.emit(f.o.position.x, f.o.position.y, f.o.position.z, 0, 0.5, 0, 1.2, 0.8, 2.4, 0x5a4e52, 0x2a2630, 0.7, 1, 0); }
+      for (const f of this.flying) { f.v.y -= 22 * dt; f.o.position.addScaledVector(f.v, dt); f.o.rotation.x += f.spin.x * dt; f.o.rotation.z += f.spin.z * dt; if (Math.random() < (this.lite ? 0.15 : 0.4)) g.fx.cel.emit(f.o.position.x, f.o.position.y, f.o.position.z, 0, 0.5, 0, 1.2, 0.8, 2.4, 0x5a4e52, 0x2a2630, 0.7, 1, 0); }
       // camera: from beside the pod round to the play camera over the drop site
       const ck = ease((t - T.blow) / (T.land - T.blow - 0.25));
       const tx = L.x + this.CAM.x, ty = this.CAM.y, tz = L.z + this.CAM.z;
@@ -273,7 +289,7 @@ export class Opening {
     m.root.position.set(L.x, 0, L.z); m.root.rotation.y = Math.PI; m.crouch = 1.4;
     for (const f of m.flames) f.scale.set(1, 1, 1);
     audio.play('thud'); audio.play('boom', 0.7, 1.1); g.shake = 1; this.post.flash = 0.6;
-    for (let i = 0; i < 28; i++) { const a = (i / 28) * 6.28; g.fx.dust(L.x + Math.sin(a) * 1.5, L.z + Math.cos(a) * 1.5, Math.sin(a) * 18, Math.cos(a) * 18, 2); }
+    const nd = this.lite ? 14 : 28; for (let i = 0; i < nd; i++) { const a = (i / nd) * 6.28; g.fx.dust(L.x + Math.sin(a) * 1.5, L.z + Math.cos(a) * 1.5, Math.sin(a) * 18, Math.cos(a) * 18, 2); }
     g.fx.shockwave(L.x, 0.5, L.z, 1.2); g.fx.shock.push({ x: L.x, z: L.z, t: 0, max: 0.6, r: 14 });
     // the GRAUL under the feet is crushed flat
     const v = this.victim;

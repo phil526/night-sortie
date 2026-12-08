@@ -284,7 +284,11 @@ export class Game {
       }
     }
     p.boostPrev = inp.boost;
+    const wasBoosting = p.boosting;
     p.boosting = wantBoost && p.boost > 0;
+    // 0.13.0 recorded jets: an ignition roar as the boost lights, then a held thruster loop while it burns (and while hovering)
+    if (p.boosting && !wasBoosting) audio.play('boostOn', 0.8, 0.95 + Math.random() * 0.1);
+    audio.hold('jetLoop', p.dead ? 0 : p.boosting ? 1 : p.air && inp.hop ? 0.6 : 0, p.boosting ? 1 : 0.85);
     if (p.boosting) { p.boost -= 26 * dt; p.boostIdle = 0; p.boostRun += dt; if (p.boost <= 0) { p.boost = 0; p.overheat = 1.3; audio.play('alarm', 0.5); m.puff = true; m.heat = 1; } }
     else if (p.boostRun > 0) { if (p.boostRun > 0.8) { m.heat = Math.max(m.heat, Math.min(1, 0.5 + p.boostRun * 0.25)); audio.play('zap', 0.15, 0.4); } p.boostRun = 0; }
     else { p.boostIdle += dt; if (p.boostIdle > 0.45) p.boost = Math.min(p.boostCap, p.boost + 38 * (1 + st.boostRegen / 100) * dt); }
@@ -416,7 +420,7 @@ export class Game {
       if (p.repairT > 0) { const k = 0.5 + Math.sin(this.t * 22) * 0.5; if (m.flash <= 0) m.mat.emissive.setRGB(0.012 * k, 0.05 * k, 0.12 * k); p.repairGlow = true;
         if (Math.random() < 0.6) { const a = Math.random() * 6.28; this.fx.glow.emit(p.x + Math.sin(a) * 1.6, 0.3, p.z + Math.cos(a) * 1.6, 0, 3.5 + Math.random() * 2, 0, 0.6, 0.5, 0.15, 0xa0e8ff, 0x3080ff, 0.9, 0.5); } }
       else if (p.repairGlow) { p.repairGlow = false; if (m.flash <= 0) m.mat.emissive.setHex(0); this.fx.flashLight(p.x, 3, p.z, 0x80c8ff, 6, 0.4); for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28; this.fx.glow.emit(p.x, 1.5, p.z, Math.sin(a) * 6, 1, Math.cos(a) * 6, 0.4, 0.6, 0.2, 0xc0f0ff, 0x4090ff, 1, 3); } } }
-    if (!p.boosting && sp > 3 && Math.sin(m.phase) * Math.sin(m.phase - dt * 8) < 0) audio.play('thud', 0.25, 1.2);
+    if (!p.boosting && sp > 3 && Math.sin(m.phase) * Math.sin(m.phase - dt * 8) < 0) audio.play('step', 0.7, 0.9 + Math.random() * 0.2);
     void ox; void oz;
     // ---- rifle
     p.fireCd -= dt;
@@ -526,7 +530,7 @@ export class Game {
       const key: keyof typeof fd = Math.random() < 0.25 ? 'legs' : Math.abs(rel) < 0.8 ? (Math.random() < 0.35 ? 'head' : 'torso') : Math.abs(rel) > 2.3 ? 'pack' : rel > 0 ? 'armR' : 'armL';
       fd[key] = Math.min(1, fd[key] + k); }
     this.onHurt(dmg);
-    audio.play('hit', 0.9, 0.7);
+    audio.play('hit', 0.9, 0.7); audio.play('hurt', Math.min(1, 0.4 + dmg / 150));
     this.shake = Math.max(this.shake, Math.min(0.6, dmg / 120));
     if (p.ap <= 0) {
       p.ap = 0; p.dead = true;
@@ -727,8 +731,8 @@ export class Game {
     if (e.dead) return;
     if (!e.aggro) this.alert(e);
     if (e.shield > 0 && e.shieldMesh) shieldHit(e.shieldMesh, this.p.x - e.x, 1.2, this.p.z - e.z, this.t);
-    if (e.shield > 0 && e.misOnly && !mis) { if (Math.random() < 0.3) { this.fx.sparks(e.x, 3, e.z, 3, 0xff8060); audio.play('hit', 0.3, 1.6); } return; }
-    if (e.shield > 0) { const s = Math.min(e.shield, dmg * (melee ? 1.5 : 1)); e.shield -= s; dmg -= s; if (e.shield <= 0) { const sc = e.shieldMesh ? ((e.shieldMesh.material as THREE.ShaderMaterial).uniforms?.uCol?.value as THREE.Color | undefined)?.getHex() ?? 0x80c0ff : 0x80c0ff; this.fx.shatter(e.x, 2, e.z, e.radius * 2.1, sc); this.fx.sparks(e.x, 2, e.z, 16, 0x80c0ff); audio.play('zap'); audio.play('fizz', 0.5, 1.4); this.shake = Math.max(this.shake, 0.3); } if (dmg <= 0) return; }
+    if (e.shield > 0 && e.misOnly && !mis) { if (Math.random() < 0.3) { this.fx.sparks(e.x, 3, e.z, 3, 0xff8060); audio.play('shield', 0.6, 1 + Math.random() * 0.2); } return; }
+    if (e.shield > 0) { audio.play('shield', 0.5, 0.9 + Math.random() * 0.2); const s = Math.min(e.shield, dmg * (melee ? 1.5 : 1)); e.shield -= s; dmg -= s; if (e.shield <= 0) { const sc = e.shieldMesh ? ((e.shieldMesh.material as THREE.ShaderMaterial).uniforms?.uCol?.value as THREE.Color | undefined)?.getHex() ?? 0x80c0ff : 0x80c0ff; this.fx.shatter(e.x, 2, e.z, e.radius * 2.1, sc); this.fx.sparks(e.x, 2, e.z, 16, 0x80c0ff); audio.play('zap'); audio.play('fizz', 0.5, 1.4); this.shake = Math.max(this.shake, 0.3); } if (dmg <= 0) return; }
     e.hp -= dmg;
     e.mech?.hit(); e.drone?.hit(); e.crawler?.hit();
     if (e.hp <= 0 && melee) { this.hitstop = Math.max(this.hitstop, 0.11); this.fx.hitStars(e.x, 2.2, e.z, 10); }
@@ -759,6 +763,7 @@ export class Game {
     this.fx.death(e.x, e.kind === 'drone' ? 2.2 : 1.4, e.z, size, () => { this.shake = Math.max(this.shake, 0.25 * size); });
     this.world.scorch.add(e.x, e.z, 5 * size, this.r() * 6);
     audio.play('boom', Math.min(1, 0.6 + size * 0.2), e.kind === 'drone' ? 1.3 : 1);
+    if (e.kind !== 'drone') this.fx.after(0.35, () => audio.play('collapse', Math.min(1, 0.5 + size * 0.2), size > 1.5 ? 0.85 : 1));
     this.shake = Math.max(this.shake, 0.3 * size);
     if (e.mods.includes('VOLATILE')) { setTimeout(() => { this.fx.explode(e.x, 1, e.z, 2.2); audio.play('boom'); if (Math.hypot(p.x - e.x, p.z - e.z) < 8) this.hurtPlayer(160, e.x, e.z); }, 900); this.fx.flashLight(e.x, 2, e.z, 0xff3030, 8, 0.9); }
     // wreck: frames kneel and burn; drones and crawlers fall apart

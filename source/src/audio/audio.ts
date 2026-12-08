@@ -1,7 +1,9 @@
-// Sound: effects worked out once into buffers (the PALAX toolkit) and a synth score played by a step sequencer.
-// Temporary until recorded sounds are chosen; nothing here is a recording.
+// Sound. 0.13.0: recorded effects and an OVA score made with Higgsfield (tools/audio/process.py) play first;
+// the synth effects (the PALAX toolkit) and the step-sequencer score are the fallback and the CLASSIC sound set.
 import { type Buf, SR, amp, decay, drive, fade, filt, fm, grains, mix, noise, norm, osc, pluck, rng, slide, clang, comb } from './palaxdsp';
 import { CHIME_LEVEL, menuChime, menuTick } from './chimes';
+import { RECS } from './recs';
+import MUSIC_META from './music.json';
 
 const done = (x: Buf, peak = 0.9) => fade(norm(filt(x, 'hp', 30), peak), 0.001, 0.02);
 
@@ -56,6 +58,11 @@ function makeSfx(): Record<string, Buf> {
 
 const VOL: Record<string, number> = { creak: 0.35, pa: 0.3, bubble: 0.25, flap: 0.3, thunder: 0.55, crunch: 0.18, flyby: 0.6, missile: 0.35, saber: 0.45, slash: 0.5, reload: 0.4, dash: 0.35, rare: 0.5, levelup: 0.45, thud: 0.6, shot: 0.22, shotBig: 0.3, foeShot: 0.22, foeRing: 0.3, hit: 0.2, clank: 0.25, boom: 0.7, pop: 0.45, roll: 0.3, hurt: 0.55, pulse: 0.6, surge: 0.75, zap: 0.35, pickup: 0.45, door: 0.4, alarm: 0.35, lift: 0.5, bite: 0.4, charge: 0.35, spawn: 0.18, tick: CHIME_LEVEL.tick, chime: CHIME_LEVEL.chime };
 
+/** Levels of the recordings (all were peak-levelled to the same height, so these set the mix). Matched to the loudness of the synth sound each replaces (measured, not listened to). */
+const REC_VOL: Record<string, number> = { shot: 0.18, missile: 0.22, boom: 0.64, pop: 0.25, slash: 0.6, hit: 0.1, reload: 0.2, dash: 0.22, thud: 0.48, step: 0.22, foeShot: 0.09, hurt: 0.37, crunch: 0.2, flyby: 0.44, catapult: 0.5, surge: 1.2, door: 0.34, boostOn: 0.2, railCharge: 0.31, rail: 0.54, bazooka: 0.35, harpoon: 0.3, reel: 0.22, bits: 0.1, shield: 0.15, collapse: 0.4, jetLoop: 0.14 };
+/** Most copies of one recording sounding at once (rifle fire, foe shots). */
+const MAX_VOICES = 5;
+
 export class Audio {
   ctx: AudioContext | null = null;
   private bufs: Record<string, AudioBuffer> = {};
@@ -63,6 +70,10 @@ export class Audio {
   sfxVol = 0.8; musVol = 0.6;
   private last: Record<string, number> = {};
   private music: Music | null = null;
+  private rec: Record<string, AudioBuffer> = {}; private live: Record<string, number> = {};
+  private recMusic: RecMusic | null = null;
+  /** RECORDED (Higgsfield) or CLASSIC (synth) sound set; OPTIONS > SOUND SET. */
+  recorded = true;
 
   /** Must run inside a user gesture the first time. */
   unlock() {
@@ -76,28 +87,63 @@ export class Audio {
       const raw = makeSfx();
       for (const [k, b] of Object.entries(raw)) { const ab = this.ctx.createBuffer(1, b.length, SR); ab.copyToChannel(b as Float32Array<ArrayBuffer>, 0); this.bufs[k] = ab; }
       this.music = new Music(this.ctx, this.musGain);
+      this.recMusic = new RecMusic(this.ctx, this.musGain, (n) => { if (this.recorded) this.music?.play(n); });
+      this.recMusic.fetchAll();
+      // recorded effects: decoded in the background, each one replaces its synth version as it arrives
+      const ctx = this.ctx;
+      for (const [k, b64] of Object.entries(RECS)) {
+        const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        try { const pr = ctx.decodeAudioData(u.buffer, (ab) => { this.rec[k] = ab; }, () => {}); if (pr && pr.catch) pr.catch(() => {}); } catch { /* old Safari */ }
+      }
     }
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
   setVol(s: number, m: number) { this.sfxVol = s; this.musVol = m; if (this.ctx) { this.sfxGain.gain.value = s; this.musGain.gain.value = m * 0.5; } }
   play(name: string, vol = 1, rate = 1, pan = 0) {
-    if (!this.ctx || !this.bufs[name]) return;
+    if (!this.ctx) return;
+    const rec = this.recorded ? this.rec[name] : undefined, buf = rec ?? this.bufs[name];
+    if (!buf) return;
     const now = this.ctx.currentTime;
     if (this.last[name] && now - this.last[name] < 0.03) return; // no machine-gun stacking
+    if (rec && (this.live[name] ?? 0) >= MAX_VOICES) return;
     this.last[name] = now;
-    const s = this.ctx.createBufferSource(); s.buffer = this.bufs[name]; s.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
-    const g = this.ctx.createGain(); g.gain.value = (VOL[name] ?? 0.4) * vol;
+    const s = this.ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
+    if (rec) { this.live[name] = (this.live[name] ?? 0) + 1; s.onended = () => { this.live[name]--; }; }
+    const g = this.ctx.createGain(); g.gain.value = (rec ? REC_VOL[name] ?? 0.4 : VOL[name] ?? 0.4) * vol;
     let node: AudioNode = g;
     if (pan && this.ctx.createStereoPanner) { const p = this.ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p); node = p; }
     s.connect(g); node.connect(this.sfxGain); s.start();
   }
-  /** 'zone' plays the current area's tune; area changes swap tunes on the next bar. */
+  /** A held, looping recording (the jets while boosting): its level follows `level` (0 = silent). */
+  private holds: Record<string, { g: GainNode; s: AudioBufferSourceNode; rate: number }> = {};
+  hold(name: string, level: number, rate = 1) {
+    if (!this.ctx) return;
+    let h = this.holds[name];
+    const buf = this.recorded ? this.rec[name] : undefined;
+    if (!h) {
+      if (!buf || level <= 0) return;
+      const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = true; const g = this.ctx.createGain(); g.gain.value = 0;
+      s.connect(g); g.connect(this.sfxGain); s.start(); h = this.holds[name] = { g, s, rate: 1 };
+    }
+    const lv = buf ? level * (REC_VOL[name] ?? 0.4) : 0;
+    h.g.gain.setTargetAtTime(lv, this.ctx.currentTime, lv > h.g.gain.value ? 0.04 : 0.15);
+    if (Math.abs(rate - h.rate) > 0.01) { h.rate = rate; h.s.playbackRate.setTargetAtTime(rate, this.ctx.currentTime, 0.1); }
+  }
+  /** Switch between the recorded and the classic (synth) sound set. */
+  setRecorded(on: boolean) {
+    if (on === this.recorded) return; this.recorded = on;
+    for (const h of Object.values(this.holds)) h.g.gain.value = 0;
+    const cur = this.songName === 'zone' ? this.areaSong : this.songName;
+    if (on) { this.music?.play(null); this.recMusic?.play(cur); } else { this.recMusic?.play(null); this.music?.play(cur); }
+  }
+  private playSong(n: SongName | null, atBar = false) { if (this.recorded && this.recMusic) { this.music?.play(null); this.recMusic.play(n); } else this.music?.play(n, atBar); }
+  /** 'zone' plays the current area's tune; area changes swap tunes on the next bar (crossfade when recorded). */
   private areaSong: SongName = 'zone'; private songName: SongName | null = null;
-  song(name: SongName | null) { this.songName = name; this.music?.play(name === 'zone' ? this.areaSong : name); }
+  song(name: SongName | null) { this.songName = name; this.playSong(name === 'zone' ? this.areaSong : name); }
   setArea(i: number) {
     const s = (['zone', 'ridge', 'wreck', 'outpost', 'kiln'] as SongName[])[Math.max(0, Math.min(4, i))];
     if (s === this.areaSong) return; this.areaSong = s;
-    if (this.songName === 'zone') this.music?.play(s, true);
+    if (this.songName === 'zone') this.playSong(s, true);
     this.ambArea = i; this.ambLevels();
   }
   // ---- ambience: looping beds per area (wind, ridge whistle, generator hum, lava rumble) and one-shots
@@ -136,6 +182,8 @@ export class Audio {
   }
   duck(on: boolean) { if (this.ctx) this.musGain.gain.setTargetAtTime(on ? this.musVol * 0.2 : this.musVol * 0.5, this.ctx.currentTime, 0.2); }
   update() { this.music?.schedule(); }
+  /** Prefetches the recorded score (compressed; decoded only when a tune is wanted). */
+  preload() { this.recMusic?.fetchAll(); }
 }
 
 // --------------------------------------------------------------------- music
@@ -209,3 +257,51 @@ class Music {
 }
 
 export const audio = new Audio();
+
+// --------------------------------------------------------------- recorded music
+// The Higgsfield score: one MP3 per tune in music/ beside the page, fetched compressed and decoded only when
+// wanted (a decoded minute of stereo is ~20 MB, too much to keep all eight on an iPad). Loops between whole bars.
+const META = MUSIC_META as Record<string, { loopStart: number; loopEnd: number }>;
+class RecMusic {
+  private raw: Record<string, Promise<ArrayBuffer | null>> = {};
+  private dec: { name: string; buf: AudioBuffer }[] = [];
+  private cur: { name: SongName; s: AudioBufferSourceNode; g: GainNode } | null = null;
+  private want: SongName | null = null; private failed = new Set<string>();
+  constructor(private ctx: AudioContext, private out: GainNode, private fallback: (n: SongName) => void) {}
+  private fetchOne(n: string) {
+    if (!this.raw[n]) this.raw[n] = fetch(`music/${n}.mp3`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    return this.raw[n];
+  }
+  fetchAll() { for (const n of Object.keys(META)) this.fetchOne(n); }
+  private async buffer(n: string): Promise<AudioBuffer | null> {
+    const hit = this.dec.find(d => d.name === n); if (hit) return hit.buf;
+    const ab = await this.fetchOne(n); if (!ab) return null;
+    const buf = await new Promise<AudioBuffer | null>((res) => { try { const pr = this.ctx.decodeAudioData(ab.slice(0), (b) => res(b), () => res(null)); if (pr && pr.catch) pr.catch(() => res(null)); } catch { res(null); } });
+    if (!buf) return null;
+    this.dec.push({ name: n, buf }); if (this.dec.length > 2) this.dec.shift();
+    return buf;
+  }
+  play(n: SongName | null) {
+    this.want = n;
+    if (n && this.cur?.name === n) return;
+    const t = this.ctx.currentTime;
+    if (!n) { this.stop(t, 1.0); return; }
+    if (this.failed.has(n)) { this.stop(t, 0.5); this.fallback(n); return; }
+    this.buffer(n).then((buf) => {
+      if (this.want !== n || this.cur?.name === n) return;
+      if (!buf) { this.failed.add(n); this.stop(this.ctx.currentTime, 0.5); this.fallback(n); return; }
+      const now = this.ctx.currentTime, m = META[n];
+      this.stop(now, 1.4);
+      const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = true;
+      if (m && m.loopEnd > m.loopStart + 4 && m.loopEnd <= buf.duration + 0.06) { s.loopStart = m.loopStart; s.loopEnd = Math.min(m.loopEnd, buf.duration); }
+      const g = this.ctx.createGain(); g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(1, now + (this.cur ? 1.2 : 0.3));
+      s.connect(g); g.connect(this.out); s.start(now);
+      this.cur = { name: n, s, g };
+    });
+  }
+  private stop(t: number, fade: number) {
+    const c = this.cur; if (!c) return; this.cur = null;
+    c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.linearRampToValueAtTime(0, t + fade);
+    try { c.s.stop(t + fade + 0.05); } catch { /* already stopped */ }
+  }
+}

@@ -112,7 +112,7 @@ export class Arms {
     const busy = p.dead || p.lungeT > 0 || p.zipT > 0 || g.cleared;
     if (this.kind === 'rail') {
       if (inp.special && this.ammo > 0 && !busy && this.cd <= 0) {
-        if (this.charge === 0) audio.play('charge', 0.7, 1.2);
+        if (this.charge === 0) audio.play('railCharge', 0.8, 1.5);
         this.charge = Math.min(1, this.charge + dt / RAIL_T); this.ready = 0.3;
         if (this.charge >= 1 && !this.full) { this.full = true; audio.play('lock', 0.6, 1.5); }
         // charge: motes drawn into the muzzle, the barrel glow brightens
@@ -168,7 +168,7 @@ export class Arms {
     p.vx -= dx * 15; p.vz -= dz * 15; m.recoil = 1; m.subKick = 1; m.crouch = Math.max(m.crouch, 0.35); p.skidT = 0.45;
     for (let i = 0; i < 8; i++) g.fx.dust(p.x, p.z, -dx * 8 + (Math.random() - 0.5) * 6, -dz * 8 + (Math.random() - 0.5) * 6, 1.1);
     g.shake = Math.max(g.shake, 0.55); g.hitstop = Math.max(g.hitstop, hits ? 0.07 : 0.04);
-    audio.play('pulse', 1, 1.4); audio.play('boom', 0.5, 1.7); audio.play('zap', 0.7, 0.5);
+    audio.play('rail', 1); audio.play('boom', 0.35, 1.7);
   }
   private beam(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r: number, rc: number, life: number) {
     const o = new THREE.Group(), mats: THREE.Material[] = [];
@@ -238,7 +238,7 @@ export class Arms {
         const dmg = 24 * p.dmgLv; g.damage(tg, dmg);
         this.beam(b.x, b.y, b.z, tg.x + (Math.random() - 0.5) * tg.radius, 1.8 + Math.random(), tg.z + (Math.random() - 0.5) * tg.radius, 0.16, 0.06, 0.12);
         g.fx.sparks(tg.x, 2, tg.z, 3, 0xb8f4ff); g.fx.glow.emit(b.x, b.y, b.z, 0, 0, 0, 0.08, 0.9, 0.2, 0xffffff, BLUE, 1);
-        audio.play('zap', 0.35, 1.6 + Math.random() * 0.3);
+        audio.play('bits', 0.8, 0.9 + Math.random() * 0.25);
       }
     }
     this.bits = this.bits.filter(b => !b.home);
@@ -260,7 +260,7 @@ export class Arms {
     if (m.anchor) m.anchor.visible = false;
     this.hook = { o: obj, x: v.x, y: v.y, z: v.z, dx: Math.sin(a), dz: Math.cos(a), tg, st: 'fly', t: 0, run: 0, wx: 0, wz: 0 };
     g.fx.muzzle(v.x, v.y, v.z, Math.sin(a), Math.cos(a), 0xb8f0ff);
-    audio.play('clank', 0.8, 1.3); audio.play('dash', 0.8, 1.6);
+    audio.play('harpoon', 1);
   }
   private updateHook(dt: number) {
     const h = this.hook; if (!h) { this.wire.visible = false; return; }
@@ -277,13 +277,13 @@ export class Arms {
           // bite: sparks, a jolt; light frames get reeled in, heavy ones pull the Kestrel across
           g.damage(tg, 40 * p.dmgLv); g.fx.sparks(h.x, 2, h.z, 10, 0xffd080); g.fx.hitStars(h.x, 2, h.z, 4); audio.play('clank', 1, 0.8); audio.play('hit', 0.6, 0.8);
           g.shake = Math.max(g.shake, 0.2);
-          if (tg.dead) h.st = 'back'; else if (heavy(tg)) { h.st = 'zip'; h.t = 0; p.zipT = 1.1; audio.play('lift', 0.6, 1.8); } else { h.st = 'reel'; h.t = 0; audio.play('lift', 0.5, 2.2); }
+          if (tg.dead) h.st = 'back'; else if (heavy(tg)) { h.st = 'zip'; h.t = 0; p.zipT = 1.1; audio.play('reel', 0.9); } else { h.st = 'reel'; h.t = 0; audio.play('reel', 0.8, 1.15); }
         } else if (!tg && (h.tg = g.foes.find(e => !e.dead && e.kind !== 'crate' && Math.hypot(e.x - h.x, e.z - h.z) < e.radius + 0.8) ?? null)) {
           // fired blind and caught a frame on the way: bite it next frame
         } else if (!tg && (g.world.solid(h.x, 1.8, h.z) || g.world.blocked(h.x, h.z, 0.3))) {
           // into rock: the anchor bites and the Kestrel swings across to it
           g.fx.impact(h.x, 1.8, h.z, h.dx, h.dz); g.fx.sparks(h.x, 1.8, h.z, 8, 0xffd080); audio.play('clank', 1, 0.7);
-          h.st = 'zip'; h.t = 0; p.zipT = 1.1; h.wx = h.x - h.dx * 2.2; h.wz = h.z - h.dz * 2.2; audio.play('lift', 0.6, 1.8);
+          h.st = 'zip'; h.t = 0; p.zipT = 1.1; h.wx = h.x - h.dx * 2.2; h.wz = h.z - h.dz * 2.2; audio.play('reel', 0.9);
         } else if (h.run > 36) h.st = 'back';
       }
     } else if (h.st === 'reel') {
@@ -346,7 +346,7 @@ export class Arms {
     for (let i = 0; i < 4; i++) g.fx.glow.emit(rx, v.y, rz, -dx * 10, 0, -dz * 10, 0.12, 0.9, 0.2, 0xffd080, 0xff6010, 0.8, 4);
     p.vx -= dx * 9; p.vz -= dz * 9; m.recoil = 1; m.subKick = 1; m.crouch = Math.max(m.crouch, 0.4);
     g.shake = Math.max(g.shake, 0.45);
-    audio.play('boom', 0.6, 1.3); audio.play('missile', 1, 0.6);
+    audio.play('bazooka', 1); audio.play('boom', 0.3, 1.3);
   }
   private updateShells(dt: number) {
     const g = this.g;

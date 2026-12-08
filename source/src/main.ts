@@ -17,12 +17,12 @@ import { Opening } from './opening';
 import { OVA } from './render/mechs';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.12.0';
+const VERSION = '0.13.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings and save
-interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds }
+interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds }
 const SAVE_KEY = 'nightsortie.v1';
 const save: Save = { night2: false, bestGrade: '', best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
@@ -42,9 +42,11 @@ const camera = new THREE.PerspectiveCamera(38, 16 / 9, 4, 320);
 // high, steep camera like the reference: the frames are small, the battlefield is wide
 const CAM = new THREE.Vector3(0, 58, 30);
 let pixelScale = 1;
+/** 0.13.0: the opening runs lighter on touch devices (iPad lag): 1x pixels, fewer lights and particles. */
+let introLite = false;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, save.quality === 'high' ? 1.6 : 1) * pixelScale;
+  const dpr = Math.min(window.devicePixelRatio || 1, save.quality === 'high' && !introLite ? 1.6 : 1) * (introLite ? 1 : pixelScale);
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
   post.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
   camera.aspect = w / h;
@@ -104,7 +106,10 @@ function startSortie(intro: boolean, hard = false) {
   document.body.classList.add('playing');
   document.body.classList.toggle('touch', input.touchDevice);
   $('bossbar').classList.remove('on');
-  if (intro) { screen = 'intro'; opening = new Opening(game, camera, post, CAM, game.scene.environment, save.quality, (landed) => { opening = null; camTarget.set(game.p.x, 0, game.p.z); beginPlay(!landed); }); }
+  if (intro) {
+    introLite = !qs.has('fullintro') && (qs.has('lite') || input.touchDevice || save.quality === 'low'); resize();
+    screen = 'intro'; opening = new Opening(game, camera, post, CAM, game.scene.environment, save.quality, introLite, renderer, (landed) => { opening = null; if (introLite) { introLite = false; resize(); } camTarget.set(game.p.x, 0, game.p.z); beginPlay(!landed); });
+  }
   else beginPlay(true);
 }
 function beginPlay(drop: boolean) {
@@ -129,6 +134,7 @@ const options = (back: () => void): MenuItem[] => [
   { label: 'TOUCH CONTROLS', value: () => (save.dpad ? 'D-PAD' : 'JOYSTICK'), act: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); }, left: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); }, right: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); } },
   { label: 'PICTURE', value: () => (save.quality === 'high' ? 'HIGH' : 'LOW (FASTER)'), act: () => { save.quality = save.quality === 'high' ? 'low' : 'high'; store(); applyQuality(); }, left: () => { save.quality = 'low'; store(); applyQuality(); }, right: () => { save.quality = 'high'; store(); applyQuality(); } },
   { label: 'SOUND EFFECTS', value: () => '■'.repeat(save.sfx) + '□'.repeat(10 - save.sfx), act: () => { save.sfx = (save.sfx + 1) % 11; vol(); }, left: () => { save.sfx = Math.max(0, save.sfx - 1); vol(); }, right: () => { save.sfx = Math.min(10, save.sfx + 1); vol(); } },
+  { label: 'SOUND SET', value: () => (save.recSound !== false ? 'RECORDED OVA' : 'CLASSIC SYNTH'), act: () => soundSet(save.recSound === false), left: () => soundSet(save.recSound === false), right: () => soundSet(save.recSound === false) },
   { label: 'MUSIC', value: () => '■'.repeat(save.mus) + '□'.repeat(10 - save.mus), act: () => { save.mus = (save.mus + 1) % 11; vol(); }, left: () => { save.mus = Math.max(0, save.mus - 1); vol(); }, right: () => { save.mus = Math.min(10, save.mus + 1); vol(); } },
   { label: 'CONTROLS', act: () => controlsMenu(() => menu.show('OPTIONS', '', options(back), menuCls())) },
   { label: 'BACK', act: back },
@@ -186,11 +192,12 @@ function bindMenu(kind: 'keys' | 'pad', back: () => void, sel = 0) {
   menu.select(sel);
 }
 void mergeBinds; void ({} as KeyBinds | PadBinds);
+function soundSet(on: boolean) { save.recSound = on; audio.setRecorded(on); store(); }
 function vol() { audio.setVol(save.sfx / 10, save.mus / 10); store(); }
 function applyQuality() { post.enabled = save.quality === 'high'; renderer.shadowMap.enabled = save.quality === 'high'; resize(); }
 
 function showTitle() {
-  screen = 'title'; audio.ambience(false); document.getElementById('landmarks')!.innerHTML = '';
+  screen = 'title'; audio.ambience(false); audio.hold('jetLoop', 0); document.getElementById('landmarks')!.innerHTML = '';
   hud.show(false); document.body.classList.remove('playing'); $('cine').classList.remove('on'); $('bigmap').style.display = 'none';
   $('title').classList.add('on');
   audio.song('title');
@@ -212,7 +219,7 @@ function showHelp() {
 }
 function pause() {
   if (screen !== 'play') return;
-  screen = 'pause'; audio.duck(true);
+  screen = 'pause'; audio.duck(true); audio.hold('jetLoop', 0);
   const items: MenuItem[] = [
     { label: 'RESUME', act: resume },
     { label: 'HANGAR', act: () => menu.show('HANGAR', 'PARTS FITTED TO THE KESTREL', [{ label: 'BACK', act: pauseMenu }], '', hangarHtml(game)) },
@@ -356,7 +363,7 @@ function boot() {
   claimController();
   newGame();
   applyQuality();
-  audio.setVol(save.sfx / 10, save.mus / 10);
+  audio.setVol(save.sfx / 10, save.mus / 10); audio.recorded = save.recSound !== false;
   document.addEventListener('pointerdown', () => audio.unlock());
   document.addEventListener('keydown', () => audio.unlock());
   $('pausebtn').addEventListener('click', () => pause());
@@ -366,6 +373,6 @@ function boot() {
   if (qs.has('autostart')) startSortie(false);
   else showTitle();
   requestAnimationFrame(frame);
-  (window as any).__ns = { THREE, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer, post };
+  (window as any).__ns = { THREE, audio, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer, post };
 }
 loadModels().then(() => { try { boot(); } catch (e) { const l = document.getElementById('loading'); if (l) l.textContent = 'Could not start: ' + (e as Error).message; throw e; } });
