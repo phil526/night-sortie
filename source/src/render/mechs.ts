@@ -33,6 +33,12 @@ export class Mech {
   phase = 0; recoil = 0; slash = 0; slashDir = 1; flash = 0; lean = 0; bank = 0; boost = 0; dead = false;
   /** Extra kick per calf vernier [left, right], hip tip for dodges/skid turns, and the airborne tuck (0..1). */
   vern = [0, 0]; tilt = 0; air = 0;
+  /** Moving armour: shoulder pads, skirt plates, heat vents, the cockpit hatch (each its own hinge in the model). */
+  pads: THREE.Object3D[] = []; skirts: (THREE.Object3D | null)[] = []; vents: THREE.Object3D[] = []; hatch: THREE.Object3D | null = null;
+  heat = 0; hatchOpen = 0; private hatchK = 0; private padSw = [0, 0]; private padV = [0, 0]; private skL = 0; private ventK = 0;
+  /** Eyes: the Kestrel's visor glint, the Sable mono-eye's resting place. */
+  private glintS: THREE.Sprite | null = null; private glintT = 0; private glintNext = 3; private monoX = 0; private yawPrev = 0; private eyeV = 0;
+  private killCv: HTMLCanvasElement | null = null; private killTex: THREE.CanvasTexture | null = null; private killN = -1;
   // hero extras: backpack wings, idle life (head scan, rifle down, visor blink, vent steam), dash flare
   wings: THREE.Object3D[] = []; still = 0; idle = 0; blinkT = 2.5; ventT = 3; puff = false; flare = 0; t = 0; crouch = 0;
   constructor(public kind: MechKind, scale = 1) {
@@ -138,9 +144,12 @@ export class Mech {
     this.armL = n('armL'); this.armR = n('armR'); this.foreL = n('foreL'); this.foreR = n('foreR');
     this.legL = n('legL'); this.legR = n('legR'); this.shinL = n('shinL'); this.shinR = n('shinR'); this.footL = n('footL'); this.footR = n('footR');
     this.muzzle = n('muzzle'); this.pod = n('pod'); this.bladeTip = n('bladeTip');
+    this.pads = ['padL', 'padR'].map(n).filter(Boolean); this.skirts = ['skirtL', 'skirtR', 'skirtF', 'skirtB'].map(j => n(j) ?? null);
+    this.vents = ['ventL', 'ventR'].map(n).filter(Boolean); this.hatch = n('hatch') ?? null;
     // one material per frame (hit flash, burnt wrecks); glows keep their own
     const frame = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, emissive: new THREE.Color(0) });
     celFrame(frame, kind === 'kestrel' ? 0xa8d0ff : 0xffa070, kind === 'kestrel' ? 1.1 : 1.05);
+    frame.userData.wear.scale.value = scale * (kind === 'boss' ? 1.1 : 1);
     for (const w of ['wingL', 'wingR']) { const o = n(w); if (o) this.wings.push(o); }
     m.traverse(o => {
       const me = o as THREE.Mesh; if (!me.isMesh) return;
@@ -193,6 +202,18 @@ export class Mech {
     for (const s of [this.shinL, this.shinR]) proportion(s, 1.14, 1, 1.12);
     this.head.scale.setScalar(0.82);
     this.footL.scale.setScalar(1.28); this.footR.scale.setScalar(1.28);
+    // hinged armour follows its parent's proportions (geometry and hinge position)
+    const follow = (o: THREE.Object3D | null, f: [number, number, number]) => { if (!o) return; proportion(o, ...f); o.position.multiply(new THREE.Vector3(...f)); };
+    for (const p of this.pads) follow(p, [1.16, 1.04, 1.12]);
+    for (const sk of this.skirts) follow(sk, [0.84, 1, 0.94]);
+    for (const v of this.vents) follow(v, [1.12, 1.02, 1.06]);
+    follow(this.hatch, [1.12, 1.02, 1.06]);
+    this.decals(kind);
+    if (kind === 'kestrel') {
+      // visor glint: a four-point star that flashes across the eyes
+      this.glintS = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xe8fff0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+      this.glintS.position.set(0.05, 0.16, 0.24); this.glintS.scale.setScalar(0.001); this.head.add(this.glintS);
+    } else if (this.eyes[0]) this.monoX = this.eyes[0].position.x;
     // ink outlines (an inflated back-facing hull with a fixed width in pixels)
     if (OVA.ink) {
       const list: THREE.Mesh[] = [];
@@ -222,6 +243,46 @@ export class Mech {
     }
     this.updateRods();
   }
+  /** Painted markings: decals on the armour (stencils, stripes, emblems, crests, kill marks). */
+  private decals(kind: MechKind) {
+    const T = [1.12, 1.02, 1.06];
+    const put = (par: THREE.Object3D | null, tex: THREE.Texture, w: number, h: number, x: number, y: number, z: number, face: 'x-' | 'x+' | 'z-' | 'z+' | 'y+', f = [1, 1, 1]) => {
+      if (!par) return;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, roughness: 0.55, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+      m.position.set(x * f[0], y * f[1], z * f[2]);
+      if (face === 'x-') m.rotation.y = -Math.PI / 2; else if (face === 'x+') m.rotation.y = Math.PI / 2; else if (face === 'z-') m.rotation.y = Math.PI; else if (face === 'y+') m.rotation.x = -Math.PI / 2;
+      m.userData.decal = true; m.castShadow = false; m.raycast = () => {}; par.add(m); return m;
+    };
+    const wing = (nm: string) => this.wings.find(w => w.name.endsWith(nm)) ?? null;
+    if (kind === 'kestrel') {
+      put(this.pads[0] ?? null, decalTex('halcyon'), 0.34, 0.26, -0.29, -0.22, 0, 'x-', [1.16, 1.04, 1.12]);
+      put(this.torso, decalTex('caution'), 0.56, 0.1, 0, 0.74, -0.6, 'z-', T);
+      put(this.torso, decalTex('stencil:AV-7  KESTREL  07'), 0.52, 0.07, 0, 0.62, -0.6, 'z-', T);
+      put(this.torso, decalTex('stencil:NO STEP'), 0.2, 0.05, 0.2, 0.44, 0.36, 'z+', T);
+      const k = killTex(); this.killCv = k.image as HTMLCanvasElement; this.killTex = k; this.setKills(0);
+      put(wing('wingL'), k, 0.26, 0.13, -0.3, 0.036, -0.11, 'y+');
+      put(wing('wingR'), decalTex('chevron'), 0.16, 0.12, 0.3, 0.036, -0.11, 'y+');
+    } else if (kind === 'boss') {
+      put(this.torso, decalTex('sigil'), 0.28, 0.28, 0, -0.05, 0.452, 'z+', T);
+    } else {
+      put(this.torso, decalTex(kind === 'elite' ? 'ace' : 'crest'), 0.36, 0.24, 0, 1.095, -0.16, 'y+', T);
+      put(this.torso, decalTex('crest'), 0.3, 0.3, 0, 0.64, -0.668, 'z-', T);
+      const serial = 'stencil:SD-' + (10 + Math.floor(Math.random() * 89));
+      for (const sh of [this.shinL, this.shinR]) put(sh, decalTex(serial), 0.22, 0.07, 0, -0.42, 0.257, 'z+', [1.14, 1, 1.12]);
+    }
+  }
+  /** Kill marks on the Kestrel's wing: one tally per 5 kills (up to 30). */
+  setKills(kills: number) {
+    if (!this.killCv || !this.killTex) return;
+    const n = Math.min(30, 3 + Math.floor(kills / 5)); if (n === this.killN) return; this.killN = n;
+    const c = this.killCv.getContext('2d')!; c.clearRect(0, 0, 256, 128);
+    c.fillStyle = '#1b1d22'; for (let i = 0; i < n; i++) { const g = Math.floor(i / 5), j = i % 5, x = 14 + g * 40 + j * 6, y = 20 + Math.floor(g / 6) * 60; if (j < 4) c.fillRect(x, y - (g >= 6 ? 0 : 0), 4, 36); else { c.save(); c.translate(x - 12, y + 30); c.rotate(-0.9); c.fillRect(0, 0, 4, 34); c.restore(); } }
+    this.killTex.needsUpdate = true;
+  }
+  /** Visor glint now (lock-on, a fresh target). */
+  glint() { if (this.glintS) this.glintT = 0.35; }
+  /** Cockpit hatch: open (1) or shut (0); instant skips the swing. */
+  setHatch(open: number, instant = false) { this.hatchOpen = open; if (instant) this.hatchK = open; }
   private static tmpA = new THREE.Vector3(); private static tmpB = new THREE.Vector3(); private static inv = new THREE.Matrix4(); private static up = new THREE.Vector3(0, 1, 0);
   /** Stretch each piston and hose between its two anchors (in the root's own space). */
   private updateRods() {
@@ -305,15 +366,52 @@ export class Mech {
     const fl = Math.max(pilot, b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0) + this.flare * 1.1;
     for (const f of this.flames) f.scale.set(0.7 + fl * 0.5, fl * 1.3 + 0.001, 0.7 + fl * 0.5);
     { const v = this.dead ? 0 : Math.max(b * (0.6 + Math.random() * 0.4), this.flare * 0.9, this.crouch > 0 ? 0.5 : 0); for (let i = 0; i < this.verniers.length; i++) { const e = Math.max(v, this.vern[i % 2] * (0.85 + Math.random() * 0.3)); this.verniers[i].scale.set(1 + e * 0.4, e + 0.001, 1 + e * 0.4); } this.vern[0] = Math.max(0, this.vern[0] - dt * 5); this.vern[1] = Math.max(0, this.vern[1] - dt * 5); }
+    // ---- moving armour: shoulder pads lag and flare, skirts lift when skating or airborne, vents dump heat
+    { const k = Math.min(1, dt * 10);
+      for (let i = 0; i < this.pads.length; i++) {
+        const sd = i ? 1 : -1, want = 0.05 * w * Math.abs(s) + 0.16 * b + 0.12 * this.air + Math.max(0, sd * this.bank) * 0.5;
+        // a damped spring, kicked by the walk and by turns, so the pads swing with weight
+        this.padV[i] += ((want - this.padSw[i]) * 90 - this.padV[i] * 9) * dt + (i ? 1 : -1) * turn * 0.02 * b;
+        this.padSw[i] += this.padV[i] * dt;
+        this.pads[i].rotation.set(-0.12 * b - this.recoil * 0.06 * (i ? 1 : 0), 0, sd * this.padSw[i]);
+      }
+      this.skL += ((b * 0.55 + this.air * 0.45 + Math.min(0.3, speed * 0.01)) - this.skL) * k;
+      const [sL, sR, sF, sB] = this.skirts;
+      if (sL) sL.rotation.z = -(this.skL * 0.8 + Math.max(0, -this.legL.rotation.z - 0.05) * 0.5 + Math.max(0, -this.bank) * 0.6);
+      if (sR) sR.rotation.z = this.skL * 0.8 + Math.max(0, this.bank) * 0.6;
+      if (sF) sF.rotation.x = -(this.skL * 0.9 + Math.max(0, -Math.min(this.legL.rotation.x, this.legR.rotation.x)) * 0.7 + this.crouch * 0.3);
+      if (sB) sB.rotation.x = this.skL * 0.7 + Math.max(0, Math.max(this.legL.rotation.x, this.legR.rotation.x)) * 0.4;
+      if (this.kind !== 'kestrel' && this.recoil > 0.95) this.heat = Math.min(1, this.heat + 0.12);
+      this.heat = Math.max(0, this.heat - dt * (this.kind === 'kestrel' ? 0.3 : 0.25));
+      this.ventK += ((this.heat > 0.2 && !this.dead ? 1 : 0) - this.ventK) * Math.min(1, dt * 8);
+      for (const v of this.vents) v.rotation.x = this.kind === 'kestrel' ? -this.ventK * 1.15 : this.ventK * 0.9;
+      if (this.kind === 'kestrel' && this.heat > 0.3 && Math.random() < dt * 5) this.puff = true;
+      this.hatchK += (this.hatchOpen - this.hatchK) * Math.min(1, dt * 7);
+      if (this.hatch) this.hatch.rotation.x = -1.25 * this.hatchK * this.hatchK * (3 - 2 * this.hatchK);
+    }
+    // ---- eyes: the Kestrel's visor glint; a Sable mono-eye runs along its slot to the target and flares when it fires
+    if (this.glintS) {
+      this.glintNext -= dt; if (this.glintNext <= 0 && !this.dead) { this.glintNext = 5 + Math.random() * 5; this.glintT = 0.35; }
+      if (this.glintT > 0) { this.glintT = Math.max(0, this.glintT - dt); const u = 1 - this.glintT / 0.35, a = Math.sin(u * Math.PI);
+        this.glintS.position.x = 0.09 - u * 0.18; this.glintS.scale.setScalar(0.05 + a * 0.6); (this.glintS.material as THREE.SpriteMaterial).opacity = a; (this.glintS.material as THREE.SpriteMaterial).rotation = u * 0.6; }
+      else this.glintS.scale.setScalar(0.001);
+    } else if (this.eyes[0] && !this.dead) {
+      const av = (yawRel - this.yawPrev) / Math.max(dt, 1e-3); this.yawPrev = yawRel; this.eyeV += (av - this.eyeV) * Math.min(1, dt * 6);
+      const e = this.eyes[0], look = Math.max(-0.13, Math.min(0.13, this.eyeV * 0.12 + (yawRel - yr) * 0.25 + Math.sin(this.t * 1.1 + this.monoX * 9) * 0.07 * (1 - Math.min(1, Math.abs(this.eyeV) * 2))));
+      e.position.x += (this.monoX + look - e.position.x) * Math.min(1, dt * 12);
+      const fl = 1 + this.recoil * 0.9; e.scale.set(fl, fl, 1);
+      for (const h of this.halos) h.material.opacity = 0.85 + this.recoil * 0.15;
+    }
     this.updateRods();
     if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.setFlash(false); }
+    { const wu = this.mat?.userData.wear; if (wu) wu.base.value = this.root.position.y; }
   }
   hit() { if (this.flash <= 0) this.setFlash(true); this.flash = 0.06; }
   /** A see-through copy of the frame for boost afterimages: same joints, one additive material. */
   ghost(): Ghost {
     const g = this.root.clone(true);
     const mat = new THREE.MeshBasicMaterial({ color: 0x5aa8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-    g.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) me.material = mat; if ((o as THREE.Sprite).isSprite || o.userData.ink) o.visible = false; });
+    g.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) me.material = mat; if ((o as THREE.Sprite).isSprite || o.userData.ink || o.userData.decal) o.visible = false; });
     const src: THREE.Object3D[] = [], dst: THREE.Object3D[] = [];
     this.root.traverse(o => src.push(o)); g.traverse(o => dst.push(o));
     g.visible = false;
@@ -449,9 +547,27 @@ function outNormals(g: THREE.BufferGeometry) {
  */
 export function celFrame(m: THREE.MeshStandardMaterial, rimHex: number, k = 1.1) {
   const rc = new THREE.Color(rimHex).multiplyScalar(k);
+  const wear = { base: { value: 0 }, scale: { value: 1 } }; m.userData.wear = wear;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uRim = { value: rc };
-    sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader
+    sh.uniforms.uRim = { value: rc }; sh.uniforms.uBase = wear.base; sh.uniforms.uScale = wear.scale;
+    sh.vertexShader = 'varying vec3 vObj; varying float vWY;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vObj = position;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n vWY = (modelMatrix * vec4(transformed, 1.0)).y;');
+    sh.fragmentShader = 'uniform vec3 uRim; uniform float uBase; uniform float uScale; varying vec3 vObj; varying float vWY;\n' + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        #ifdef USE_COLOR
+        {
+          // battle wear: sand dust caked up the legs, and bright scratches through the paint here and there
+          float pnt = smoothstep(0.012, 0.03, max(max(vColor.r, vColor.g), vColor.b));
+          float hg = (vWY - uBase) / max(uScale, 0.1);
+          float dust = (1.0 - smoothstep(0.05, 0.75, hg)) * (0.42 + 0.18 * sin(vObj.x * 31.0 + vObj.z * 19.0 + vObj.y * 7.0)) * pnt;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.21, 0.13), dust);
+          vec3 q = floor(vObj * 6.0); float cell = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          float ln = abs(fract(dot(vObj, normalize(vec3(cell * 2.0 - 1.0, 0.6, 1.0 - cell))) * 8.0) - 0.5);
+          float scr = step(0.86, cell) * (1.0 - smoothstep(0.03, 0.06, ln)) * pnt;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.52, 0.55), scr * 0.35);
+        }
+        #endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 2.6); totalEmissiveRadiance += uRim * smoothstep(0.32, 0.4, fr) * 0.7; }`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -471,10 +587,61 @@ export function celFrame(m: THREE.MeshStandardMaterial, rimHex: number, k = 1.1)
           #endif
         }`);
   };
-  m.customProgramCacheKey = () => 'cel' + rimHex;
+  m.customProgramCacheKey = () => 'celw' + rimHex;
 }
 /** Heroic OVA proportions, once per shared geometry: narrow waist, broad chest, big shoulders, thick shins. */
 function proportion(o: THREE.Object3D, sx: number, sy: number, sz: number) {
   const m = o as THREE.Mesh; if (!m.isMesh || m.geometry.userData.ova) return;
   m.geometry.scale(sx, sy, sz); m.geometry.userData.ova = true; m.geometry.computeBoundingSphere();
+}
+
+/** Four-point star for the visor glint. */
+let _star: THREE.CanvasTexture | null = null;
+function starTex() {
+  if (_star) return _star;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 30); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.15, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(32, 0); g.lineTo(35, 29); g.lineTo(64, 32); g.lineTo(35, 35); g.lineTo(32, 64); g.lineTo(29, 35); g.lineTo(0, 32); g.lineTo(29, 29); g.closePath(); g.fill();
+  _star = new THREE.CanvasTexture(c); return _star;
+}
+/** A fresh canvas for the Kestrel's kill tally. */
+function killTex() { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
+/** Painted markings, drawn once and shared: Halcyon emblem and chevron, caution stripes, stencils, Sable crest, ace badge, the Censer's sigil. */
+const _decals = new Map<string, THREE.CanvasTexture>();
+function decalTex(key: string) {
+  const hit = _decals.get(key); if (hit) return hit;
+  const stencil = key.startsWith('stencil:');
+  const c = document.createElement('canvas'); c.width = stencil ? 512 : 256; c.height = stencil ? 64 : 256; const g = c.getContext('2d')!;
+  const W = c.width, H = c.height;
+  if (stencil) {
+    g.font = 'bold 50px "Arial Narrow", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#16181c';
+    const txt = key.slice(8); let size = 50; while (g.measureText(txt).width > W - 10 && size > 20) { size -= 2; g.font = `bold ${size}px "Arial Narrow", Arial, sans-serif`; }
+    g.fillText(txt, W / 2, H / 2 + 2);
+    // stencil bridges: thin gaps cut through the letters
+    g.globalCompositeOperation = 'destination-out'; g.fillRect(0, H / 2 - 2, W, 3); g.globalCompositeOperation = 'source-over';
+  } else if (key === 'caution') {
+    c.height = 48; g.fillStyle = '#e8b030'; g.fillRect(0, 0, W, 48); g.fillStyle = '#16181c';
+    for (let x = -48; x < W + 48; x += 32) { g.beginPath(); g.moveTo(x, 48); g.lineTo(x + 16, 48); g.lineTo(x + 64, 0); g.lineTo(x + 48, 0); g.closePath(); g.fill(); }
+  } else if (key === 'halcyon' || key === 'chevron') {
+    g.translate(W / 2, H / 2);
+    if (key === 'halcyon') { g.fillStyle = '#16181c'; g.beginPath(); g.arc(0, -8, 92, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#d8682a'; g.lineWidth = 10; g.stroke(); }
+    g.fillStyle = '#d8682a';
+    const chev = (y: number, s: number) => { g.beginPath(); g.moveTo(-70 * s, y); g.lineTo(0, y - 50 * s); g.lineTo(70 * s, y); g.lineTo(70 * s, y + 24 * s); g.lineTo(0, y - 26 * s); g.lineTo(-70 * s, y + 24 * s); g.closePath(); g.fill(); };
+    chev(key === 'halcyon' ? 0 : 20, key === 'halcyon' ? 0.8 : 1.3); if (key === 'halcyon') { g.fillStyle = '#dcd8cc'; chev(36, 0.6); }
+    if (key === 'halcyon') { g.fillStyle = '#dcd8cc'; g.font = 'bold 30px Arial, sans-serif'; g.textAlign = 'center'; g.fillText('HALCYON', 0, 116); }
+  } else if (key === 'crest' || key === 'ace') {
+    g.translate(W / 2, H / 2);
+    const hex = (r: number) => { g.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + i * Math.PI / 3; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); };
+    g.fillStyle = '#121014'; hex(110); g.fill(); g.strokeStyle = key === 'ace' ? '#f0c040' : '#d02a20'; g.lineWidth = 10; hex(98); g.stroke();
+    g.fillStyle = key === 'ace' ? '#f0c040' : '#d02a20';
+    g.beginPath(); g.moveTo(-60, -30); g.lineTo(0, 30); g.lineTo(60, -30); g.lineTo(60, 0); g.lineTo(0, 60); g.lineTo(-60, 0); g.closePath(); g.fill();
+    if (key === 'ace') { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 14 : 34, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(Math.cos(a) * r, -40 + Math.sin(a) * r); } g.closePath(); g.fill(); }
+  } else if (key === 'sigil') {
+    g.translate(W / 2, H / 2); g.strokeStyle = '#e8b848'; g.lineWidth = 9;
+    g.beginPath(); g.arc(0, 0, 100, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(-60, 80); g.lineTo(-60, -10); g.quadraticCurveTo(-60, -70, 0, -100); g.quadraticCurveTo(60, -70, 60, -10); g.lineTo(60, 80); g.stroke();
+    g.fillStyle = '#ff4030'; g.beginPath(); g.arc(0, -10, 22, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.moveTo(0, 20); g.lineTo(0, 80); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; _decals.set(key, t); return t;
 }

@@ -20,6 +20,10 @@ body.playing #game { cursor: crosshair; }
 #menu { display: none; z-index: 20; pointer-events: none; }
 #menu.on { display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto; background: rgba(3,8,10,.6); }
 #menu.title { background: none; justify-content: flex-end; padding-bottom: 7vh; }
+#menu.binds { justify-content: center; padding-bottom: 0; background: rgba(3,8,10,.9); z-index: 40; }
+#menu.binds .msub { max-width: 720px; text-align: center; line-height: 1.6; font-size: 12px; }
+#menu.binds .mlist { max-height: 68vh; overflow-y: auto; min-width: min(560px, 92vw); gap: 4px; padding-right: 4px; }
+#menu.binds .mitem { padding: 7px 20px; font-size: clamp(13px, 1.6vw, 17px); }
 #menu.help .msub { max-width: 760px; text-align: center; line-height: 1.7; }
 .mtitle { font: italic 900 clamp(28px, 4.5vw, 52px) var(--sans); letter-spacing: .08em; text-shadow: 3px 3px 0 #b03030; margin-bottom: 6px; }
 .mtitle:empty { display: none; }

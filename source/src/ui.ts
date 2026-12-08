@@ -411,11 +411,13 @@ export class Menu {
     this.paint();
   }
   hide() { this.open = false; this.el.className = ''; this.el.innerHTML = ''; }
+  refresh() { this.paint(); }
+  select(i: number) { this.sel = Math.max(0, Math.min(this.items.length - 1, i)); this.paint(); this.btns[this.sel]?.scrollIntoView({ block: 'nearest' }); }
   private paint() { this.btns.forEach((b, i) => { b.classList.toggle('sel', i === this.sel); const it = this.items[i]; if (it.value) b.querySelector('em')!.textContent = it.value(); }); }
   private choose() { const it = this.items[this.sel]; audio.unlock(); audio.play('chime'); it.act(); if (this.open) this.paint(); }
   input(m: MenuInput, onBack?: () => void) {
     if (!this.open) return;
-    if (m.dy) { this.sel = (this.sel + m.dy + this.items.length) % this.items.length; audio.play('tick'); this.paint(); }
+    if (m.dy) { this.sel = (this.sel + m.dy + this.items.length) % this.items.length; audio.play('tick'); this.paint(); this.btns[this.sel]?.scrollIntoView({ block: 'nearest' }); }
     const it = this.items[this.sel];
     if (m.dx && (it.left || it.right)) { (m.dx < 0 ? it.left : it.right)?.(); audio.play('tick'); this.paint(); }
     else if (m.confirm) this.choose();

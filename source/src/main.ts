@@ -14,17 +14,19 @@ import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons } from './buttons';
 import { Opening } from './opening';
 import { OVA } from './render/mechs';
+import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.10.0';
+const VERSION = '0.11.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings and save
-interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; mus: number; seenIntro: boolean }
+interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds }
 const SAVE_KEY = 'nightsortie.v1';
 const save: Save = { night2: false, bestGrade: '', best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
 if (qs.has('low')) save.quality = 'low';
+{ const b = mergeBinds(save.keys, save.pad); save.keys = b.keys; save.pad = b.pad; }
 const store = () => { if (qs.has('nosave')) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
 // ------------------------------------------------------------------ renderer
@@ -56,6 +58,7 @@ window.addEventListener('resize', resize);
 // ------------------------------------------------------------------ game objects
 skinButtons();
 const input = new Input(canvas, $('touch'));
+input.keyBinds = save.keys!; input.padBinds = save.pad!;
 input.setDpad(save.dpad);
 const hud = new Hud();
 const menu = new Menu();
@@ -126,8 +129,62 @@ const options = (back: () => void): MenuItem[] => [
   { label: 'PICTURE', value: () => (save.quality === 'high' ? 'HIGH' : 'LOW (FASTER)'), act: () => { save.quality = save.quality === 'high' ? 'low' : 'high'; store(); applyQuality(); }, left: () => { save.quality = 'low'; store(); applyQuality(); }, right: () => { save.quality = 'high'; store(); applyQuality(); } },
   { label: 'SOUND EFFECTS', value: () => '■'.repeat(save.sfx) + '□'.repeat(10 - save.sfx), act: () => { save.sfx = (save.sfx + 1) % 11; vol(); }, left: () => { save.sfx = Math.max(0, save.sfx - 1); vol(); }, right: () => { save.sfx = Math.min(10, save.sfx + 1); vol(); } },
   { label: 'MUSIC', value: () => '■'.repeat(save.mus) + '□'.repeat(10 - save.mus), act: () => { save.mus = (save.mus + 1) % 11; vol(); }, left: () => { save.mus = Math.max(0, save.mus - 1); vol(); }, right: () => { save.mus = Math.min(10, save.mus + 1); vol(); } },
+  { label: 'CONTROLS', act: () => controlsMenu(() => menu.show('OPTIONS', '', options(back), menuCls())) },
   { label: 'BACK', act: back },
 ];
+const menuCls = () => (screen === 'title' ? 'title' : '');
+
+// ------------------------------------------------------------------ controls: remap keys and pad buttons
+function controlsMenu(back: () => void) {
+  menu.show('CONTROLS', 'CHOOSE WHAT TO REMAP', [
+    { label: 'KEYBOARD AND MOUSE', act: () => bindMenu('keys', () => controlsMenu(back)) },
+    { label: 'CONTROLLER', act: () => bindMenu('pad', () => controlsMenu(back)) },
+    { label: 'RESET ALL TO DEFAULTS', act: () => { save.keys = defaultKeys(); save.pad = defaultPad(); input.keyBinds = save.keys; input.padBinds = save.pad; store(); hud.banner('CONTROLS RESET', 'BACK TO THE DEFAULT LAYOUT'); controlsMenu(back); } },
+    { label: 'BACK', act: back },
+  ], menuCls());
+}
+let bindBack: (() => void) | null = null;
+function bindMenu(kind: 'keys' | 'pad', back: () => void, sel = 0) {
+  bindBack = back;
+  const acts: BindAct[] = kind === 'keys' ? [...BIND_ACTS] : PAD_ACTS;
+  const note = kind === 'keys'
+    ? 'SELECT AN ACTION, THEN PRESS A KEY OR MOUSE BUTTON · EACH ACTION KEEPS TWO · ← CLEARS THE SECOND · ESC CANCELS'
+    : 'SELECT AN ACTION, THEN PRESS A BUTTON · EACH ACTION KEEPS TWO · ← CLEARS THE SECOND · MENU CANCELS · STICKS AND D-PAD MOVE AND AIM';
+  let waiting: BindAct | null = null;
+  const items: MenuItem[] = acts.map((a, i) => ({
+    label: ACT_LABEL[a],
+    value: () => (waiting === a ? (kind === 'keys' ? 'PRESS A KEY…' : 'PRESS A BUTTON…') : kind === 'keys' ? keysText(save.keys![a]) : padText(save.pad![a])),
+    act: () => {
+      if (input.listening) return;
+      waiting = a; menu.refresh();
+      const done = () => { waiting = null; store(); bindMenu(kind, back, i); };
+      if (kind === 'keys') input.listenForKey(code => {
+        if (code) {
+          // a key does one job: take it off any other action, then put it first here (keeping one older key)
+          for (const o of BIND_ACTS) if (o !== a) save.keys![o] = save.keys![o].filter(c => c !== code);
+          save.keys![a] = [code, ...save.keys![a].filter(c => c !== code)].slice(0, 2);
+          audio.play('lock', 0.6); hud.banner(ACT_LABEL[a], keyName(code));
+        }
+        done();
+      });
+      else input.listenForPad(btn => {
+        if (btn !== null) {
+          for (const o of PAD_ACTS) if (o !== a) save.pad![o] = (save.pad![o] ?? []).filter(b => b !== btn);
+          save.pad![a] = [btn, ...(save.pad![a] ?? []).filter(b => b !== btn)].slice(0, 2);
+          audio.play('lock', 0.6); hud.banner(ACT_LABEL[a], padName(btn));
+        }
+        done();
+      });
+    },
+    left: () => { if (input.listening) return; if (kind === 'keys') save.keys![a] = save.keys![a].slice(0, 1); else save.pad![a] = (save.pad![a] ?? []).slice(0, 1); store(); },
+  }));
+  items.push(
+    { label: 'RESET TO DEFAULTS', act: () => { if (kind === 'keys') { save.keys = defaultKeys(); input.keyBinds = save.keys; } else { save.pad = defaultPad(); input.padBinds = save.pad; } store(); bindMenu(kind, back, acts.length); } },
+    { label: 'BACK', act: () => { if (!input.listening) back(); } });
+  menu.show(kind === 'keys' ? 'KEYBOARD AND MOUSE' : 'CONTROLLER', note, items, menuCls() + ' binds');
+  menu.select(sel);
+}
+void mergeBinds; void ({} as KeyBinds | PadBinds);
 function vol() { audio.setVol(save.sfx / 10, save.mus / 10); store(); }
 function applyQuality() { post.enabled = save.quality === 'high'; renderer.shadowMap.enabled = save.quality === 'high'; resize(); }
 
@@ -143,12 +200,13 @@ function showTitle() {
   if (ARCADE) items.push({ label: 'BACK TO ARCADE', act: goToArcade });
   menu.show('', save.clears ? `ZONE CLEARED ${save.clears}× · BEST ${fmt(save.best)}${save.bestGrade ? ' · RANK ' + save.bestGrade : ''}` : '', items, 'title');
 }
+const K = (a: BindAct) => keysText(save.keys![a]), P = (a: BindAct) => padText(save.pad![a]);
 function showHelp() {
   const pad = input.padUsed || XBOX, touch = input.touchDevice;
   const lines = touch
     ? 'LEFT THUMB moves · RIGHT THUMB aims and fires the rifle<br>BOOST: tap to dodge (twice in a row), hold to skate and carve, pull back hard to skid-turn · HOP jumps, hold it to hover<br>MISSILE fires a homing volley at your lock<br>SABER lunges at a locked frame nearby · REPAIR uses a charge · MAP shows the zone'
-    : pad ? 'LEFT STICK moves · RIGHT STICK aims and fires (or RT)<br>A / LB boost (tap to dodge, hold to skate, pull back hard to skid-turn) · B hop (hold to hover)<br>LT missiles · X beam saber · Y repair · RB reload · VIEW map · MENU pause'
-      : 'WASD moves · MOUSE aims · LEFT CLICK fires the rifle<br>SHIFT boost (tap to dodge, hold to skate, pull back hard to skid-turn) · SPACE hop (hold to hover) · RIGHT CLICK / Q missiles · E / F beam saber<br>C / H repair · R reload · TAB / M map · ESC pause';
+    : pad ? `LEFT STICK moves · RIGHT STICK aims and fires (or ${P('fire')})<br>${P('boost')} boost (tap to dodge, hold to skate, pull back hard to skid-turn) · ${P('hop')} hop (hold to hover)<br>${P('missile')} missiles · ${P('saber')} beam saber · ${P('repair')} repair · ${P('reload')} reload · ${P('map')} map · MENU pause<br>Remap buttons in OPTIONS › CONTROLS`
+      : `${K('up')} ${K('left')} ${K('down')} ${K('right')} moves · MOUSE aims · ${K('fire')} fires the rifle<br>${K('boost')} boost (tap to dodge, hold to skate, pull back hard to skid-turn) · ${K('hop')} hop (hold to hover) · ${K('missile')} missiles · ${K('saber')} beam saber<br>${K('repair')} repair · ${K('reload')} reload · ${K('map')} map · ESC pause<br>Remap keys in OPTIONS › CONTROLS`;
   menu.show('HOW TO PLAY', `${lines}<br><br>Your lock jumps to the enemy nearest your aim. Gold-marked aces carry better parts.<br>Link the relay beacon (your checkpoint), beat the commander, and reach the extraction beacon.`, [{ label: 'BACK', act: showTitle }], 'title help');
 }
 function pause() {
@@ -216,8 +274,8 @@ function frame(now: number) {
   if (m.confirm || m.pause) audio.unlock();
   audio.update();
   xboxHelp();
-  if (screen === 'title') { menu.input(m, menu.el.querySelector('.mtitle')?.textContent ? showTitle : undefined); renderTitle(now); return; }
-  if (screen === 'pause' || screen === 'dead' || screen === 'clear') menu.input(m, screen === 'pause' ? resume : undefined);
+  if (screen === 'title') { menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : menu.el.querySelector('.mtitle')?.textContent ? showTitle : undefined); renderTitle(now); return; }
+  if (screen === 'pause' || screen === 'dead' || screen === 'clear') menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : screen === 'pause' ? resume : undefined);
   if (screen === 'play' && (m.pause || (m.back && !menu.open))) pause();
   const inp = input.poll();
   if (screen === 'intro') {

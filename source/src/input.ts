@@ -1,6 +1,7 @@
 // Keyboard + mouse, gamepads and touch (twin sticks or a D-pad), merged into one player input.
 import { XBOX } from './platform';
 import { iconSvg } from './buttons';
+import { defaultKeys, defaultPad, RESERVED_KEYS, RESERVED_PAD, type KeyBinds, type PadBinds } from './controls';
 
 export interface PlayerInput { mx: number; mz: number; ax: number; az: number; fire: boolean; boost: boolean; missile: boolean; saber: boolean; repair: boolean; reload: boolean; map: boolean; aimed: boolean; strike: boolean; hop: boolean }
 export interface MenuInput { dx: number; dy: number; confirm: boolean; back: boolean; pause: boolean }
@@ -32,7 +33,16 @@ export class Input {
   padUsed = XBOX;
   private axisSeen: Record<number, boolean[]> = {};
   private viewPrev: Record<number, boolean> = {};
-  private mouseMovedAt = -1e9;
+  private mouseMovedAt = -1e9; private midDown = false;
+  /** Current bindings (main.ts hands in the saved ones). */
+  keyBinds: KeyBinds = defaultKeys(); padBinds: PadBinds = defaultPad();
+  /** Waiting for a key / button to bind: the next press goes to the callback (null = cancelled). */
+  private listenKey: ((code: string | null) => void) | null = null; private listenPad: ((btn: number | null) => void) | null = null;
+  private padArmed = false; private swallowClick = false; private swallowCtx = false;
+  listenForKey(cb: (code: string | null) => void) { this.listenKey = cb; this.keys.clear(); }
+  listenForPad(cb: (btn: number | null) => void) { this.listenPad = cb; this.padArmed = false; }
+  get listening() { return !!(this.listenKey || this.listenPad); }
+  private keyHeld(act: keyof KeyBinds) { for (const k of this.keyBinds[act]) { if (k === 'Mouse0' ? this.mouseDown : k === 'Mouse2' ? this.rightDown : k === 'Mouse1' ? this.midDown : this.keys.has(k)) return true; } return false; }
   /** Set by the game: screen point -> ground point. */
   screenToGround: (x: number, y: number) => { x: number; z: number } | null = () => null;
   /** Set by the game: the nearest foe's direction from the player, for aim assist. */
@@ -41,6 +51,11 @@ export class Input {
 
   constructor(private canvas: HTMLElement, private touchLayer: HTMLElement) {
     window.addEventListener('keydown', e => {
+      if (this.listenKey && !(e.key && e.key.startsWith('Gamepad'))) {
+        e.preventDefault(); if (e.repeat) return;
+        const cb = this.listenKey; if (e.code === 'Escape') { this.listenKey = null; cb(null); } else if (!RESERVED_KEYS.has(e.code)) { this.listenKey = null; cb(e.code); }
+        return;
+      }
       if (e.key && e.key.startsWith('Gamepad')) {
         e.preventDefault();
         if (e.repeat || this.pads().length) return;
@@ -56,7 +71,7 @@ export class Input {
         return;
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
-      if (e.code === 'Tab' || e.code === 'KeyM') this.mapTap = true;
+      if (this.keyBinds.map.includes(e.code)) this.mapTap = true;
       if (e.repeat) return;
       this.keys.add(e.code);
       switch (e.code) {
@@ -71,13 +86,18 @@ export class Input {
     });
     window.addEventListener('keyup', e => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.mouseDown = false; this.rightDown = false; });
+    // binding a mouse button: take the press, and swallow the click that follows so the menu row doesn't fire again
+    window.addEventListener('mousedown', e => { if (!this.listenKey) return; e.preventDefault(); e.stopPropagation(); this.swallowClick = e.button === 0; this.swallowCtx = e.button === 2; const cb = this.listenKey; this.listenKey = null; cb('Mouse' + e.button); }, true);
+    window.addEventListener('contextmenu', e => { if (this.swallowCtx) { this.swallowCtx = false; e.preventDefault(); } }, true);
+    window.addEventListener('click', e => { if (this.swallowClick) { this.swallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
     window.addEventListener('mousemove', e => { this.mouseX = e.clientX; this.mouseY = e.clientY; if (!XBOX) this.mouseActive = true; this.mouseMovedAt = performance.now(); });
     canvas.addEventListener('mousedown', e => {
       this.mouseX = e.clientX; this.mouseY = e.clientY; if (!XBOX) this.mouseActive = true; this.padUsed = false;
       if (e.button === 0) this.mouseDown = true;
       if (e.button === 2) this.rightDown = true;
+      if (e.button === 1) { this.midDown = true; e.preventDefault(); }
     });
-    window.addEventListener('mouseup', e => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.rightDown = false; });
+    window.addEventListener('mouseup', e => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.rightDown = false; if (e.button === 1) this.midDown = false; });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     this.initTouch();
   }
@@ -185,20 +205,25 @@ export class Input {
     inp.ax = rx; inp.az = ry;
     const aiming = Math.hypot(rx, ry) > 0.3;
     inp.aimed = aiming;
-    inp.fire = Math.hypot(rx, ry) > 0.55 || btn(7);
-    inp.boost = btn(0) || btn(4) || btn(10);
-    inp.missile = btn(6);
-    inp.saber = btn(2);
-    inp.repair = btn(3);
-    inp.reload = btn(5);
-    inp.hop = btn(1);
-    inp.strike = btn(11);
-    const view = btn(8); if (view && !this.viewPrev[p.index]) this.mapTap = true; this.viewPrev[p.index] = view;
+    const B = this.padBinds, any = (a: keyof PadBinds) => !!B[a]?.some(btn);
+    inp.fire = Math.hypot(rx, ry) > 0.55 || any('fire');
+    inp.boost = any('boost'); inp.missile = any('missile'); inp.saber = any('saber'); inp.repair = any('repair');
+    inp.reload = any('reload'); inp.hop = any('hop'); inp.strike = any('strike');
+    const view = any('map'); if (view && !this.viewPrev[p.index]) this.mapTap = true; this.viewPrev[p.index] = view;
     if (aiming || inp.fire || inp.boost || inp.hop || inp.missile || inp.saber || Math.hypot(lx, ly) > 0.3) { this.padUsed = true; this.mouseActive = false; }
     return inp;
   }
   private pollPadMenu() {
     const now = performance.now();
+    if (this.listenPad) {
+      // binding a pad button: wait until everything is let go, then take the next press (MENU cancels)
+      let down = -1;
+      for (const p of this.pads()) p.buttons.forEach((b, i) => { if (b && (b.pressed || b.value > 0.5) && down < 0) down = i; });
+      if (down < 0) this.padArmed = true;
+      else if (this.padArmed) { const cb = this.listenPad; if (down === 9) { this.listenPad = null; cb(null); } else if (!RESERVED_PAD.has(down)) { this.listenPad = null; cb(down); } }
+      for (const p of this.pads()) { const pr = this.padPrev[p.index] || (this.padPrev[p.index] = { x: 0, y: 0, a: true, b: true, start: true, t: 0 }); pr.a = pr.b = pr.start = true; pr.t = now; }
+      return;
+    }
     for (const p of this.pads()) {
       const prev = this.padPrev[p.index] || (this.padPrev[p.index] = { x: 0, y: 0, a: false, b: false, start: false, t: 0 });
       const btn = (i: number) => !!p.buttons[i] && p.buttons[i].pressed;
@@ -227,25 +252,20 @@ export class Input {
 
   // ---------------------------------------------------------------- game
   private keyboard(): PlayerInput {
-    const has = (c: string) => this.keys.has(c), inp = blank();
-    inp.mx = (has('KeyD') ? 1 : 0) - (has('KeyA') ? 1 : 0);
-    inp.mz = (has('KeyS') ? 1 : 0) - (has('KeyW') ? 1 : 0);
-    inp.boost = has('ShiftLeft') || has('ShiftRight');
-    inp.hop = has('Space');
-    inp.missile = has('KeyQ') || this.rightDown;
-    inp.saber = has('KeyE') || has('KeyF');
-    inp.repair = has('KeyH') || has('Digit1') || has('KeyC');
-    inp.reload = has('KeyR');
-    inp.strike = has('KeyG') || has('KeyX');
-    const ax = (has('ArrowRight') ? 1 : 0) - (has('ArrowLeft') ? 1 : 0);
-    const az = (has('ArrowDown') ? 1 : 0) - (has('ArrowUp') ? 1 : 0);
+    const inp = blank();
+    const k = (a: keyof KeyBinds) => this.keyHeld(a);
+    inp.mx = (k('right') ? 1 : 0) - (k('left') ? 1 : 0);
+    inp.mz = (k('down') ? 1 : 0) - (k('up') ? 1 : 0);
+    inp.boost = k('boost'); inp.hop = k('hop'); inp.missile = k('missile'); inp.saber = k('saber');
+    inp.repair = k('repair'); inp.reload = k('reload'); inp.strike = k('strike');
+    const ax = (k('aimRight') ? 1 : 0) - (k('aimLeft') ? 1 : 0);
+    const az = (k('aimDown') ? 1 : 0) - (k('aimUp') ? 1 : 0);
     if (ax || az) { const l = Math.hypot(ax, az); inp.ax = ax / l; inp.az = az / l; inp.fire = true; inp.aimed = true; this.mouseActive = false; return inp; }
     if (this.mouseActive) {
       const g = this.screenToGround(this.mouseX, this.mouseY), p = this.playerPos();
       if (g) { const dx = g.x - p.x, dz = g.z - p.z, l = Math.hypot(dx, dz); if (l > 0.2) { inp.ax = dx / l; inp.az = dz / l; inp.aimed = true; } }
-      inp.fire = this.mouseDown;
     }
-    if (has('KeyJ') || has('ControlLeft')) inp.fire = true;
+    if (k('fire')) inp.fire = true;
     return inp;
   }
   private touch(): PlayerInput {
