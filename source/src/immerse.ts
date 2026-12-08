@@ -4,7 +4,7 @@
 // supply drops, birds, dust devils and blown debris, landmark glows at the screen edge, and the area sound.
 import * as THREE from 'three';
 import type { Game, Enemy, Who } from './game';
-import { Mech, Crawler } from './render/mechs';
+import { Mech, Crawler, inkProp, decalPlane } from './render/mechs';
 import { prop } from './render/models';
 import { glowMat } from './render/toon';
 import { glow as glowTex } from './render/textures';
@@ -43,8 +43,8 @@ interface Bird { x: number; y: number; z: number; vx: number; vy: number; vz: nu
 interface Flock { x: number; z: number; birds: Bird[]; up: boolean }
 interface Devil { t: number; ph: number; x: number; z: number; in: boolean }
 interface Scrap { o: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; spin: number }
-interface Drop { o: THREE.Object3D; chute: THREE.Object3D | null; x: number; y: number; z: number; landed: boolean; t: number; good: boolean }
-interface Ship { o: THREE.Object3D; z: number; x: number; end: number; drop: boolean; dropped: boolean; spot: THREE.SpotLight; engines: THREE.Object3D[] }
+interface Drop { o: THREE.Object3D; chute: THREE.Object3D | null; x: number; y: number; z: number; landed: boolean; t: number; good: boolean; parts: Record<string, THREE.Object3D | undefined>; side: number }
+interface Ship { o: THREE.Object3D; z: number; x: number; end: number; drop: boolean; dropped: boolean; spot: THREE.SpotLight; engines: THREE.Object3D[]; parts: Record<string, THREE.Object3D | undefined>; runs: THREE.Object3D[]; t: number }
 interface Convoy { units: { o: THREE.Object3D; lamp: THREE.Sprite }[]; s: number; side: number; i0: number; i1: number }
 
 export class Immerse {
@@ -357,9 +357,15 @@ export class Immerse {
     const o = prop('halcyon'); if (!o) return;
     o.scale.setScalar(0.62); o.position.set(p.x - 6, 17, p.z + 70); g.scene.add(o);
     o.traverse(c => { const m = c as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = false; } });
+    inkProp(o);
+    // painted deck markings: the ship's crest between the catapult rails, its name down the port edge (Blender x,y,z = three x,z,-y)
+    const crest = decalPlane('halcyon', 5.2, 5.2); crest.position.set(0, 3.22, 3); o.add(crest);
+    const name = decalPlane('stencil:CV-03  HALCYON', 11, 1.4); name.rotation.z = Math.PI / 2; name.position.set(-5.5, 3.22, 12); o.add(name);
     const spot = new THREE.SpotLight(0xfff0d8, 0, 70, 0.33, 0.55, 1.1); g.scene.add(spot, spot.target);
-    const engines: THREE.Object3D[] = []; o.traverse(c => { if (/hal_eng/.test(c.name)) engines.push(c); });
-    this.ship = { o, z: p.z + 70, x: p.x - 6, end: p.z - 130, drop, dropped: false, spot, engines };
+    const engines: THREE.Object3D[] = [], runs: THREE.Object3D[] = [], parts: Ship['parts'] = {};
+    o.traverse(c => { if (/hal_eng/.test(c.name)) engines.push(c); if (/hal_run/.test(c.name)) runs.push(c); if (/^hal_(radar|tur0|tur1|bayL|bayR|beacon|catL|catR|win)$/.test(c.name)) parts[c.name.slice(4)] = c; });
+    runs.sort((a, b) => a.name.localeCompare(b.name));
+    this.ship = { o, z: p.z + 70, x: p.x - 6, end: p.z - 130, drop, dropped: false, spot, engines, parts, runs, t: 0 };
     audio.play('flyby');
   }
   private updateShip(dt: number) {
@@ -372,11 +378,28 @@ export class Immerse {
     const sw = g.t * 0.9;
     s.spot.position.set(s.x, 15, s.z - 6); s.spot.target.position.set(s.x + Math.sin(sw) * 12, 0, s.z - 14 + Math.cos(sw * 0.7) * 6);
     s.spot.intensity = Math.abs(s.z - p.z) < 70 ? 520 : 0;
-    for (const e of s.engines) { e.getWorldPosition(v3); if (Math.random() < 0.7) g.fx.glow.emit(v3.x, v3.y, v3.z, 0, 0, 6, 0.3, 2.2, 0.6, 0xbfe8ff, 0x3080ff, 0.8); }
+    for (const e of s.engines) { e.getWorldPosition(v3); if (Math.random() < 0.5) g.fx.glow.emit(v3.x, v3.y, v3.z, 0, 0, 6, 0.3, 2.2, 0.6, 0xbfe8ff, 0x3080ff, 0.8); }
+    // 0.14.0: the ship's life: radar turning, turrets watching the ground, beacon and running lights blinking, bay doors open for a drop
+    s.t += dt; const P = s.parts, t = s.t;
+    if (P.radar) P.radar.rotation.y = t * 1.6;
+    if (P.tur0) P.tur0.rotation.y = Math.sin(t * 0.7) * 0.9 + 0.4;
+    if (P.tur1) P.tur1.rotation.y = Math.sin(t * 0.6 + 2) * 0.9 - 0.4;
+    if (P.beacon) P.beacon.visible = (t % 1.2) < 0.18;
+    for (let i = 0; i < s.runs.length; i++) s.runs[i].visible = Math.floor(t * 8 - (i >> 1)) % 6 === 0 || Math.floor(t * 8 - (i >> 1)) % 6 === 1;
+    if (P.catL) P.catL.visible = Math.sin(t * 5) > -0.3; if (P.catR) P.catR.visible = Math.sin(t * 5 + 1.5) > -0.3;
+    if (s.drop) { const open = s.dropped ? Math.max(0, 1 - (s.z < p.z - 20 ? (p.z - 20 - s.z) / 10 : 0)) : Math.max(0, Math.min(1, 1 - (s.z - p.z - 6) / 22)); if (P.bayL) P.bayL.rotation.z = -open * 1.3; if (P.bayR) P.bayR.rotation.z = open * 1.3; }
     if (s.drop && !s.dropped && s.z < p.z + 6) {
       s.dropped = true;
       const o = prop('dropcrate');
-      if (o) { const W = g.world; let lx = p.x + (Math.random() - 0.5) * 6, lz = p.z - 9; if (W.blocked(lx, lz, 2)) { const rp = W.routeAt(W.progress(p.x, p.z) + 0.01); lx = rp.x; lz = rp.z; } o.position.set(s.x, 14, s.z); g.scene.add(o); this.drops.push({ o, chute: o.getObjectByName('chute') ?? null, x: lx, y: 14, z: lz, landed: false, t: 0, good: g.outpostOpen }); }
+      if (o) {
+        const W = g.world; let lx = p.x + (Math.random() - 0.5) * 6, lz = p.z - 9; if (W.blocked(lx, lz, 2)) { const rp = W.routeAt(W.progress(p.x, p.z) + 0.01); lx = rp.x; lz = rp.z; }
+        inkProp(o); o.traverse(c => { const m = c as THREE.Mesh; if (m.isMesh) m.castShadow = true; });
+        const parts: Drop['parts'] = {}; o.traverse(c => { if (/^(drop_lamp|drop_core|drop_doorL|drop_doorR|canopy)$/.test(c.name)) parts[c.name] = c; });
+        if (parts.drop_core) parts.drop_core.visible = false;
+        o.position.set(s.x, 13, s.z); o.rotation.y = Math.random() * 6.28; g.scene.add(o);
+        this.drops.push({ o, chute: o.getObjectByName('chute') ?? null, x: lx, y: 13, z: lz, landed: false, t: 0, good: g.outpostOpen, parts, side: Math.random() < 0.5 ? -1 : 1 });
+        audio.play('door', 0.5, 0.8);
+      }
       g.ev.radio('okafor', ['Supply drop on your position, Kestrel. Repairs and rounds.']);
     }
     for (const d of this.drops) this.updateDrop(d, dt);
@@ -384,12 +407,30 @@ export class Immerse {
   }
   private updateDrop(d: Drop, dt: number) {
     const g = this.g;
-    if (d.landed) { d.t += dt; if (d.t > 25) { g.scene.remove(d.o); d.t = -1e9; } return; }
-    d.t += dt; d.y -= 2.8 * dt;
+    const P = d.parts;
+    if (P.drop_lamp) P.drop_lamp.visible = (d.t % 0.9) < 0.12;  // strobe
+    if (d.landed) {
+      d.t += dt;
+      // the doors fall open with a bounce, the supplies glow, green marker smoke rises for a few seconds
+      const dk = Math.min(1, d.t / 0.45), open = 1.45 * (1 - Math.cos(dk * Math.PI * 1.5) * Math.exp(-dk * 3) * (dk < 1 ? 1 : 0));
+      if (P.drop_doorL) P.drop_doorL.rotation.x = open; if (P.drop_doorR) P.drop_doorR.rotation.x = -open;
+      if (P.drop_core) { P.drop_core.visible = d.t > 0.2; P.drop_core.scale.setScalar(0.9 + Math.sin(d.t * 4) * 0.08); }
+      if (d.t < 7 && Math.random() < 0.5) g.fx.cel.emit(d.x + 0.4, 1.6, d.z, 0.4 + Math.random() * 0.4, 2.2 + Math.random(), (Math.random() - 0.5) * 0.5, 2.4, 0.6, 2.6, 0x9affc0, 0x3a8a5a, 0.55, 0.8, -0.4);
+      // the canopy sags down beside the crate and lies there
+      const c = d.chute;
+      if (c && c.visible) { const ck = Math.min(1, d.t / 1.6), e = ck * ck; c.position.set(d.side * 4.2 * e, 6.5 - 6.3 * e, 0.8 * e); c.scale.set(1 + 0.1 * e, 1 - 0.93 * e, 1 + 0.1 * e); c.rotation.z = d.side * 0.12 * e; if (d.t > 9) c.visible = false; }
+      if (d.t > 25) { g.scene.remove(d.o); d.t = -1e9; }
+      return;
+    }
+    d.t += dt; d.y -= (d.t < 1.4 ? 7 : 2.8) * dt;
     const k = Math.min(1, d.t / 1.5); d.o.position.set(d.o.position.x + (d.x - d.o.position.x) * Math.min(1, dt * 0.8 * k), d.y, d.o.position.z + (d.z - d.o.position.z) * Math.min(1, dt * 0.8 * k));
     d.o.rotation.z = Math.sin(d.t * 1.6) * 0.12; d.o.rotation.x = Math.cos(d.t * 1.3) * 0.08;
+    // the canopy snaps open when it leaves the bay, then breathes as it falls
+    // the canopy stays packed until the crate is clear of the ship, snaps open, then breathes as it falls
+    if (d.chute) { const op = Math.max(0, Math.min(1, (d.t - 1.0) / 0.5)), e = 1 - (1 - op) * (1 - op), br = 1 + Math.sin(d.t * 3.1) * 0.04 * op; d.chute.position.y = 1.7 + 4.8 * e; d.chute.scale.set((0.12 + 0.88 * e) * br, (0.15 + 0.85 * e) / br, (0.12 + 0.88 * e) * br); }
     if (d.y <= 0) {
-      d.landed = true; d.t = 0; d.o.position.set(d.x, 0, d.z); d.o.rotation.set(0, d.o.rotation.y, 0); if (d.chute) d.chute.visible = false;
+      d.landed = true; d.t = 0; d.o.position.set(d.x, 0, d.z); d.o.rotation.set(0, d.o.rotation.y, 0);
+      audio.play('door', 0.6, 1.2);
       audio.play('thud', 0.7); for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.28; g.fx.dust(d.x + Math.sin(a), d.z + Math.cos(a), Math.sin(a) * 9, Math.cos(a) * 9, 1.2); }
       g.addLoot(d.x + 1.6, d.z, 'repair', 0); g.addLoot(d.x - 1.6, d.z, 'ammo', 0); if (d.good) { g.drop(d.x, d.z + 1.5, 1, 2, true); g.addLoot(d.x, d.z - 1.8, 'weapon', 2, undefined, g.arms.roll()); }
       g.ev.pickup('SUPPLY DROP', 'FROM THE HALCYON', '#60ffb0');
