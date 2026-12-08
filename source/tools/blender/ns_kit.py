@@ -43,6 +43,7 @@ def empty(name, parent, loc=(0, 0, 0), rot=(0, 0, 0)):
     o.parent = parent; o.location = loc; o.rotation_euler = rot
     return o
 
+PANEL = [0.0]  # 0..1: bevel edges inked dark, so every armour plate reads as a panel with an inked line (OVA panel lines)
 WEAR = [0.0]   # 0..1: worn bevel edges (bare metal), grime low on each plate, random chips; set per model
 import random as _rnd
 _wr = _rnd.Random(3)
@@ -50,7 +51,7 @@ def _colour(me, col):
     if 'Col' not in me.color_attributes: me.color_attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
     a = me.color_attributes['Col']
     w = WEAR[0]
-    if w <= 0:
+    if w <= 0 and PANEL[0] <= 0:
         for d in a.data: d.color = col
         return
     zs = [v.co.z for v in me.vertices]; z0, z1 = (min(zs), max(zs)) if zs else (0, 1)
@@ -62,10 +63,11 @@ def _colour(me, col):
             vz = me.vertices[me.loops[li].vertex_index].co.z
             t = (vz - z0) / max(1e-4, z1 - z0)
             c = list(col)
-            if edge: c = [c[i] + (metal[i] - c[i]) * 0.6 * w for i in range(3)] + [1.0]
+            if edge and PANEL[0] > 0: c = [c[i] + (0.004 - c[i]) * PANEL[0] for i in range(3)] + [1.0]
+            elif edge: c = [c[i] + (metal[i] - c[i]) * 0.6 * w for i in range(3)] + [1.0]
             g = max(0.0, 0.35 - t) / 0.35 * 0.55 * w
             c = [c[i] + (grime[i] - c[i]) * g for i in range(3)] + [1.0]
-            if chip and edge and _wr.random() < 0.25 * w: c = [metal[i] * 1.2 for i in range(3)] + [1.0]
+            if chip and edge and _wr.random() < 0.25 * w * (1 - PANEL[0] * 0.7): c = [metal[i] * 1.2 for i in range(3)] + [1.0]
             a.data[li].color = c
 
 def plate(parent, size, loc=(0, 0, 0), col=0xffffff, taper=(1, 1), bevel=0.035, rot=(0, 0, 0), material='frame', seg=1, shear=0.0, top_off=(0, 0)):

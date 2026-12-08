@@ -17,7 +17,22 @@ const KANA: Record<string, string> = {
   'THE DRY SEA': 'ザ・ドライ・シー', 'THE LANDING FLATS': 'ランディング・フラッツ', 'RELAY RIDGE': 'リレー・リッジ', 'THE WRECK FIELD': 'レック・フィールド',
   'SABLE OUTPOST': 'セーブル・アウトポスト', 'THE KILN': 'ザ・キルン', 'VASHTI KROLL': 'ヴァシュティ・クロール',
 };
-const FACES: Record<Who, [string, string]> = { okafor: [okaforImg, 'CHIEF OKAFOR · HALCYON'], mira: [miraImg, 'LT. MIRA SADOW · KESTREL'], kroll: [krollImg, 'VASHTI KROLL · DIRECTORATE'] };
+/** Little painted cards for the voices without a portrait: the first sortie's flight recorders, and Sable radio traffic. */
+function card(draw: (x: CanvasRenderingContext2D) => void) { const c = document.createElement('canvas'); c.width = 88; c.height = 100; const x = c.getContext('2d')!; draw(x); return c.toDataURL(); }
+const boxImg = card(x => {
+  x.fillStyle = '#120c08'; x.fillRect(0, 0, 88, 100);
+  x.fillStyle = '#ff7a1a'; x.fillRect(16, 26, 56, 40); x.fillStyle = '#f0ece0'; x.fillRect(16, 38, 56, 6); x.fillRect(16, 52, 56, 6);
+  x.fillStyle = '#ffb030'; x.beginPath(); x.arc(70, 18, 5, 0, 7); x.fill();
+  x.strokeStyle = '#ffb030'; x.lineWidth = 2; x.beginPath(); for (let i = 0; i <= 60; i++) { const px = 14 + i, py = 82 + Math.sin(i * 0.7) * (i % 9 < 4 ? 8 : 2); i ? x.lineTo(px, py) : x.moveTo(px, py); } x.stroke();
+  x.fillStyle = '#ffb030'; x.font = 'bold 10px monospace'; x.fillText('REC', 14, 18);
+});
+const sableImg = card(x => {
+  x.fillStyle = '#140608'; x.fillRect(0, 0, 88, 100);
+  x.strokeStyle = '#ff3a40'; x.lineWidth = 3; x.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + Math.PI / 6; const px = 44 + Math.cos(a) * 26, py = 46 + Math.sin(a) * 26; i ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); x.stroke();
+  x.fillStyle = '#ff3a40'; x.beginPath(); x.moveTo(30, 36); x.lineTo(44, 50); x.lineTo(58, 36); x.lineTo(58, 44); x.lineTo(44, 58); x.lineTo(30, 44); x.closePath(); x.fill();
+  x.font = 'bold 9px monospace'; x.fillText('INTERCEPT', 18, 90);
+});
+const FACES: Record<Who, [string, string]> = { okafor: [okaforImg, 'CHIEF OKAFOR · HALCYON'], mira: [miraImg, 'LT. MIRA SADOW · KESTREL'], kroll: [krollImg, 'VASHTI KROLL · DIRECTORATE'], box: [boxImg, 'BLACK BOX · RAVEN SQUADRON'], sable: [sableImg, 'INTERCEPT · SABLE NET'] };
 
 export class Hud {
   root = $('hud');

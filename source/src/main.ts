@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import './style.css';
 import titleImg from '../art/ui/title.jpg';
 import { Input } from './input';
-import { Game } from './game';
+import { Game, type Who } from './game';
 import { Hud, Menu, hangarHtml, type MenuItem } from './ui';
 import { Post } from './render/post';
 import { setAniso } from './render/textures';
@@ -13,8 +13,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons } from './buttons';
 import { Opening } from './opening';
+import { OVA } from './render/mechs';
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -46,6 +47,7 @@ function resize() {
   camera.aspect = w / h;
   camera.fov = w / h < 1 ? 58 : 38;
   camera.updateProjectionMatrix();
+  OVA.res.value.set(w * dpr, h * dpr); OVA.width.value = 1.7 * dpr;
   if (game) game.fx.setScale((h * dpr * 0.5) / Math.tan((camera.fov * Math.PI) / 360) / (w / h < 1 ? 1 : 1));
   if (XBOX) document.documentElement.style.setProperty('--tv', String(h / 720));
 }
@@ -64,7 +66,7 @@ let dropT = -1, dropBrake = false;
 let opening: Opening | null = null;
 
 const events = {
-  radio: (who: 'okafor' | 'mira' | 'kroll', l: string[]) => hud.radio(who, l),
+  radio: (who: Who, l: string[]) => hud.radio(who, l),
   banner: (t: string, s?: string) => hud.banner(t, s),
   pickup: (t: string, s: string, c: string) => hud.pickup(t, s, c),
   dead: () => { if (screen === 'play') { screen = 'dead'; showDead(); } },
@@ -74,6 +76,7 @@ const events = {
 };
 let hardRun = false;
 function newGame() {
+  OVA.ink = save.quality === 'high';
   if (game) { game.fx.clear(); }
   game = new Game(events, save.quality, hardRun);
   game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
@@ -103,7 +106,7 @@ function startSortie(intro: boolean, hard = false) {
 function beginPlay(drop: boolean) {
   $('cine').classList.remove('on'); ($('cinetext') as HTMLElement).innerHTML = '';
   hud.show(true); screen = 'play';
-  audio.song('zone');
+  audio.song('zone'); audio.ambience(true);
   game.p.mech.root.visible = true;
   dropT = drop ? 0 : -1;
   if (hardRun) setTimeout(() => hud.banner('NIGHT 2', 'THE DIRECTORATE IS WAITING'), 1400);
@@ -129,7 +132,7 @@ function vol() { audio.setVol(save.sfx / 10, save.mus / 10); store(); }
 function applyQuality() { post.enabled = save.quality === 'high'; renderer.shadowMap.enabled = save.quality === 'high'; resize(); }
 
 function showTitle() {
-  screen = 'title';
+  screen = 'title'; audio.ambience(false); document.getElementById('landmarks')!.innerHTML = '';
   hud.show(false); document.body.classList.remove('playing'); $('cine').classList.remove('on'); $('bigmap').style.display = 'none';
   $('title').classList.add('on');
   audio.song('title');
@@ -182,7 +185,7 @@ function showClear() {
   $('bossbar').classList.remove('on');
   const bar = (k: number) => '■'.repeat(Math.round(k * 10)) + '□'.repeat(10 - Math.round(k * 10));
   const rows = `TIME ${fmt(game.timeTaken)} ${bar(gr.time)}<br>DAMAGE TAKEN ${Math.round(L.dmgTaken)} ${bar(gr.dmg)}<br>ACES ${L.aces} / ${L.acesTotal} ${bar(gr.aces)}<br>BEST BOOST COMBO ×${L.bestCombo} ${bar(gr.combo)}`;
-  const extras = [L.silent ? 'SILENT ENTRY' : '', L.walker?.safe ? 'WALKER SAVED' : '', L.duelsWon ? `DUELS WON ${L.duelsWon}` : ''].filter(Boolean).join(' · ');
+  const extras = [`BLACK BOXES ${game.imm.boxesFound} / ${game.imm.boxes.length}`, `SECRET PATHS ${game.imm.secretsFound} / ${game.world.secrets.length}`, L.silent ? 'SILENT ENTRY' : '', L.walker?.safe ? 'WALKER SAVED' : '', L.duelsWon ? `DUELS WON ${L.duelsWon}` : ''].filter(Boolean).join(' · ');
   menu.show(hardRun ? 'NIGHT 2 CLEAR' : 'ZONE CLEAR', `<div class="grade ${gr.letter}">${gr.letter}</div>${rows}${extras ? '<br>' + extras : ''}<br>WRECKS ${game.kills} · PARTS ${game.found} · LEVEL ${game.p.level}${unlock ? '<br><br><b style="color:#ffd84a">NIGHT 2 UNLOCKED · tougher frames, more aces</b>' : save.night2 ? '' : '<br><br>Rank B or better unlocks Night 2.'}`, [
     { label: 'FLY IT AGAIN', act: () => startSortie(false, hardRun) },
     ...(save.night2 && !hardRun ? [{ label: 'NIGHT 2 · HARD', act: () => startSortie(false, true) }] : []),
@@ -255,14 +258,17 @@ function frame(now: number) {
   // camera: follows with a lead towards the aim, and shakes
   const lead = 4.5;
   const target = new THREE.Vector3(p.x + Math.sin(p.aimYaw) * lead, 0, p.z + Math.cos(p.aimYaw) * lead * 0.75);
-  camTarget.lerp(target, Math.min(1, dt * 3.2));
+  // on a lookout ledge the camera pulls back and leans towards what lies ahead
+  const lk = game.imm.lookK; if (lk > 0.01) target.lerp(game.imm.look, 0.45 * lk);
+  camTarget.lerp(target, Math.min(1, dt * 3.2 * (1 - lk * 0.6)));
   const sh = game.shake * game.shake * 0.8;
   const portrait = camera.fov > 45;
-  camera.position.set(camTarget.x + CAM.x + (Math.random() - 0.5) * sh, CAM.y + (portrait ? 8 : 0) + (Math.random() - 0.5) * sh * 0.5, camTarget.z + CAM.z + (portrait ? 4 : 0) + (Math.random() - 0.5) * sh);
+  const pull = 1 + lk * 0.7;
+  camera.position.set(camTarget.x + CAM.x + (Math.random() - 0.5) * sh, (CAM.y + (portrait ? 8 : 0)) * pull + (Math.random() - 0.5) * sh * 0.5, camTarget.z + (CAM.z + (portrait ? 4 : 0)) * pull + (Math.random() - 0.5) * sh);
   camera.lookAt(camTarget.x, 0, camTarget.z - 1);
   const co = (window as any).__camOverride; if (co) { camera.position.set(co[0], co[1], co[2]); camera.lookAt(co[3], co[4], co[5]); }
   $('touch').classList.toggle('strike', !!game.level?.strikeReady);
-  game.fx.cam.copy(camera.position); post.fx = game.fx;
+  game.fx.cam.copy(camera.position); post.fx = game.fx; if (screen === 'play') game.imm.screen(camera);
   post.mat.uniforms.uMood.value.copy(game.mood); post.hurt = Math.max(0, post.hurt - dt * 2.5); post.flash = Math.max(0, post.flash - dt * 3);
   post.render(game.scene, camera, now / 1000);
   if (screen === 'play' || screen === 'pause' || screen === 'dead') hud.update(dt, game, camera);

@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.pat
 def B(x, y, z): return (x, -z, y)            # three.js (x, y, z) -> Blender
 def S(w, h, d): return (w, d, h)             # three.js size -> Blender size
 
-def P(par, w, h, d, x, y, z, col, taper=(1, 1), bevel=0.03, rot=(0, 0, 0), top=(0, 0), seg=1):
+def P(par, w, h, d, x, y, z, col, taper=(1, 1), bevel=0.05, rot=(0, 0, 0), top=(0, 0), seg=1):
     # taper/top in three terms: taper=(x, z) scale of the top; top=(x, z) shift of the top
     return plate(par, S(w, h, d), B(x, y, z), col, taper=(taper[0], taper[1]), bevel=bevel, rot=(rot[0], -rot[2], rot[1]), top_off=(top[0], -top[1]), seg=seg)
 def CY(par, r0, r1, h, x, y, z, col, rot=(0, 0, 0), seg=12):
@@ -296,6 +296,7 @@ def render(roots, path, cam=None, rot=-25, res=(1400, 600)):
     scn.render.filepath = path; bpy.ops.render.render(write_still=True)
 
 if __name__ == '__main__':
+    PANEL[0] = 0.85
     reset()
     roots = [frame('kestrel'), frame('graul'), frame('elite'), frame('boss'), drone(), crawler()]
     for r in roots: print(r.name, 'tris', tri_count(r))
