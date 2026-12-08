@@ -9,6 +9,7 @@ import { Fx } from './render/fx';
 import { toon, part, glowMat } from './render/toon';
 import { audio } from './audio/audio';
 import type { PlayerInput } from './input';
+import { Level } from './level';
 /** The player's frame is drawn 1.3x so it reads as the hero from the high camera. */
 export const HERO = 1.3;
 import { type Part, type Slot, type Stat, type Grade, type Mod, rollPart, eliteName, MODS, MOD_TEXT, GRADE_HEX } from './loot';
@@ -22,11 +23,12 @@ export interface Enemy {
   fireCd: number; burst: number; misCd: number; shellCd: number; lungeCd: number; lunge: number; strafe: number; strafeT: number; boostT: number; orbit: number;
   mech?: Mech; drone?: Drone; crawler?: Crawler; crate?: THREE.Object3D; ring?: THREE.Mesh; shieldMesh?: THREE.Mesh;
   phase: number; summoned: boolean; lastFoot: [number, number] | null; radius: number; xp: number;
+  sniper?: boolean; duel?: boolean; post?: boolean; escort?: boolean; misOnly?: boolean; ping?: number;
 }
 interface Bullet { x: number; y: number; z: number; vx: number; vz: number; life: number; dmg: number; mine: boolean; col: number; len: number; w: number }
 interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean }
-interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: number }
-export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string }
+interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: number; mine?: boolean }
+export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair' | 'flare'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string }
 const inert = (e: { kind: Kind }) => e.kind === 'crate' || e.kind === 'gen';
 export interface Events { radio: (who: Who, lines: string[]) => void; banner: (t: string, s?: string) => void; pickup: (text: string, sub: string, col: string) => void; dead: () => void; clear: () => void; boss: (on: boolean) => void; levelUp: (lv: number) => void }
 export type Who = 'okafor' | 'mira' | 'kroll';
@@ -83,9 +85,10 @@ export class Game {
   sun: THREE.DirectionalLight;
   status = ''; mapOpen = false;
   onHurt = (_dmg: number) => {};
-  private r = rng(1234); private nextId = 1; private flags = new Set<string>();
+  r = rng(1234); private nextId = 1; flags = new Set<string>();
   private wrecks: THREE.Object3D[] = [];
-  constructor(private ev: Events, public quality: 'high' | 'low') {
+  level!: Level;
+  constructor(public ev: Events, public quality: 'high' | 'low', public hard = false) {
     const sc = this.scene;
     sc.background = nightSky();
     sc.fog = new THREE.Fog(0x10141f, 110, 230);
@@ -107,13 +110,14 @@ export class Game {
     p.x = this.world.start.x; p.z = this.world.start.z; p.yaw = p.aimYaw = Math.PI;
     sc.add(p.mech.root);
     this.populate();
+    this.level = new Level(this); this.level.build();
   }
 
   // ------------------------------------------------------------------ enemies
-  private spawn(kind: Kind, x: number, z: number, rank: 0 | 1 | 2 | 3, pack: number, mods: Mod[] = []): Enemy {
+  spawn(kind: Kind, x: number, z: number, rank: 0 | 1 | 2 | 3, pack: number, mods: Mod[] = []): Enemy {
     const base: Record<Kind, [number, number]> = { grunt: [250, 14], drone: [80, 7], crawler: [420, 22], elite: [1600, 120], boss: [7000, 600], crate: [60, 0], gen: [900, 40] };
     const [hp0, xp] = base[kind];
-    let hp = hp0, dmgMul = 1, spdMul = 1;
+    let hp = hp0 * (this.hard ? 1.4 : 1), dmgMul = this.hard ? 1.25 : 1, spdMul = this.hard ? 1.08 : 1;
     if (rank === 1) { hp *= 1.5; dmgMul = 1.2; }
     if (mods.includes('HARDENED')) hp *= 1.4;
     if (mods.includes('HASTY')) spdMul = 1.35;
@@ -161,7 +165,7 @@ export class Game {
     for (let t = 0.07; t < 0.88; t += 0.032 + r() * 0.02) {
       if (Math.abs(t - 0.476) < 0.03) continue; // keep the relay beacon calm
       pack++;
-      const magic = r() < 0.18 + t * 0.2 ? 1 : 0;
+      const magic = r() < 0.18 + t * 0.2 + (this.hard ? 0.25 : 0) ? 1 : 0;
       const [cx, cz] = along(t, 0.4);
       const roll = r();
       const mods: Mod[] = magic ? [MODS[Math.floor(r() * MODS.length)]] : [];
@@ -171,19 +175,19 @@ export class Game {
       else { put('crawler', 1); put('grunt', 1 + Math.floor(r() * 2)); }
     }
     // aces: gold-marked elite frames with two traits and an escort
-    for (const t of [0.3, 0.6, 0.8]) {
+    for (const t of this.hard ? [0.2, 0.3, 0.6, 0.7, 0.8] : [0.3, 0.6, 0.8]) {
       pack++;
       const [x, z] = along(t, 0.2);
-      const mods = [...MODS].sort(() => r() - 0.5).slice(0, 2) as Mod[];
+      const mods = [...MODS].sort(() => r() - 0.5).slice(0, this.hard ? 3 : 2) as Mod[];
       const e = this.spawn('elite', x, z, 2, pack, mods); e.name = eliteName(r);
       for (let i = 0; i < 3; i++) this.spawn(i === 2 ? 'drone' : 'grunt', x + (r() - 0.5) * 8, z + 4 + r() * 4, 0, pack);
     }
     // the outpost: barrier generators and a veteran garrison in front of them
     pack++;
-    for (const g of W.gens) { const e = this.spawn('gen', g.x, g.z, 0, pack); e.hx = g.x; e.hz = g.z; }
+    for (const g of W.gens) { const e = this.spawn('gen', g.x, g.z, 0, -1); e.hx = g.x; e.hz = g.z; }
     { const gz = W.outpostGate.z; const [cx] = [W.routeAt(0.74).x];
-      for (let i = 0; i < 4; i++) this.spawn(i < 3 ? 'grunt' : 'crawler', cx + (i - 1.5) * 5, gz + 16 + (i % 2) * 3, 1, pack);
-      this.spawn('crawler', cx - 8, gz + 6, 1, pack); this.spawn('crawler', cx + 8, gz + 6, 1, pack); }
+      for (let i = 0; i < 4; i++) this.spawn(i < 3 ? 'grunt' : 'crawler', cx + (i - 1.5) * 5, gz + 16 + (i % 2) * 3, 1, pack).post = true;
+      this.spawn('crawler', cx - 8, gz + 6, 1, pack).post = true; this.spawn('crawler', cx + 8, gz + 6, 1, pack).post = true; }
     // supply caches in side clearings
     for (const pk of W.pockets) if (r() < 0.8) this.spawn('crate', pk.x, pk.z, 0, -1);
     // the commander in the last basin
@@ -204,6 +208,7 @@ export class Game {
     this.updateShells(dt);
     this.updateLoot(dt);
     this.updateWorld(dt);
+    this.level.update(dt, inp);
     this.updateDebris(dt);
     this.fx.update(dt); this.fadeGhosts(dt);
     this.fx.end(dt);
@@ -258,7 +263,7 @@ export class Game {
     p.overheat = Math.max(0, p.overheat - dt);
     // ---- movement: brisk walk, or skating on thrusters with drift
     const ml = Math.min(1, Math.hypot(inp.mx, inp.mz));
-    const top = p.boosting ? 21 * (1 + st.boostSpd / 100) : 8.5;
+    const top = p.boosting ? 21 * (1 + st.boostSpd / 100) * this.level.laneBoost : 8.5;
     const tx = ml > 0.05 ? (inp.mx / Math.max(ml, 1e-3)) * top * ml : 0, tz = ml > 0.05 ? (inp.mz / Math.max(ml, 1e-3)) * top * ml : 0;
     const acc = p.boosting ? (ml > 0.05 ? 5 : 1.2) : (ml > 0.05 ? 10 : 7);
     const k = Math.min(1, acc * dt);
@@ -407,10 +412,10 @@ export class Game {
   }
   hitstop = 0;
 
-  private hurtPlayer(dmg: number, fromX: number, fromZ: number) {
+  hurtPlayer(dmg: number, fromX: number, fromZ: number) {
     const p = this.p;
     if (p.dead || p.inv > 0 || this.cleared) return;
-    p.ap -= dmg * (1 - Math.min(0.5, p.st.armour / 100));
+    p.ap -= dmg * (1 - Math.min(0.5, p.st.armour / 100)); this.level.dmgTaken += dmg;
     p.mech.hit();
     const ha = Math.atan2(fromX - p.x, fromZ - p.z);
     p.hurtDirs.push({ a: ha, t: 0.8 });
@@ -445,7 +450,7 @@ export class Game {
       if (dist > 80) continue;
       this.visual(e);
       if (inert(e)) { if (e.kind === 'gen' && !e.dead && Math.random() < 0.08) this.fx.sparks(e.x, 2.8, e.z, 1, 0xff5030); continue; }
-      if (!e.aggro && (dist < (e.kind === 'crawler' ? 50 : 40) || (e.kind === 'boss' && dist < 44))) this.alert(e);
+      if (!e.aggro && dist < this.level.alertRange(e)) this.alert(e);
       e.stun = Math.max(0, e.stun - dt);
       if (e.mods.includes('MENDING') && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.02 * dt);
       { const hk = e.hp / e.maxHp, mt = e.mech?.mat ?? e.crawler?.mat;
@@ -464,9 +469,11 @@ export class Game {
       if (e.ring) e.ring.rotation.z += dt;
     }
   }
-  private alert(e: Enemy) {
+  alert(e: Enemy) {
+    if (e.post && !this.level.alarm) this.level.raiseAlarm();
     for (const o of this.foes) if (!o.dead && (o === e || (o.pack === e.pack && e.pack >= 0)) && !o.aggro) {
       o.aggro = true;
+      if (o.duel) { this.flags.add('ace' + o.id); this.level.duelStart(o); }
       if (o.rank === 2 && !this.flags.has('ace' + o.id)) { this.flags.add('ace' + o.id); this.ev.banner(o.name.toUpperCase(), o.mods.map(m => MOD_TEXT[m]).join(' · ')); if (!this.flags.has('aceRadio')) { this.flags.add('aceRadio'); this.ev.radio('okafor', ['Gold markings on that one. Directorate ace, Kestrel.', 'Aces carry better parts. Bring it down and take what it drops.']); } audio.play('alarm', 0.6); }
       if (o.kind === 'boss' && !this.bossSeen) {
         this.bossSeen = true; this.ev.boss(true); this.ev.banner('VASHTI KROLL', "HEAVY FRAME 'CENSER'");
@@ -482,9 +489,10 @@ export class Game {
     e.x += e.vx * dt; e.z += e.vz * dt;
   }
   private aiFrame(e: Enemy, dt: number, dist: number) {
-    const p = this.p, m = e.mech!, boss = e.kind === 'boss', elite = e.kind === 'elite';
+    const p = this.level.targetOf(e), m = e.mech!, boss = e.kind === 'boss', elite = e.kind === 'elite';
     const dx = p.x - e.x, dz = p.z - e.z, toP = Math.atan2(dx, dz), ux = dx / (dist || 1), uz = dz / (dist || 1);
     let tx = 0, tz = 0, boosting = false;
+    if (p !== this.p) dist = Math.hypot(p.x - e.x, p.z - e.z);
     if (!e.aggro || p.dead) {
       // idle: amble around the post
       e.strafeT -= dt; if (e.strafeT <= 0) { e.strafeT = 2 + this.r() * 3; e.orbit = this.r() * 6.28; }
@@ -512,7 +520,7 @@ export class Game {
       // fire bursts when the way is clear
       e.fireCd -= dt;
       const canSee = dist < 44 && this.world.lineClear(e.x, e.z, p.x, p.z);
-      if (e.fireCd <= 0 && canSee) { e.burst = boss ? (e.phase ? 7 : 5) : elite ? 4 : 3; e.fireCd = (boss ? 2.2 : elite ? 2 : 2.4 + this.r()) / e.spdMul; }
+      if (e.fireCd <= 0 && canSee) { e.burst = boss ? (e.phase ? 7 : 5) : e.duel ? 2 : elite ? 4 : 3; e.fireCd = (boss ? 2.2 : elite ? 2 : 2.4 + this.r()) / e.spdMul; }
       if (e.burst > 0 && (this.t * 9 + e.id) % 1 < dt * 9) {
         e.burst--;
         m.root.updateMatrixWorld(true); m.muzzle.getWorldPosition(v3);
@@ -522,7 +530,7 @@ export class Game {
       }
       // missiles: aces with Barrage, the commander, and some line frames
       e.misCd -= dt;
-      const hasMis = boss || e.mods.includes('BARRAGE') || (e.id % 4 === 0);
+      const hasMis = !e.duel && !e.escort && (boss || e.mods.includes('BARRAGE') || (e.id % 4 === 0));
       if (hasMis && e.misCd <= 0 && dist < 40) {
         const n = boss ? (e.phase ? 8 : 6) : e.mods.includes('BARRAGE') ? 6 : 2;
         e.misCd = boss ? 6 : 6.5 + this.r() * 3;
@@ -532,13 +540,10 @@ export class Game {
       }
       // saber lunge
       if ((boss || elite) && e.lungeCd > 0) e.lungeCd -= dt;
-      if ((boss && e.phase) || elite) if (e.lungeCd <= 0 && dist < (boss ? 22 : 12)) { e.lunge = 0.45; e.lungeCd = boss ? 4.5 : 5 + this.r() * 2; audio.play('saber', 0.8, 0.8); this.fx.flashLight(e.x, 2, e.z, 0xff4060, 6, 0.4); }
+      if ((boss && e.phase) || elite) if (e.lungeCd <= 0 && dist < (boss ? 22 : e.duel ? 16 : 12)) { e.lunge = 0.45; e.lungeCd = boss ? 4.5 : e.duel ? 2.2 + this.r() : 5 + this.r() * 2; audio.play('saber', 0.8, 0.8); this.fx.flashLight(e.x, 2, e.z, 0xff4060, 6, 0.4); }
       // the commander's second phase: drones and an artillery call
       if (boss) {
-        if (!e.phase && e.hp < e.maxHp * 0.6) {
-          e.phase = 1; this.ev.radio('kroll', ['Persistent. Hornets, swarm it! Batteries, fire on my mark!']); audio.play('alarm');
-          for (let i = 0; i < 4; i++) { const d = this.spawn('drone', e.x + (i - 1.5) * 4, e.z - 6, 0, e.pack); d.aggro = true; }
-        }
+        this.level.bossPhase(e);
         e.shellCd -= dt;
         if (e.phase && e.shellCd <= 0) { e.shellCd = 7; for (let i = 0; i < 5; i++) { const a = this.r() * 6.28, r = i === 0 ? 0 : 4 + this.r() * 7; this.shells.push({ x: p.x + Math.sin(a) * r + p.vx * 0.6, z: p.z + Math.cos(a) * r + p.vz * 0.6, t: 0, max: 1.5 + i * 0.15, dmg: 100, r: 4.5 }); } }
       }
@@ -558,7 +563,8 @@ export class Game {
     } else e.lastFoot = null;
   }
   private aiDrone(e: Enemy, dt: number, dist: number) {
-    const p = this.p, dr = e.drone!;
+    const p = this.level.targetOf(e), dr = e.drone!;
+    if (p !== this.p) dist = Math.hypot(p.x - e.x, p.z - e.z);
     let tx = 0, tz = 0;
     if (e.aggro && !p.dead) {
       e.orbit += dt * 0.8 * e.strafe * e.spdMul;
@@ -582,6 +588,7 @@ export class Game {
     dr.animate(dt, this.t + e.id, e.vx, e.vz, e.yaw);
   }
   private aiCrawler(e: Enemy, dt: number, dist: number) {
+    if (e.sniper) { this.level.aiSniper(e, dt, dist); return; }
     const p = this.p, c = e.crawler!;
     let tx = 0, tz = 0;
     const toP = Math.atan2(p.x - e.x, p.z - e.z);
@@ -608,9 +615,10 @@ export class Game {
     c.animate(dt);
   }
 
-  damage(e: Enemy, dmg: number, melee = false) {
+  damage(e: Enemy, dmg: number, melee = false, mis = false) {
     if (e.dead) return;
     if (!e.aggro) this.alert(e);
+    if (e.shield > 0 && e.misOnly && !mis) { if (Math.random() < 0.3) { this.fx.sparks(e.x, 3, e.z, 3, 0xff8060); audio.play('hit', 0.3, 1.6); } return; }
     if (e.shield > 0) { const s = Math.min(e.shield, dmg * (melee ? 1.5 : 1)); e.shield -= s; dmg -= s; if (e.shield <= 0) { this.fx.sparks(e.x, 2, e.z, 16, 0x80c0ff); audio.play('zap'); } if (dmg <= 0) return; }
     e.hp -= dmg;
     e.mech?.hit(); e.drone?.hit(); e.crawler?.hit();
@@ -653,6 +661,8 @@ export class Game {
     while (p.repairPts >= 10) { p.repairPts -= 10; if (p.repairs < 3) { p.repairs++; this.ev.pickup('REPAIR CHARGE', 'refilled from salvage', '#7dff9a'); } }
     // loot
     const r = this.r();
+    if (e.rank === 2) this.level.aces++;
+    if (e.duel) this.level.duelKilled(e);
     if (e.kind === 'boss') this.drop(e.x, e.z, 5, 2, false, true);
     else if (e.rank === 2) this.drop(e.x, e.z, 3, 2);
     else if (e.rank === 1) { if (r < 0.7) this.drop(e.x, e.z, 1 + (r < 0.25 ? 1 : 0), 1); }
@@ -678,7 +688,7 @@ export class Game {
     for (const o of this.foes) if (!o.dead && o.pack === e.pack) this.damage(o, 99999);
     audio.song('end');
   }
-  private drop(x: number, z: number, n: number, minGrade: Grade, cache = false, boss = false) {
+  drop(x: number, z: number, n: number, minGrade: Grade, cache = false, boss = false) {
     const p = this.p;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 6.28 + this.r(), d = 1.5 + this.r() * 2.5;
@@ -691,9 +701,10 @@ export class Game {
       this.addLoot(lx, lz, 'part', g, rollPart(this.r, g, p.level));
     }
   }
-  private addLoot(x: number, z: number, kind: Loot['kind'], grade: Grade, part?: Part) {
+  addLoot(x: number, z: number, kind: Loot['kind'], grade: Grade, part?: Part) {
     if (this.world.blocked(x, z, 0.5)) { x = this.p.x + (this.r() - 0.5) * 2; z = this.p.z + (this.r() - 0.5) * 2; }
-    const l: Loot = { id: this.nextId++, x, z, kind, grade, part, t: 0, label: kind === 'ammo' ? 'Ammunition' : kind === 'repair' ? 'Repair Cell' : part!.name };
+    const l: Loot = { id: this.nextId++, x, z, kind, grade, part, t: 0, label: kind === 'ammo' ? 'Ammunition' : kind === 'repair' ? 'Repair Cell' : kind === 'flare' ? 'Halcyon Flare' : part!.name };
+    if (kind === 'flare') { l.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.35, 10, 8, 1, true), glowMat(0xff7a30, 0.5)); l.beam.position.set(x, 5, z); this.scene.add(l.beam); }
     if (kind === 'part' && grade >= 1) {
       l.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, grade >= 2 ? 14 : 5, 8, 1, true), glowMat(GRADE_HEX[grade], grade >= 2 ? 0.45 : 0.3));
       l.beam.position.set(x, grade >= 2 ? 7 : 2.5, z); this.scene.add(l.beam);
@@ -720,6 +731,7 @@ export class Game {
     const p = this.p;
     l.t = -1;
     if (l.kind === 'ammo') { p.reserve = Math.min(1440, p.reserve + 270); p.missiles = Math.min(60, p.missiles + 12); audio.play('reload'); this.ev.pickup('AMMUNITION', '+270 rounds · +12 missiles', '#ffc060'); return; }
+    if (l.kind === 'flare') { this.level.pickFlare(); return; }
     if (l.kind === 'repair') { if (p.repairs < 3) p.repairs++; else p.ap = Math.min(p.maxAp, p.ap + p.maxAp * 0.25); audio.play('pickup'); this.ev.pickup('REPAIR CELL', p.repairs < 3 ? '+1 repair charge' : 'armour patched', '#7dff9a'); return; }
     const part = l.part!, cur = p.parts[part.slot];
     this.found++;
@@ -747,6 +759,7 @@ export class Game {
           if (segDist(ox, oz, b.x, b.z, e.x, e.z) < e.radius + (e.kind === 'drone' ? 0.4 : 0.2)) { this.damage(e, b.dmg); this.fx.hitStars(b.x, b.y, b.z, 2); audio.play('hit', 0.5); b.life = 0; break; }
         }
       } else if (!p.dead && segDist(ox, oz, b.x, b.z, p.x, p.z) < 1.25) { this.hurtPlayer(b.dmg, b.x - b.vx, b.z - b.vz); this.fx.hitStars(b.x, b.y, b.z, 2); b.life = 0; }
+      else if (this.level.hitWalker(ox, oz, b)) b.life = 0;
       // tracer: a glowing streak along the flight
       const a = Math.atan2(b.vx, b.vz);
       this.fx.streaks.add(b.x - Math.sin(a) * b.len * 0.5, b.y, b.z - Math.cos(a) * b.len * 0.5, b.w, b.len, a, b.col, 3.2);
@@ -785,7 +798,7 @@ export class Game {
         if (m.big) continue;
         this.fx.explode(m.x, Math.max(0.5, m.y), m.z, 0.55, false);
         audio.play('pop', 0.7);
-        if (m.mine) { for (const e of this.foes) { if (e.dead) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < 2.8 + e.radius) { this.damage(e, m.dmg * (d < e.radius + 0.8 ? 1 : 0.5)); this.fx.hitStars(e.x, 2, e.z, 3); } } }
+        if (m.mine) { for (const e of this.foes) { if (e.dead) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < 2.8 + e.radius) { this.damage(e, m.dmg * (d < e.radius + 0.8 ? 1 : 0.5), false, true); this.fx.hitStars(e.x, 2, e.z, 3); } } }
         else if (Math.hypot(p.x - m.x, p.z - m.z) < 3) this.hurtPlayer(m.dmg, m.x - m.vx, m.z - m.vz);
         this.shake = Math.max(this.shake, 0.15);
       }
@@ -798,12 +811,17 @@ export class Game {
       s.t += dt;
       const k = s.t / s.max;
       // the landing mark: a red ring that tightens, a glow at its heart
-      this.fx.marks.add(s.x, 0.09, s.z, s.r * 2 * (1.4 - k * 0.4), s.r * 2 * (1.4 - k * 0.4), this.t, 0xff3020, 0.6 + k * 0.4);
-      if (Math.random() < 0.5) this.fx.glow.emit(s.x, 0.2, s.z, 0, 0, 0, 0.1, 2 + k * 2, 1, 0xff3020, 0xff1000, 0.5 + k * 0.4);
+      const sc = s.mine ? 0x60c8ff : 0xff3020;
+      this.fx.marks.add(s.x, 0.09, s.z, s.r * 2 * (1.4 - k * 0.4), s.r * 2 * (1.4 - k * 0.4), this.t, sc, 0.6 + k * 0.4);
+      if (Math.random() < 0.5) this.fx.glow.emit(s.x, 0.2, s.z, 0, 0, 0, 0.1, 2 + k * 2, 1, sc, s.mine ? 0x2060ff : 0xff1000, 0.5 + k * 0.4);
+      if (s.mine && s.max - s.t < 0.25 && Math.random() < 0.6) this.fx.glow.emit(s.x, 6 + (s.max - s.t) * 60, s.z, 0, -90, 0, 0.08, 1.2, 0.5, 0xfff0c0, 0xff9030, 1);
       if (s.t >= s.max) {
         this.fx.explode(s.x, 0.6, s.z, 1.2); this.world.scorch.add(s.x, s.z, 6, this.r() * 6); audio.play('boom', 0.8);
-        if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) this.hurtPlayer(s.dmg, s.x, s.z);
-        for (const e of this.foes) if (!e.dead && e.kind !== 'crawler' && e.kind !== 'boss' && Math.hypot(e.x - s.x, e.z - s.z) < s.r) this.damage(e, s.dmg * 0.5);
+        if (s.mine) { for (const e of this.foes) if (!e.dead && e.kind !== 'crate' && Math.hypot(e.x - s.x, e.z - s.z) < s.r + e.radius) this.damage(e, e.kind === 'boss' ? s.dmg * 0.4 : s.dmg, false, true); }
+        else {
+          if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) this.hurtPlayer(s.dmg, s.x, s.z);
+          for (const e of this.foes) if (!e.dead && e.kind !== 'crawler' && e.kind !== 'boss' && Math.hypot(e.x - s.x, e.z - s.z) < s.r) this.damage(e, s.dmg * 0.5);
+        }
         this.shake = Math.max(this.shake, 0.45);
       }
     }
@@ -825,10 +843,9 @@ export class Game {
     const dw = Math.hypot(p.x - W.waypoint.x, p.z - W.waypoint.z);
     (W.beaconLight.material as THREE.MeshBasicMaterial).opacity = this.checkpoint ? 0.6 + Math.sin(this.t * 4) * 0.4 : 0.3;
     (W.wpRing.material as THREE.MeshBasicMaterial).opacity = this.checkpoint ? 0.15 : 0.3 + Math.sin(this.t * 3) * 0.15;
-    if (!this.checkpoint && (dw < 13 || W.progress(p.x, p.z) > 0.5) && !p.dead) {
-      this.checkpoint = true; audio.play('chime'); audio.play('rare', 0.6);
-      this.ev.banner('RELAY BEACON LINKED', 'CHECKPOINT');
-      this.ev.radio('okafor', ['Relay linked. Good. If your frame goes down, we will drop a fresh one here.', 'The extraction beacon is north, past the salt basin. Their commander is waiting there.']);
+    if (!this.checkpoint && dw < 13 && !p.dead) this.level.startUplink();
+    if (!this.checkpoint && !this.level.uplinkOn && W.progress(p.x, p.z) > 0.53 && !p.dead) {
+      this.checkpoint = true; audio.play('chime'); this.ev.banner('RELAY BEACON LINKED', 'CHECKPOINT');
     }
     // extraction
     const de = Math.hypot(p.x - W.exit.x, p.z - W.exit.z);
@@ -840,7 +857,7 @@ export class Game {
     if (prog > 0.03 && !this.flags.has('r1')) { this.flags.add('r1'); this.ev.radio('okafor', ['Contacts ahead. Directorate line frames and drones.', 'Lock on and they are yours: rifle, missiles, and the saber up close.']); }
     if (prog > 0.62 && !this.flags.has('r2')) { this.flags.add('r2'); this.ev.radio('mira', ['Burning wrecks everywhere. Who fought here before us?']); setTimeout(() => this.ev.radio('okafor', ['Our first sortie. Nobody came back. Stay sharp.']), 3500); }
     if (prog > 0.84 && !this.bossSeen && !this.flags.has('r3')) { this.flags.add('r3'); this.ev.radio('okafor', ['Big heat signature in the basin ahead. Heavy frame.']); }
-    this.status = this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? "DESTROY 'CENSER'" : !this.outpostOpen && this.flags.has('outpost') ? 'DESTROY THE BARRIER GENERATORS' : this.checkpoint ? (this.outpostOpen ? 'FIND THE ENEMY COMMANDER' : 'PUSH NORTH THROUGH THE WRECK FIELD') : 'LINK THE RELAY BEACON';
+    this.status = this.level.status() || (this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? "DESTROY 'CENSER'" : !this.outpostOpen && this.flags.has('outpost') ? 'DESTROY THE BARRIER GENERATORS' : this.checkpoint ? (this.outpostOpen ? 'FIND THE ENEMY COMMANDER' : 'PUSH NORTH THROUGH THE WRECK FIELD') : 'LINK THE RELAY BEACON');
   }
   debris: { o: THREE.Object3D; vx: number; vy: number; vz: number; sx: number; sz: number; t: number }[] = [];
   /** A frame loses its head or an arm when it dies: the part flies off, lands, and keeps smoking. */
@@ -884,7 +901,7 @@ export class Game {
   }
   outpostOpen = false; area = 0; fireLight: THREE.PointLight | null = null;
   private openOutpost() {
-    if (this.outpostOpen) return; this.outpostOpen = true;
+    if (this.outpostOpen) return; this.outpostOpen = true; this.level.outpostOpened();
     const g = this.world.outpostGate; g.closed = false;
     for (let x = g.x0; x <= g.x1; x += 4) this.fx.sparks(x, 2.5, g.z, 3, 0xff6040);
     this.fx.flashLight((g.x0 + g.x1) / 2, 3, g.z, 0xff5030, 12, 0.6); audio.play('zap'); audio.play('chime');
@@ -923,7 +940,8 @@ export class Game {
     this.bullets = []; this.missiles = []; this.shells = [];
     for (const e of this.foes) if (!e.dead && !inert(e)) { e.aggro = false; e.hp = e.maxHp; e.lunge = 0; e.x = e.hx; e.z = e.hz; e.vx = e.vz = 0; }
     if (this.boss && !this.boss.dead) { this.bossSeen = false; this.boss.shield = 1200; this.boss.phase = 0; this.ev.boss(false); this.boss.hp = this.boss.maxHp; this.boss.x = this.boss.hx; this.boss.z = this.boss.hz; }
-    W.arenaGate.closed = false;
+    W.arenaGate.closed = false; this.level.onRespawn();
+    if (this.boss) this.boss.misOnly = false;
     this.fx.flashLight(p.x, 4, p.z, 0x80e0ff, 10, 0.8);
     for (let i = 0; i < 10; i++) this.fx.dust(p.x, p.z, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, 1.4);
   }
