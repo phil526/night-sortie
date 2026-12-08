@@ -394,7 +394,9 @@ export function hangarHtml(g: Game): string {
 }
 
 // ------------------------------------------------------------------- menus
-export interface MenuItem { label: string; act: () => void; value?: () => string; left?: () => void; right?: () => void }
+export interface MenuItem { label: string; act: () => void; value?: () => string; left?: () => void; right?: () => void;
+  /** 0.15.0: shown in the info panel while this item is selected, and a hook when it becomes selected. */
+  info?: () => string; hover?: () => void; cls?: string }
 
 export class Menu {
   el = $('menu');
@@ -405,10 +407,11 @@ export class Menu {
   show(title: string, sub: string, items: MenuItem[], cls = '', extra = '') {
     this.items = items; this.sel = 0; this.open = true;
     this.el.className = 'on ' + cls;
-    this.el.innerHTML = `<div class="mtitle">${title}</div>${sub ? `<div class="msub">${sub}</div>` : ''}${extra}<div class="mlist"></div>`;
+    const info = items.some(it => it.info);
+    this.el.innerHTML = `<div class="mtitle">${title}</div>${sub ? `<div class="msub">${sub}</div>` : ''}${extra}<div class="mbody"><div class="mlist"></div>${info ? '<div class="minfo"></div>' : ''}</div>`;
     const list = this.el.querySelector('.mlist')!;
     this.btns = items.map((it, i) => {
-      const b = document.createElement('div'); b.className = 'mitem';
+      const b = document.createElement('div'); b.className = 'mitem' + (it.cls ? ' ' + it.cls : '');
       b.innerHTML = `<span>${it.label}</span>${it.value ? `<em>${it.value()}</em>` : ''}`;
       b.addEventListener('pointerenter', e => { if ((e as PointerEvent).pointerType === 'mouse' && this.sel !== i) { this.sel = i; this.paint(); audio.play('tick'); } });
       b.addEventListener('click', () => { this.sel = i; this.choose(); });
@@ -419,7 +422,12 @@ export class Menu {
   hide() { this.open = false; this.el.className = ''; this.el.innerHTML = ''; }
   refresh() { this.paint(); }
   select(i: number) { this.sel = Math.max(0, Math.min(this.items.length - 1, i)); this.paint(); this.btns[this.sel]?.scrollIntoView({ block: 'nearest' }); }
-  private paint() { this.btns.forEach((b, i) => { b.classList.toggle('sel', i === this.sel); const it = this.items[i]; if (it.value) b.querySelector('em')!.textContent = it.value(); }); }
+  private paint() {
+    this.btns.forEach((b, i) => { b.classList.toggle('sel', i === this.sel); const it = this.items[i]; if (it.value) b.querySelector('em')!.textContent = it.value(); });
+    const it = this.items[this.sel]; if (!it) return;
+    const box = this.el.querySelector('.minfo') as HTMLElement | null; if (box) { const h = it.info ? it.info() : ''; box.innerHTML = h; box.classList.toggle('empty', !h); }
+    it.hover?.();
+  }
   private choose() { const it = this.items[this.sel]; audio.unlock(); audio.play('chime'); it.act(); if (this.open) this.paint(); }
   input(m: MenuInput, onBack?: () => void) {
     if (!this.open) return;
