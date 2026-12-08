@@ -574,13 +574,13 @@ function outNormals(g: THREE.BufferGeometry) {
  */
 export function celFrame(m: THREE.MeshStandardMaterial, rimHex: number, k = 1.1) {
   const rc = new THREE.Color(rimHex).multiplyScalar(k);
-  const wear = { base: { value: 0 }, scale: { value: 1 } }; m.userData.wear = wear;
+  const wear = { base: { value: 0 }, scale: { value: 1 }, scr: { value: 1 } }; m.userData.wear = wear;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uRim = { value: rc }; sh.uniforms.uBase = wear.base; sh.uniforms.uScale = wear.scale;
+    sh.uniforms.uRim = { value: rc }; sh.uniforms.uBase = wear.base; sh.uniforms.uScale = wear.scale; sh.uniforms.uScr = wear.scr;
     sh.vertexShader = 'varying vec3 vObj; varying float vWY;\n' + sh.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vObj = position;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n vWY = (modelMatrix * vec4(transformed, 1.0)).y;');
-    sh.fragmentShader = 'uniform vec3 uRim; uniform float uBase; uniform float uScale; varying vec3 vObj; varying float vWY;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform vec3 uRim; uniform float uBase; uniform float uScale; uniform float uScr; varying vec3 vObj; varying float vWY;\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         #ifdef USE_COLOR
         {
@@ -592,7 +592,7 @@ export function celFrame(m: THREE.MeshStandardMaterial, rimHex: number, k = 1.1)
           vec3 q = floor(vObj * 6.0); float cell = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float ln = abs(fract(dot(vObj, normalize(vec3(cell * 2.0 - 1.0, 0.6, 1.0 - cell))) * 8.0) - 0.5);
           float scr = step(0.86, cell) * (1.0 - smoothstep(0.03, 0.06, ln)) * pnt;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.52, 0.55), scr * 0.35);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.52, 0.55), scr * 0.35 * uScr);
         }
         #endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -689,4 +689,25 @@ export function weaponModel(name: string, frame?: THREE.Material): THREE.Object3
   });
   if (OVA.ink) for (const me of list) { outNormals(me.geometry); const ol = new THREE.Mesh(me.geometry, outlineMat); ol.userData.ink = true; ol.castShadow = false; ol.raycast = () => {}; me.add(ol); }
   return o;
+}
+
+/** 0.14.0: the OVA look for a Blender prop (the Halcyon, the supply pod): cel-banded paint, ink outlines, bright lamps. */
+let _propMat: THREE.MeshStandardMaterial | null = null;
+export function inkProp(o: THREE.Object3D, ink = OVA.ink) {
+  if (!_propMat) { _propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35, color: 0xb8b8b8 }); celFrame(_propMat, 0xa8c8ff, 0.9); _propMat.userData.wear.scr.value = 0; _propMat.userData.wear.base.value = -0.6; }
+  const list: THREE.Mesh[] = [];
+  o.traverse(c => {
+    const me = c as THREE.Mesh; if (!me.isMesh) return;
+    const mats = Array.isArray(me.material) ? me.material : [me.material];
+    const out = mats.map(x => (x as THREE.MeshStandardMaterial).name === 'frame' ? _propMat! : x);
+    me.material = Array.isArray(me.material) ? out : out[0];
+    if (out.includes(_propMat!)) list.push(me); else for (const m of out) { const em = m as THREE.MeshStandardMaterial; if (em.emissive) em.emissiveIntensity = 2.4; }
+  });
+  if (ink) for (const me of list) { if (me.userData.inked) continue; me.userData.inked = true; outNormals(me.geometry); const ol = new THREE.Mesh(me.geometry, outlineMat); ol.userData.ink = true; ol.castShadow = false; ol.raycast = () => {}; me.add(ol); }
+  return o;
+}
+/** A flat painted decal (emblem, stencil text) for props: a plane with the same canvas art the mechs wear. */
+export function decalPlane(key: string, w: number, h: number) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: decalTex(key), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: true }));
+  m.rotation.x = -Math.PI / 2; m.renderOrder = 2; return m;
 }
