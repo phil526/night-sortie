@@ -43,6 +43,8 @@ export class Mech {
   /** 0.12 power-up weapons: the mount (rail cannon / bazooka on the shoulder, harpoon on the left forearm). */
   sub: THREE.Object3D | null = null; subArm: THREE.Object3D | null = null; subMz: THREE.Object3D | null = null; anchor: THREE.Object3D | null = null;
   subReady = 0; subKick = 0; aimL = 0; private subK = 0; private subStow = 0; private aimLK = 0;
+  /** Standing hip height (0.16: the Kestrel's longer legs put its hips higher than the Sable frames'). */
+  hipY = 1.38;
   wings: THREE.Object3D[] = []; still = 0; idle = 0; blinkT = 2.5; ventT = 3; puff = false; flare = 0; t = 0; crouch = 0;
   constructor(public kind: MechKind, scale = 1) {
     if (this.fromModel(kind, scale)) return;
@@ -144,6 +146,7 @@ export class Mech {
     const n = (j: string) => m.getObjectByName(kind + '_' + j) as THREE.Group;
     this.root.add(m);
     this.hips = n('hips'); this.torso = n('torso'); this.head = n('head');
+    this.hipY = this.hips.position.y;
     this.armL = n('armL'); this.armR = n('armR'); this.foreL = n('foreL'); this.foreR = n('foreR');
     this.legL = n('legL'); this.legR = n('legR'); this.shinL = n('shinL'); this.shinR = n('shinR'); this.footL = n('footL'); this.footR = n('footR');
     this.muzzle = n('muzzle'); this.pod = n('pod'); this.bladeTip = n('bladeTip');
@@ -169,7 +172,7 @@ export class Mech {
       if (/_scope/.test(e.name)) continue;
       const col = em.emissive ? em.emissive.getHex() : 0xff6030;
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85 }));
-      halo.scale.setScalar(kind === 'boss' ? 0.9 : kind === 'kestrel' ? 0.75 : 0.6); e.add(halo); this.halos.push(halo);
+      halo.scale.setScalar(kind === 'boss' ? 0.9 : kind === 'kestrel' ? 0.42 : 0.6); e.add(halo); this.halos.push(halo);
     }
     // thruster flames out of the backpack nozzles (pointing back and down)
     const dir = new THREE.Vector3(0, -0.35, -0.94).normalize();
@@ -315,7 +318,7 @@ export class Mech {
     this.still = speed < 0.6 && this.recoil <= 0 && this.slash <= 0 && !boosting ? this.still + dt : 0;
     this.idle += ((this.still > 1.5 ? 1 : 0) - this.idle) * Math.min(1, dt * 3);
     this.hips.rotation.set(this.lean, 0, this.bank + this.tilt);
-    this.hips.position.y = 1.38 - b * 0.22 - Math.abs(c) * 0.06 * w;
+    this.hips.position.y = this.hipY - b * 0.22 - Math.abs(c) * 0.06 * w;
     this.legL.rotation.x = s * 0.62 * w - b * 0.75; this.legR.rotation.x = -s * 0.62 * w - b * 0.5;
     this.shinL.rotation.x = Math.max(0, -c) * 0.9 * w + b * 1.05; this.shinR.rotation.x = Math.max(0, c) * 0.9 * w + b * 0.8;
     this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.lean; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.lean;
