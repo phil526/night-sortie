@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { Game, Enemy } from './game';
 import { Mech } from './render/mechs';
 import { glowMat } from './render/toon';
+import { shieldMat } from './render/fx';
 import { prop } from './render/models';
 import { audio } from './audio/audio';
 import { rollPart } from './loot';
@@ -167,9 +168,10 @@ export class Level {
       const kind = i === n - 1 && wave === 3 ? 'elite' : r() < 0.3 ? 'drone' : 'grunt';
       this.after(i * 0.26, () => {
         // a streak from the sky, then the pod bursts open in a ring of dust
-        for (let k = 0; k < 14; k++) g.fx.glow.emit(x, 40 - k * 2.8, z, 0, -60, 0, 0.12 + k * 0.01, 1.4, 0.4, 0xffd0a0, 0xff6020, 0.9);
+        for (let k = 0; k < 14; k++) { g.fx.glow.emit(x, 40 - k * 2.8, z, 0, -60, 0, 0.12 + k * 0.01, 1.9 - k * 0.04, 0.5, k < 3 ? 0xfff0e0 : 0xff6040, 0xff2000, 0.95); if (k % 2) g.fx.cel.emit(x + (Math.random() - 0.5), 40 - k * 2.8, z + (Math.random() - 0.5), 0, 0.5, 0, 1.4 + Math.random() * 0.6, 0.8, 2.4, 0x8a6a68, 0x3a3236, 0.75, 1.5, 0); }
+        g.fx.marks.add(x, 0.09, z, 5, 5, 0, 0xff4020, 0.9);
         this.after(0.35, () => {
-          g.fx.explode(x, 0.5, z, 0.9); audio.play('thud', 0.8); g.shake = Math.max(g.shake, 0.3);
+          g.fx.explode(x, 0.5, z, 0.9); g.fx.shockwave(x, 0.5, z, 0.8); audio.play('thud', 0.8); g.shake = Math.max(g.shake, 0.3);
           for (let k = 0; k < 10; k++) { const b = (k / 10) * 6.28; g.fx.dust(x, z, Math.sin(b) * 10, Math.cos(b) * 10, 1.1); }
           const e = g.spawn(kind as any, x, z, wave === 3 && kind === 'elite' ? 1 : 0, 700 + wave); e.aggro = true; e.hx = x; e.hz = z;
           if (kind === 'elite') e.name = 'DROP CAPTAIN';
@@ -276,7 +278,7 @@ export class Level {
     const og = g.world.outpostGate;
     for (let i = 0; i < 5; i++) { const x = og.x0 + 4 + ((og.x1 - og.x0 - 8) * i) / 4, z = og.z + 4; const e = g.spawn(i % 2 ? 'drone' : 'grunt', x, z, 0, 650); e.aggro = true; e.post = true; }
     // generators raise shields
-    for (const o of g.foes) if (o.kind === 'gen' && !o.dead) { o.shield = 300; const root = o.crate; if (root && !o.shieldMesh) { o.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(o.radius * 2, 16, 12), glowMat(0xff5040, 0.16)); o.shieldMesh.position.y = 2; root.add(o.shieldMesh); } }
+    for (const o of g.foes) if (o.kind === 'gen' && !o.dead) { o.shield = 300; const root = o.crate; if (root && !o.shieldMesh) { o.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(o.radius * 2, 32, 20), shieldMat(0xff5040)); o.shieldMesh.position.y = 2; root.add(o.shieldMesh); } }
     for (const sl of g.world.floods) sl.color.setHex(0xff4030);
   }
   private updateOutpost() {
@@ -370,7 +372,7 @@ export class Level {
     if (e.phase === 1 && k < 0.33) {
       e.phase = 2; audio.play('alarm');
       e.shield = 900; e.misOnly = true;
-      if (e.shieldMesh) (e.shieldMesh.material as THREE.MeshBasicMaterial).color.setHex(0xff6040);
+      if (e.shieldMesh) { const u = (e.shieldMesh.material as THREE.ShaderMaterial).uniforms; if (u?.uCol) u.uCol.value.setHex(0xff6040); }
       g.ev.banner('MISSILE SHIELD', 'ONLY MISSILES BREAK IT');
       g.ev.radio('kroll', ['Hornets, swarm it! I will not lose to a single frame!']);
       this.after(3, () => g.ev.radio('okafor', ['That shield shrugs off rifle rounds. Hit it with missiles!']));
@@ -388,11 +390,13 @@ export class Level {
     for (const v of this.vents) {
       const m = v.mesh.material as THREE.MeshBasicMaterial;
       if (v.grp !== this.ventGrp) { m.opacity = 0.08; continue; }
-      if (this.ventT < warn) { m.opacity = 0.2 + (this.ventT / warn) * 0.5 * (0.6 + Math.sin(g.t * 20) * 0.4); m.color.setHex(0xff7020); if (Math.random() < 0.3) g.fx.glow.emit(v.x + (Math.random() - 0.5) * 3, 0.3, v.z + (Math.random() - 0.5) * 3, 0, 1, 0, 0.4, 0.6, 0.2, 0xffa040, 0xff4010, 0.8); }
+      if (this.ventT < warn) { m.opacity = 0.2 + (this.ventT / warn) * 0.5 * (0.6 + Math.sin(g.t * 20) * 0.4); m.color.setHex(0xff7020); if (Math.random() < 0.3) g.fx.glow.emit(v.x + (Math.random() - 0.5) * 3, 0.3, v.z + (Math.random() - 0.5) * 3, 0, 1, 0, 0.4, 0.6, 0.2, 0xffa040, 0xff4010, 0.8); if (Math.random() < 0.25) g.fx.stars.emit(v.x + (Math.random() - 0.5) * 2.5, 0.4, v.z + (Math.random() - 0.5) * 2.5, (Math.random() - 0.5), 2 + Math.random() * 2, (Math.random() - 0.5), 1.2, 0.2, 0.08, 0xffa040, 0xff3010, 1, 0.5, 0.5, 3); g.fx.haze(v.x, 1.5, v.z, 3, 0.4 * this.ventT / warn); }
       else if (this.ventT < warn + 1.3) {
         m.opacity = 0.9; m.color.setHex(0xffc060);
         if (Math.random() < 0.7) g.fx.fire.emit(v.x + (Math.random() - 0.5) * 2, 0.5, v.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, 9 + Math.random() * 5, (Math.random() - 0.5) * 2, 0.6, 2.2, 0.6, 0xffe070, 0xc83018, 1, 1, 0);
-        if (this.ventT - dt < warn) { g.fx.flashLight(v.x, 3, v.z, 0xff6020, 7, 0.5); audio.play('boom', 0.25, 1.8); }
+        if (this.ventT - dt < warn) { g.fx.flashLight(v.x, 3, v.z, 0xff6020, 7, 0.5); audio.play('boom', 0.25, 1.8); g.fx.boom.emit(v.x, 1.6, v.z, 0, 2, 0, 0.9, 4, 5, 0xffffff, 0xffffff, 1, 0.5, 0); }
+        if (Math.random() < 0.5) g.fx.stars.emit(v.x + (Math.random() - 0.5) * 2, 1, v.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 5, 8 + Math.random() * 8, (Math.random() - 0.5) * 5, 1.1, 0.26, 0.1, 0xffd060, 0xff3010, 1, 0.6, -9, 4);
+        g.fx.haze(v.x, 2.5, v.z, 3.6, 1); g.fx.ground.add(v.x, 0.12, v.z, 9, 9, 0, 0xff6020, 0.5);
         if (!p.dead && Math.hypot(p.x - v.x, p.z - v.z) < 3.4 && !(v as any).hit) { (v as any).hit = true; g.hurtPlayer(70, v.x, v.z); }
       } else { m.opacity = 0.15; (v as any).hit = false; }
     }
