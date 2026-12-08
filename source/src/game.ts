@@ -38,6 +38,7 @@ export type Who = 'okafor' | 'mira' | 'kroll' | 'box' | 'sable';
 const STAT0: Record<Stat, number> = { rifleDmg: 0, rifleRate: 0, mag: 0, reload: 0, misDmg: 0, misCount: 0, misCd: 0, sabDmg: 0, sabRange: 0, sabCd: 0, ap: 0, armour: 0, repair: 0, boostSpd: 0, boostCap: 0, boostRegen: 0 };
 const angDiff = (a: number, b: number) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 const v3 = new THREE.Vector3();
+const FLIP = 0.42;
 
 export class Player {
   x = 0; y = 0; z = 0; vx = 0; vz = 0; yaw = Math.PI; aimYaw = Math.PI; turnRate = 0;
@@ -47,6 +48,8 @@ export class Player {
   missiles = 45; misCd = 0; volley: { t: number; n: number }[] = [];
   sabCd = 0; lungeT = 0; lungeTarget: Enemy | null = null; combo = 0; comboT = 0; sabPrev = false; misPrev = false; repPrev = false;
   repairs = 3; repairPts = 0; repairT = 0; skidT = 0; repairGlow = false;
+  vy = 0; air = false; hopPrev = false; hoverT = 0; carve = 0;
+  dodgeT = 0; dodgeN = 0; dodgeGap = 9; dodgeSide = 0; flipT = 0; flipCd = 0; flipFrom = 0; flipTo = 0; flipSp = 0; flipSign = 1;
   level = 1; xp = 0;
   parts: Record<Slot, Part | null> = { RIFLE: null, MISSILES: null, SABER: null, ARMOUR: null, THRUSTERS: null };
   st: Record<Stat, number> = { ...STAT0 };
@@ -251,46 +254,123 @@ export class Game {
       if (!aimGiven || Math.abs(angDiff(la, aim)) < 0.22) aim = la;
     }
     p.aimYaw = aim;
-    // ---- boost
     const wantBoost = inp.boost && p.overheat <= 0;
-    if (inp.boost && !p.boostPrev && p.boost > 14 && p.overheat <= 0) {
-      // quick dash on the press
-      const ml = Math.hypot(inp.mx, inp.mz); const dx = ml > 0.2 ? inp.mx / ml : Math.sin(p.yaw), dz = ml > 0.2 ? inp.mz / ml : Math.cos(p.yaw);
-      const sp = 32 * (1 + st.boostSpd / 100); p.vx = dx * sp; p.vz = dz * sp; p.boost -= 14; audio.play('dash'); this.shake = Math.max(this.shake, 0.25);
-      p.mech.flare = 1; this.fx.flashLight(p.x - dx * 1.5, 2.5, p.z - dz * 1.5, 0x70c0ff, 7, 0.25);
-      for (let i = 0; i < 6; i++) this.fx.dust(p.x, p.z, -dx * 6, -dz * 6, 1.2);
+    // ---- boost: a tap is a strafe dodge (two in a row, then a breather); holding skates
+    const ml0 = Math.hypot(inp.mx, inp.mz), m = p.mech;
+    p.dodgeGap += dt; p.dodgeT = Math.max(0, p.dodgeT - dt); p.flipCd = Math.max(0, p.flipCd - dt);
+    if (inp.boost && !p.boostPrev && p.boost > 14 && p.overheat <= 0 && p.lungeT <= 0 && p.flipT <= 0) {
+      if (p.dodgeGap > 0.75) p.dodgeN = 0;
+      if (p.dodgeN < 2) {
+        p.dodgeN++; p.dodgeGap = 0;
+        const dx = ml0 > 0.2 ? inp.mx / ml0 : Math.sin(p.yaw), dz = ml0 > 0.2 ? inp.mz / ml0 : Math.cos(p.yaw);
+        const sp = (p.dodgeN === 2 ? 35 : 32) * (1 + st.boostSpd / 100); p.vx = dx * sp; p.vz = dz * sp; p.boost -= 14;
+        p.dodgeT = 0.3; p.inv = Math.max(p.inv, 0.24);
+        audio.play('dash', 1, p.dodgeN === 2 ? 1.18 : 1); this.shake = Math.max(this.shake, 0.25);
+        // the calf thruster on the far side kicks it sideways while the guns stay on target
+        const side = dx * Math.cos(p.aimYaw) - dz * Math.sin(p.aimYaw);
+        if (Math.abs(side) < 0.4) { m.vern[0] = m.vern[1] = 1.3; } else m.vern[side > 0 ? 0 : 1] = 2;
+        p.dodgeSide = Math.abs(side) < 0.4 ? 0 : Math.sign(side);
+        m.flare = 1; this.fx.flashLight(p.x - dx * 1.5, 2.5, p.z - dz * 1.5, 0x70c0ff, 7, 0.25);
+        for (let i = 0; i < 6; i++) this.fx.dust(p.x, p.z, -dx * 6, -dz * 6, 1.2);
+        if (p.dodgeSide) { m.root.updateMatrixWorld(true); const vf = m.verniers[p.dodgeSide > 0 ? 0 : 1]; if (vf) { vf.getWorldPosition(v3); for (let i = 0; i < 6; i++) this.fx.glow.emit(v3.x, v3.y, v3.z, -dx * (8 + i * 2), 0.4, -dz * (8 + i * 2), 0.25, 0.5, 0.1, 0xb0e8ff, 0x3070ff, 1, 1); } }
+      }
     }
     p.boostPrev = inp.boost;
     p.boosting = wantBoost && p.boost > 0;
-    if (p.boosting) { p.boost -= 26 * dt; p.boostIdle = 0; if (p.boost <= 0) { p.boost = 0; p.overheat = 1.3; audio.play('alarm', 0.5); p.mech.puff = true; } }
+    if (p.boosting) { p.boost -= 26 * dt; p.boostIdle = 0; if (p.boost <= 0) { p.boost = 0; p.overheat = 1.3; audio.play('alarm', 0.5); m.puff = true; } }
     else { p.boostIdle += dt; if (p.boostIdle > 0.45) p.boost = Math.min(p.boostCap, p.boost + 38 * (1 + st.boostRegen / 100) * dt); }
     p.overheat = Math.max(0, p.overheat - dt);
-    // ---- movement: brisk walk, or skating on thrusters with drift
-    const ml = Math.min(1, Math.hypot(inp.mx, inp.mz));
+    // ---- jet hop: a short boosted jump; hold it to hang in the air and shoot
+    const gy = W.groundY(p.x, p.z);
+    if (inp.hop && !p.hopPrev && !p.air && p.lungeT <= 0 && p.flipT <= 0) {
+      const big = p.boost >= 8 && p.overheat <= 0; p.vy = big ? 12 : 7.5; if (big) p.boost -= 8;
+      p.air = true; p.hoverT = big ? 0.75 : 0; p.boostIdle = 0;
+      audio.play('dash', 0.9, 0.8); m.flare = 1; m.vern[0] = m.vern[1] = 1.6; this.shake = Math.max(this.shake, 0.15);
+      for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28; this.fx.dust(p.x + Math.sin(a) * 1.2, p.z + Math.cos(a) * 1.2, Math.sin(a) * 8, Math.cos(a) * 8, 1); }
+    }
+    p.hopPrev = inp.hop;
+    // ---- movement: brisk walk, carving on thrusters, a hard skid turn, sliding glide
+    const ml = Math.min(1, ml0);
     const top = p.boosting ? 21 * (1 + st.boostSpd / 100) * this.level.laneBoost : 8.5;
     const tx = ml > 0.05 ? (inp.mx / Math.max(ml, 1e-3)) * top * ml : 0, tz = ml > 0.05 ? (inp.mz / Math.max(ml, 1e-3)) * top * ml : 0;
-    const acc = p.boosting ? (ml > 0.05 ? 5 : 1.2) : (ml > 0.05 ? 10 : 7);
+    const acc = (p.boosting ? (ml > 0.05 ? 5 : 1.2) : (ml > 0.05 ? 10 : 7)) * (p.air && !p.boosting ? 0.35 : 1) * (p.dodgeT > 0 ? 0.3 : 1);
     const k = Math.min(1, acc * dt);
+    const cur = Math.hypot(p.vx, p.vz);
+    p.carve += (0 - p.carve) * Math.min(1, dt * 5);
     if (p.lungeT > 0) {
       p.lungeT -= dt;
       const tg = p.lungeTarget;
       if (tg && !tg.dead) { const dx = tg.x - p.x, dz = tg.z - p.z, d = Math.hypot(dx, dz); if (d > 2.6 + tg.radius) { p.vx = (dx / d) * 46; p.vz = (dz / d) * 46; } else { p.vx *= 0.5; p.vz *= 0.5; p.lungeT = Math.min(p.lungeT, 0.001); } p.aimYaw = Math.atan2(dx, dz); }
       if (p.lungeT <= 0) this.slash();
+    } else if (p.flipT > 0) {
+      // skid turn: heels dig in, bleed the speed, swing round and fire off the other way
+      p.flipT -= dt; const u = 1 - Math.max(0, p.flipT) / FLIP;
+      const s = u < 0.45 ? p.flipSp * (1 - u / 0.45) : p.flipSp * 0.92 * Math.min(1, (u - 0.45) / 0.4);
+      const a = u < 0.45 ? p.flipFrom : p.flipTo; p.vx = Math.sin(a) * s; p.vz = Math.cos(a) * s;
+      m.tilt = p.flipSign * 0.55 * Math.sin(Math.PI * Math.min(1, u * 1.2));
+      if (u < 0.6) { m.root.updateMatrixWorld(true); for (const f of [m.footL, m.footR]) { f.getWorldPosition(v3); if (Math.random() < 0.8) this.fx.glow.emit(v3.x, 0.2, v3.z, Math.sin(p.flipFrom) * 8 + (Math.random() - 0.5) * 7, 2 + Math.random() * 4, Math.cos(p.flipFrom) * 8 + (Math.random() - 0.5) * 7, 0.3, 0.38, 0.1, 0xffd080, 0xff6010, 1, 2, -14); } if (Math.random() < 0.7) this.fx.dust(p.x, p.z, Math.sin(p.flipFrom) * 9, Math.cos(p.flipFrom) * 9, 1.1); }
+      if (p.flipT <= 0) { m.tilt = 0; p.flipCd = 0.35; }
+    } else if (p.boosting && p.dodgeT <= 0 && cur > 8) {
+      const h = Math.atan2(p.vx, p.vz);
+      if (ml > 0.05) {
+        const want = Math.atan2(inp.mx, inp.mz), dd = angDiff(want, h);
+        if (Math.abs(dd) > 2.35 && cur > 12 && p.flipCd <= 0 && !p.air) {
+          // stick pulled hard against the skate: skid turn
+          p.flipT = FLIP; p.flipFrom = h; p.flipTo = want; p.flipSp = Math.max(cur, top * 0.85); p.flipSign = Math.sign(angDiff(want, p.yaw)) || 1; p.boost = Math.max(0, p.boost - 6);
+          audio.play('crunch', 1.4, 0.7); audio.play('thud', 0.5, 0.8); this.shake = Math.max(this.shake, 0.35); m.crouch = Math.max(m.crouch, 0.55); m.vern[0] = m.vern[1] = 1.4;
+          for (let i = 0; i < 12; i++) { const a = h + (i / 11 - 0.5) * 2.2; this.fx.dust(p.x + Math.sin(a), p.z + Math.cos(a), Math.sin(a) * 10, Math.cos(a) * 10, 1.1); }
+          this.fx.flashLight(p.x, 0.6, p.z, 0xffa040, 5, 0.25);
+        } else {
+          // carving: the speed carries, the heading sweeps round toward the stick
+          const rate = 3.2 * Math.min(1.4, top / Math.max(cur, 1));
+          const nh = h + Math.sign(dd) * Math.min(Math.abs(dd), rate * dt), ns = cur + (top * ml - cur) * Math.min(1, 2.4 * dt);
+          p.vx = Math.sin(nh) * ns; p.vz = Math.cos(nh) * ns; p.carve = Math.max(-1, Math.min(1, dd * 1.2));
+        }
+      } else {
+        // let go of the stick and the frame glides on, free to turn and shoot
+        const ns = cur * (1 - 0.55 * dt); p.vx = Math.sin(h) * ns; p.vz = Math.cos(h) * ns;
+      }
     } else { p.vx += (tx - p.vx) * k; p.vz += (tz - p.vz) * k; }
     const ox = p.x, oz = p.z;
     p.x += p.vx * dt; p.z += p.vz * dt;
-    W.collide(p, 1.3);
+    W.collide(p, 1.3, p.y);
     const sp = Math.hypot(p.vx, p.vz);
-    // facing: the legs follow travel; standing still, they turn to the aim
-    const want = sp > 2 ? Math.atan2(p.vx, p.vz) : (Math.abs(angDiff(p.aimYaw, p.yaw)) > 1.2 ? p.aimYaw : p.yaw);
-    const d = angDiff(want, p.yaw), turn = Math.sign(d) * Math.min(Math.abs(d), (p.boosting ? 6 : 9) * dt);
-    p.yaw += turn; p.turnRate = turn / Math.max(dt, 1e-3);
+    // facing: the legs follow travel; dodging or gliding, they stay square to the aim; standing still, they turn to the aim
+    let want = sp > 2 ? Math.atan2(p.vx, p.vz) : (Math.abs(angDiff(p.aimYaw, p.yaw)) > 1.2 ? p.aimYaw : p.yaw);
+    if (p.dodgeT > 0 || (p.boosting && ml < 0.05 && sp > 2 && p.flipT <= 0)) want = p.aimYaw;
+    if (p.flipT > 0) want = p.flipTo;
+    const tr = p.flipT > 0 ? 15 : p.dodgeT > 0 ? 14 : p.boosting ? 6 : 9;
+    const d = angDiff(want, p.yaw), turn = Math.sign(d) * Math.min(Math.abs(d), tr * dt);
+    p.yaw += turn; p.turnRate = p.flipT > 0 || p.dodgeT > 0 ? 0 : turn / Math.max(dt, 1e-3);
+    // dodge: hips tip away from the side thruster; carving: a fan of sand off the outside edge
+    if (p.dodgeT > 0 && p.dodgeSide) m.tilt = -p.dodgeSide * 0.35 * Math.sin(Math.PI * p.dodgeT / 0.3);
+    else if (p.flipT <= 0) m.tilt *= Math.max(0, 1 - dt * 8);
+    if (Math.abs(p.carve) > 0.35 && sp > 12 && !p.air && p.boosting) {
+      const h = Math.atan2(p.vx, p.vz), ox2 = -Math.sign(p.carve) * Math.cos(h), oz2 = Math.sign(p.carve) * Math.sin(h);
+      for (let i = 0; i < 2; i++) this.fx.cel.emit(p.x + ox2 * 1.1, 0.3, p.z + oz2 * 1.1, ox2 * (7 + Math.random() * 5) - p.vx * 0.15, 1.5 + Math.random() * 2.5, oz2 * (7 + Math.random() * 5) - p.vz * 0.15, 0.5 + Math.random() * 0.4, 0.55, 1.6, 0xc4b09a, 0x7a6a5e, 0.6, 3, -3);
+    }
+    // ---- height: in the air (hop, hover, off a ledge) or riding the ground
+    if (p.air) {
+      const hover = inp.hop && p.vy < 2 && p.hoverT > 0 && p.boost > 0 && p.overheat <= 0;
+      if (hover) {
+        p.hoverT -= dt; p.boost = Math.max(0, p.boost - 22 * dt); p.boostIdle = 0; p.vy += (1.6 - p.vy) * Math.min(1, dt * 6); m.vern[0] = m.vern[1] = 1.2;
+        if (Math.random() < 0.6) { m.root.updateMatrixWorld(true); for (const f of m.flames) { f.getWorldPosition(v3); this.fx.glow.emit(v3.x, v3.y - 0.3, v3.z, (Math.random() - 0.5) * 1.5, -7 - Math.random() * 3, (Math.random() - 0.5) * 1.5, 0.22, 0.45, 0.08, 0xb0e8ff, 0x3070ff, 1, 1); } }
+      } else p.vy -= 26 * dt;
+      p.y += p.vy * dt;
+      const g2 = W.groundY(p.x, p.z);
+      if (p.y <= g2) {
+        const hard = -p.vy; p.y = g2; p.vy = 0; p.air = false;
+        if (hard > 5) { m.crouch = Math.max(m.crouch, Math.min(1, hard / 12)); audio.play('thud', Math.min(0.9, hard / 14), 0.85); this.shake = Math.max(this.shake, Math.min(0.4, hard / 30));
+          for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28; this.fx.dust(p.x + Math.sin(a) * 1.3, p.z + Math.cos(a) * 1.3, Math.sin(a) * 9 + p.vx * 0.3, Math.cos(a) * 9 + p.vz * 0.3, 1.1); } }
+      }
+    } else if (p.y - gy > 0.7) { p.air = true; p.vy = 0; p.hoverT = 0; }
+    else p.y += (gy - p.y) * Math.min(1, dt * 10);
+    m.air += ((p.air ? 1 : 0) - m.air) * Math.min(1, dt * 10);
+    const grounded = !p.air;
     // ---- the frame's look: skate pose, flames, dust, skid marks
-    const m = p.mech;
-    p.y += (W.groundY(p.x, p.z) - p.y) * Math.min(1, dt * 10);
     m.root.position.set(p.x, p.y, p.z); m.root.rotation.y = p.yaw;
     m.animate(dt, sp, p.boosting || p.lungeT > 0, angDiff(p.aimYaw, p.yaw), p.turnRate);
-    if ((p.boosting || p.lungeT > 0) && sp > 6) {
+    if ((p.boosting || p.lungeT > 0) && sp > 6 && grounded) {
       m.root.updateMatrixWorld(true);
       { const vl = Math.hypot(p.vx, p.vz) || 1; for (const f of m.flames) { f.getWorldPosition(v3); this.fx.thrust(v3.x, v3.y, v3.z, -p.vx * 0.2, -p.vz * 0.2, -p.vx / vl, -p.vz / vl, p.boosting ? 1 : 0.6); } }
       // the jets blow the sand flat under the frame
@@ -304,7 +384,7 @@ export class Game {
       p.skidT = 0.45;
     } else {
       // skid to a stop after a boost: heels dig in, dust and sparks fan out, marks keep drawing
-      if (p.skidT > 0 && sp > 5) {
+      if (p.skidT > 0 && sp > 5 && grounded && p.flipT <= 0) {
         if (p.skidT >= 0.45) { m.crouch = Math.max(m.crouch, 0.6); audio.play('thud', 0.35, 0.9); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; this.fx.dust(p.x + Math.sin(a), p.z + Math.cos(a), Math.sin(a) * 7 + p.vx * 0.3, Math.cos(a) * 7 + p.vz * 0.3, 0.9); } }
         p.skidT -= dt;
         if (Math.random() < 0.8) this.fx.dust(p.x + p.vx * 0.04, p.z + p.vz * 0.04, p.vx * 0.3, p.vz * 0.3, 0.9);
@@ -955,7 +1035,7 @@ export class Game {
     this.scene.remove(p.mech.root);
     p.mech = new Mech('kestrel', HERO); this.scene.add(p.mech.root); this.dropGhosts();
     const at = this.checkpoint ? W.waypoint : W.start;
-    p.x = at.x; p.z = at.z + 2; p.y = 0; p.vx = p.vz = 0; p.dead = false; p.ap = p.maxAp; p.repairs = 3; p.boost = p.boostCap; p.overheat = 0; p.inv = 2;
+    p.x = at.x; p.z = at.z + 2; p.y = 0; p.vy = 0; p.air = false; p.flipT = 0; p.dodgeT = 0; p.mech.tilt = 0; p.vx = p.vz = 0; p.dead = false; p.ap = p.maxAp; p.repairs = 3; p.boost = p.boostCap; p.overheat = 0; p.inv = 2;
     p.mag = p.magMax; p.reserve = Math.max(p.reserve, 540); p.missiles = Math.max(p.missiles, 24); p.lock = null; p.lungeT = 0; p.reloadT = 0;
     this.bullets = []; this.missiles = []; this.shells = [];
     for (const e of this.foes) if (!e.dead && !inert(e)) { e.aggro = false; e.hp = e.maxHp; e.lunge = 0; e.x = e.hx; e.z = e.hz; e.vx = e.vz = 0; }

@@ -15,7 +15,7 @@ import { skinButtons } from './buttons';
 import { Opening } from './opening';
 import { OVA } from './render/mechs';
 
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -146,9 +146,9 @@ function showTitle() {
 function showHelp() {
   const pad = input.padUsed || XBOX, touch = input.touchDevice;
   const lines = touch
-    ? 'LEFT THUMB moves · RIGHT THUMB aims and fires the rifle<br>BOOST: tap to dash, hold to skate · MISSILE fires a homing volley at your lock<br>SABER lunges at a locked frame nearby · REPAIR uses a charge · MAP shows the zone'
-    : pad ? 'LEFT STICK moves · RIGHT STICK aims and fires (or RT)<br>A / LB boost (tap to dash, hold to skate) · LT missiles · X / RB beam saber<br>Y repair · B reload · VIEW map · MENU pause'
-      : 'WASD moves · MOUSE aims · LEFT CLICK fires the rifle<br>SPACE / SHIFT boost (tap to dash, hold to skate) · RIGHT CLICK / Q missiles · E / F beam saber<br>C / H repair · R reload · TAB / M map · ESC pause';
+    ? 'LEFT THUMB moves · RIGHT THUMB aims and fires the rifle<br>BOOST: tap to dodge (twice in a row), hold to skate and carve, pull back hard to skid-turn · HOP jumps, hold it to hover<br>MISSILE fires a homing volley at your lock<br>SABER lunges at a locked frame nearby · REPAIR uses a charge · MAP shows the zone'
+    : pad ? 'LEFT STICK moves · RIGHT STICK aims and fires (or RT)<br>A / LB boost (tap to dodge, hold to skate, pull back hard to skid-turn) · B hop (hold to hover)<br>LT missiles · X beam saber · Y repair · RB reload · VIEW map · MENU pause'
+      : 'WASD moves · MOUSE aims · LEFT CLICK fires the rifle<br>SHIFT boost (tap to dodge, hold to skate, pull back hard to skid-turn) · SPACE hop (hold to hover) · RIGHT CLICK / Q missiles · E / F beam saber<br>C / H repair · R reload · TAB / M map · ESC pause';
   menu.show('HOW TO PLAY', `${lines}<br><br>Your lock jumps to the enemy nearest your aim. Gold-marked aces carry better parts.<br>Link the relay beacon (your checkpoint), beat the commander, and reach the extraction beacon.`, [{ label: 'BACK', act: showTitle }], 'title help');
 }
 function pause() {
@@ -228,7 +228,7 @@ function frame(now: number) {
   if (game.hitstop > 0) { game.hitstop -= dt; dt *= 0.15; }
   if (screen === 'play' || screen === 'dead' || screen === 'clear') {
     if (screen !== 'play' || dropT >= 0) { inp.fire = inp.boost = inp.missile = inp.saber = inp.repair = false; inp.mx = inp.mz = 0; }
-    game.update(dt, inp);
+    if (!(window as any).__hold) game.update(dt, inp);
   }
   const p = game.p;
   // the drop: the frame falls from the carrier on its thrusters and lands in a ring of dust

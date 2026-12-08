@@ -31,6 +31,8 @@ export class Mech {
   blade!: THREE.Mesh; flames: THREE.Mesh[] = []; eyes: THREE.Mesh[] = []; halos: THREE.Sprite[] = [];
   meshes: THREE.Mesh[] = [];
   phase = 0; recoil = 0; slash = 0; slashDir = 1; flash = 0; lean = 0; bank = 0; boost = 0; dead = false;
+  /** Extra kick per calf vernier [left, right], hip tip for dodges/skid turns, and the airborne tuck (0..1). */
+  vern = [0, 0]; tilt = 0; air = 0;
   // hero extras: backpack wings, idle life (head scan, rifle down, visor blink, vent steam), dash flare
   wings: THREE.Object3D[] = []; still = 0; idle = 0; blinkT = 2.5; ventT = 3; puff = false; flare = 0; t = 0; crouch = 0;
   constructor(public kind: MechKind, scale = 1) {
@@ -248,7 +250,7 @@ export class Mech {
     // idle: after a moment standing still the frame relaxes and looks around
     this.still = speed < 0.6 && this.recoil <= 0 && this.slash <= 0 && !boosting ? this.still + dt : 0;
     this.idle += ((this.still > 1.5 ? 1 : 0) - this.idle) * Math.min(1, dt * 3);
-    this.hips.rotation.set(this.lean, 0, this.bank);
+    this.hips.rotation.set(this.lean, 0, this.bank + this.tilt);
     this.hips.position.y = 1.38 - b * 0.22 - Math.abs(c) * 0.06 * w;
     this.legL.rotation.x = s * 0.62 * w - b * 0.75; this.legR.rotation.x = -s * 0.62 * w - b * 0.5;
     this.shinL.rotation.x = Math.max(0, -c) * 0.9 * w + b * 1.05; this.shinR.rotation.x = Math.max(0, c) * 0.9 * w + b * 0.8;
@@ -260,6 +262,11 @@ export class Mech {
       this.hips.position.y -= c2 * 0.5; this.legL.rotation.x -= c2 * 0.7; this.legR.rotation.x -= c2 * 0.55; this.shinL.rotation.x += c2 * 1.2; this.shinR.rotation.x += c2 * 1.0;
       this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.lean; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.lean;
       this.lean += c2 * 0.05;
+    }
+    // airborne: knees tuck up under the frame
+    if (this.air > 0.01) {
+      const a = this.air; this.legL.rotation.x -= a * 0.55; this.legR.rotation.x -= a * 0.3; this.shinL.rotation.x += a * 0.9; this.shinR.rotation.x += a * 0.6;
+      this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.lean * 0.5; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.lean * 0.5;
     }
     // torso aims; the right arm holds the rifle out
     const yr = Math.max(-1.7, Math.min(1.7, yawRel));
@@ -297,7 +304,7 @@ export class Mech {
     const pilot = this.kind === 'kestrel' && !this.dead ? 0.16 + Math.random() * 0.06 : 0;
     const fl = Math.max(pilot, b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0) + this.flare * 1.1;
     for (const f of this.flames) f.scale.set(0.7 + fl * 0.5, fl * 1.3 + 0.001, 0.7 + fl * 0.5);
-    { const v = this.dead ? 0 : Math.max(b * (0.6 + Math.random() * 0.4), this.flare * 0.9, this.crouch > 0 ? 0.5 : 0); for (const f of this.verniers) f.scale.set(1, v + 0.001, 1); }
+    { const v = this.dead ? 0 : Math.max(b * (0.6 + Math.random() * 0.4), this.flare * 0.9, this.crouch > 0 ? 0.5 : 0); for (let i = 0; i < this.verniers.length; i++) { const e = Math.max(v, this.vern[i % 2] * (0.85 + Math.random() * 0.3)); this.verniers[i].scale.set(1 + e * 0.4, e + 0.001, 1 + e * 0.4); } this.vern[0] = Math.max(0, this.vern[0] - dt * 5); this.vern[1] = Math.max(0, this.vern[1] - dt * 5); }
     this.updateRods();
     if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.setFlash(false); }
   }

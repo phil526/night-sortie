@@ -123,7 +123,7 @@ body.touch #feed { top: 190px; }
 .tstick::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: repeating-conic-gradient(rgba(157,255,180,.7) 0 1.5deg, transparent 1.5deg 15deg); -webkit-mask: radial-gradient(circle, transparent 64%, #000 65%, #000 71%, transparent 72%); mask: radial-gradient(circle, transparent 64%, #000 65%, #000 71%, transparent 72%); }
 .tstick::after { content: ''; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 1px solid rgba(157,255,180,.5); transform: rotate(45deg); }
 .tstick.move { left: 120px; top: calc(100% - 120px); }
-.tstick.aim { left: calc(100% - 300px); top: calc(100% - 130px); border-color: rgba(255,154,60,.7); }
+.tstick.aim { left: calc(100% - 365px); top: calc(100% - 130px); border-color: rgba(255,154,60,.7); }
 .tstick.aim::before { background: repeating-conic-gradient(rgba(255,170,90,.75) 0 1.5deg, transparent 1.5deg 15deg); }
 .tlabel { position: absolute; left: -20px; right: -20px; top: 100%; margin-top: 6px; text-shadow: 0 0 4px #000; text-align: center; font: 700 11px var(--sans); letter-spacing: 1px; color: var(--ink); pointer-events: none; }
 #touch.used .tstick { display: block; opacity: .55; } #touch.used .tstick.on { opacity: .9; } #touch.used .tstick.on .tlabel { display: none; }
@@ -145,11 +145,12 @@ body.touch #feed { top: 190px; }
 .tb-boost { right: max(14px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); width: 108px; height: 108px; }
 .tb-missile { right: calc(max(14px, env(safe-area-inset-right)) + 112px); bottom: max(14px, env(safe-area-inset-bottom)); width: 84px; height: 84px; font-size: 9px; }
 .tb-saber { right: max(18px, env(safe-area-inset-right)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 112px); width: 84px; height: 84px; font-size: 9px; }
+.tb-hop { right: calc(max(14px, env(safe-area-inset-right)) + 202px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 10px); width: 72px; height: 72px; font-size: 9px; }
 .tb-repair { right: calc(max(14px, env(safe-area-inset-right)) + 98px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 92px); width: 66px; height: 66px; font-size: 8px; }
 .tmap { position: absolute; right: max(196px, calc(env(safe-area-inset-right) + 196px)); top: 60px; width: 46px; height: 40px; display: none; align-items: center; justify-content: center; background: #ff9a3c; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); font: 700 10px var(--mono); letter-spacing: 1px; color: #9dffb4; text-shadow: 0 0 5px #9dffb4; }
 .tmap::before { content: ''; position: absolute; inset: 2px; clip-path: inherit; background: linear-gradient(#1a1f25, #0a0d10); z-index: -1; } .tmap { isolation: isolate; }
 #touch.used .tmap { display: flex; }
-@media (max-height: 500px) { .tb-boost { width: 88px; height: 88px; } .tb-missile { width: 68px; height: 68px; right: calc(max(14px, env(safe-area-inset-right)) + 92px); } .tb-saber { width: 68px; height: 68px; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 92px); } .tb-repair { width: 54px; height: 54px; right: calc(max(14px, env(safe-area-inset-right)) + 80px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px); } #radio { width: 44vw; } #minimap { width: 120px; height: 120px; } #feed, body.touch #feed { top: 140px; } body.touch #gauge { top: 128px; transform: scale(.58); } #pilot { display: none; } }
+@media (max-height: 500px) { .tstick.aim { left: calc(100% - 300px); } .tb-boost { width: 88px; height: 88px; } .tb-hop { width: 60px; height: 60px; right: calc(max(14px, env(safe-area-inset-right)) + 164px); } .tb-missile { width: 68px; height: 68px; right: calc(max(14px, env(safe-area-inset-right)) + 92px); } .tb-saber { width: 68px; height: 68px; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 92px); } .tb-repair { width: 54px; height: 54px; right: calc(max(14px, env(safe-area-inset-right)) + 80px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px); } #radio { width: 44vw; } #minimap { width: 120px; height: 120px; } #feed, body.touch #feed { top: 140px; } body.touch #gauge { top: 128px; transform: scale(.58); } #pilot { display: none; } }
 body.touch #bl { bottom: auto; top: 290px; } body.touch #pilot { width: 44px; height: 52px; }
 @media (max-height: 500px) { body.touch #bl { top: 210px; } }
 
