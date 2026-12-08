@@ -2,7 +2,7 @@
 // rifle rounds, homing missiles, the beam saber, artillery shells, loot, levels, the relay beacon and extraction.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { World, rng, AREAS } from './world';
+import { World, rng, AREAS, CLOUD_T } from './world';
 import { prop } from './render/models';
 import { Mech, Drone, Crawler } from './render/mechs';
 import { Fx } from './render/fx';
@@ -107,7 +107,7 @@ export class Game {
     const e: Enemy = {
       id: this.nextId++, kind, rank, name: '', mods, x, z, vx: 0, vz: 0, yaw: 0, hx: x, hz: z, hp, maxHp: hp, shield: mods.includes('SHIELDED') ? hp * 0.3 : 0, dmgMul, spdMul,
       aggro: false, pack, dead: false, deathT: 0, stun: 0, fireCd: 1 + this.r() * 2, burst: 0, misCd: 3 + this.r() * 4, shellCd: 2 + this.r() * 2, lungeCd: 3, lunge: 0, strafe: this.r() < 0.5 ? -1 : 1, strafeT: 1 + this.r() * 2, boostT: 0, orbit: this.r() * 6.28,
-      phase: 0, summoned: false, lastFoot: null, radius: kind === 'boss' ? 2.4 : kind === 'crawler' ? 2 : kind === 'elite' ? 1.5 : kind === 'crate' ? 1.1 : kind === 'gen' ? 1.7 : 1.2, xp: xp * (rank === 1 ? 2.2 : 1),
+      phase: 0, summoned: false, lastFoot: null, radius: kind === 'boss' ? 2.8 : kind === 'crawler' ? 2.3 : kind === 'elite' ? 1.9 : kind === 'crate' ? 1.1 : kind === 'gen' ? 1.7 : kind === 'drone' ? 1.3 : 1.5, xp: xp * (rank === 1 ? 2.2 : 1),
     };
     e.name = kind === 'grunt' ? 'GRAUL FRAME' : kind === 'drone' ? 'HORNET DRONE' : kind === 'crawler' ? 'MULE CRAWLER' : kind === 'crate' ? 'SUPPLY CACHE' : kind === 'gen' ? 'BARRIER GENERATOR' : '';
     if (rank === 1) e.name = 'VETERAN ' + e.name;
@@ -119,9 +119,9 @@ export class Game {
     if (e.mech || e.drone || e.crawler || e.crate) return;
     const sc = this.scene;
     let root: THREE.Object3D;
-    if (e.kind === 'grunt' || e.kind === 'elite' || e.kind === 'boss') { e.mech = new Mech(e.kind === 'grunt' ? 'graul' : e.kind, e.kind === 'boss' ? 1.75 : e.kind === 'elite' ? 1.25 : 1); root = e.mech.root; }
-    else if (e.kind === 'drone') { e.drone = new Drone(e.rank === 1 ? 0x2a4a8a : 0x3c4a6a); root = e.drone.root; }
-    else if (e.kind === 'crawler') { e.crawler = new Crawler(); root = e.crawler.root; }
+    if (e.kind === 'grunt' || e.kind === 'elite' || e.kind === 'boss') { e.mech = new Mech(e.kind === 'grunt' ? 'graul' : e.kind, e.kind === 'boss' ? 2.0 : e.kind === 'elite' ? 1.55 : 1.3); root = e.mech.root; }
+    else if (e.kind === 'drone') { e.drone = new Drone(e.rank === 1 ? 0x2a4a8a : 0x3c4a6a); root = e.drone.root; root.scale.setScalar(1.25); }
+    else if (e.kind === 'crawler') { e.crawler = new Crawler(); root = e.crawler.root; root.scale.setScalar(1.15); }
     else if (e.kind === 'gen') { const g = prop('generator') ?? new THREE.Group(); e.crate = g; root = g; }
     else {
       const g = new THREE.Group();
@@ -191,6 +191,7 @@ export class Game {
     this.updateShells(dt);
     this.updateLoot(dt);
     this.updateWorld(dt);
+    this.updateDebris(dt);
     this.fx.update(dt);
     this.fx.end(dt);
     this.shake = Math.max(0, this.shake - dt * 2.2);
@@ -390,6 +391,10 @@ export class Game {
       if (!e.aggro && (dist < (e.kind === 'crawler' ? 50 : 40) || (e.kind === 'boss' && dist < 44))) this.alert(e);
       e.stun = Math.max(0, e.stun - dt);
       if (e.mods.includes('MENDING') && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.02 * dt);
+      { const hk = e.hp / e.maxHp, mt = e.mech?.mat ?? e.crawler?.mat;
+        if (mt && e.kind !== 'boss') mt.color.setRGB(0.62 + hk * 0.38, 0.58 + hk * 0.42, 0.56 + hk * 0.44);
+        if (hk < 0.55 && Math.random() < (0.55 - hk) * 0.5) this.fx.sparks(e.x + (this.r() - 0.5) * 1.2, 2 + this.r() * 1.5, e.z + (this.r() - 0.5) * 1.2, 1 + (hk < 0.3 ? 2 : 0), 0xffc060);
+        if (hk < 0.3 && Math.random() < 0.25) this.fx.smoke.emit(e.x, 3, e.z, 0.5, 2, -0.3, 1.6, 0.6, 2.4, 0x3a3236, 0x201c22, 0.6, 0.6, 0.2); }
       if (e.kind === 'drone') this.aiDrone(e, dt, dist);
       else if (e.kind === 'crawler') this.aiCrawler(e, dt, dist);
       else this.aiFrame(e, dt, dist);
@@ -534,12 +539,12 @@ export class Game {
         c.root.updateMatrixWorld(true); c.barrel.getWorldPosition(v3);
         this.fx.muzzle(v3.x + Math.sin(toP) * 2, v3.y + 0.4, v3.z + Math.cos(toP) * 2, Math.sin(toP), Math.cos(toP), 0xffa040);
         for (let i = 0; i < 4; i++) this.fx.smoke.emit(v3.x + Math.sin(toP) * 2, v3.y + 0.4, v3.z + Math.cos(toP) * 2, Math.sin(toP) * 3, 1, Math.cos(toP) * 3, 1.4, 1, 3, 0x9a9090, 0x5a5560, 0.7, 1.5);
-        audio.play('boom', 0.35, 1.6); this.shake = Math.max(this.shake, 0.12);
+        audio.play('boom', 0.35, 1.6); this.shake = Math.max(this.shake, 0.12); c.recoil = 1;
       }
     }
     this.moveFrame(e, dt, tx, tz, 2);
     const sp = Math.hypot(e.vx, e.vz);
-    if (sp > 0.5) { const d = angDiff(Math.atan2(e.vx, e.vz), e.yaw); e.yaw += Math.sign(d) * Math.min(Math.abs(d), 1.5 * dt); if (Math.random() < 0.3) this.world.marks.add(e.x - Math.sin(e.yaw) * 1.2, e.z - Math.cos(e.yaw) * 1.2, e.x - Math.sin(e.yaw) * 1.4, e.z - Math.cos(e.yaw) * 1.4, 2.2, 0.3); }
+    if (sp > 0.5) { const d = angDiff(Math.atan2(e.vx, e.vz), e.yaw); e.yaw += Math.sign(d) * Math.min(Math.abs(d), 1.5 * dt); if (Math.random() < 0.4) { const sx = Math.cos(e.yaw), sz = -Math.sin(e.yaw), bx = -Math.sin(e.yaw), bz = -Math.cos(e.yaw); for (const s of [-1.3, 1.3]) this.world.marks.add(e.x + sx * s + bx * 1.6, e.z + sz * s + bz * 1.6, e.x + sx * s + bx * 2.0, e.z + sz * s + bz * 2.0, 0.7, 0.5); } }
     c.root.rotation.y = e.yaw;
     c.turret.rotation.y = angDiff(toP, e.yaw);
     c.barrel.rotation.x = -0.5;
@@ -581,7 +586,7 @@ export class Game {
     this.shake = Math.max(this.shake, 0.3 * size);
     if (e.mods.includes('VOLATILE')) { setTimeout(() => { this.fx.explode(e.x, 1, e.z, 2.2); audio.play('boom'); if (Math.hypot(p.x - e.x, p.z - e.z) < 8) this.hurtPlayer(160, e.x, e.z); }, 900); this.fx.flashLight(e.x, 2, e.z, 0xff3030, 8, 0.9); }
     // wreck: frames kneel and burn; drones and crawlers fall apart
-    if (e.mech) { e.mech.wreck(); if (e.ring) e.ring.visible = false; if (e.shieldMesh) e.shieldMesh.visible = false; this.wrecks.push(e.mech.root); }
+    if (e.mech) { this.breakOff(e); e.mech.wreck(); if (e.ring) e.ring.visible = false; if (e.shieldMesh) e.shieldMesh.visible = false; this.wrecks.push(e.mech.root); }
     else if (e.drone) { this.scene.remove(e.drone.root); }
     else if (e.crawler) { e.crawler.burnt(); this.wrecks.push(e.crawler.root); }
     while (this.wrecks.length > 16) { const w = this.wrecks.shift()!; this.scene.remove(w); }
@@ -753,9 +758,12 @@ export class Game {
     const p = this.p, W = this.world;
     let nf: { x: number; y: number; z: number; s: number } | null = null, nd = 40;
     for (const f of W.fires) if (Math.abs(f.z - p.z) < 60) { this.fx.burn(f.x, f.y, f.z, f.s); const d = Math.hypot(f.x - p.x, f.z - p.z); if (d < nd) { nd = d; nf = f; } }
+    for (const f of W.flares) { const d = Math.hypot(f.x - p.x, f.z - p.z); if (d < nd) { nd = d; nf = { x: f.x, y: -1.2, z: f.z, s: 0.3 }; } }
+    for (let i = 0; i < W.flareSprites.length; i++) { const sp = W.flareSprites[i]; if (Math.abs(sp.position.z - p.z) > 60) continue; sp.scale.setScalar(1.1 + Math.sin(this.t * 23 + i * 7) * 0.2 + Math.random() * 0.25); if (Math.random() < 0.06) this.fx.smoke.emit(sp.position.x, 0.6, sp.position.z, 0.6, 1.2, 0, 2.5, 0.4, 1.6, 0xff9a80, 0x5a4a50, 0.35, 0.3, 0.1); }
     if (!this.fireLight) { this.fireLight = new THREE.PointLight(0xff7a30, 0, 16, 1.4); this.scene.add(this.fireLight); }
-    if (nf) { this.fireLight.position.set(nf.x, nf.y + 1.6, nf.z); this.fireLight.intensity = (5 + Math.sin(this.t * 17) * 1.2 + Math.sin(this.t * 7.3) * 1.5) * Math.min(1.6, nf.s + 0.4); } else this.fireLight.intensity = 0;
+    if (nf) { this.fireLight.color.setHex(nf.y < 0 ? 0xff3a20 : 0xff7a30); this.fireLight.position.set(nf.x, Math.max(0.8, nf.y + 1.6), nf.z); this.fireLight.intensity = (5 + Math.sin(this.t * 17) * 1.2 + Math.sin(this.t * 7.3) * 1.5) * Math.min(1.6, nf.s + 0.4); } else this.fireLight.intensity = 0;
     this.updateSetPieces(dt);
+    this.updateAir(dt);
     // relay beacon
     const dw = Math.hypot(p.x - W.waypoint.x, p.z - W.waypoint.z);
     (W.beaconLight.material as THREE.MeshBasicMaterial).opacity = this.checkpoint ? 0.6 + Math.sin(this.t * 4) * 0.4 : 0.3;
@@ -776,6 +784,46 @@ export class Game {
     if (prog > 0.62 && !this.flags.has('r2')) { this.flags.add('r2'); this.ev.radio('mira', ['Burning wrecks everywhere. Who fought here before us?']); setTimeout(() => this.ev.radio('okafor', ['Our first sortie. Nobody came back. Stay sharp.']), 3500); }
     if (prog > 0.84 && !this.bossSeen && !this.flags.has('r3')) { this.flags.add('r3'); this.ev.radio('okafor', ['Big heat signature in the basin ahead. Heavy frame.']); }
     this.status = this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? "DESTROY 'CENSER'" : !this.outpostOpen && this.flags.has('outpost') ? 'DESTROY THE BARRIER GENERATORS' : this.checkpoint ? (this.outpostOpen ? 'FIND THE ENEMY COMMANDER' : 'PUSH NORTH THROUGH THE WRECK FIELD') : 'LINK THE RELAY BEACON';
+  }
+  debris: { o: THREE.Object3D; vx: number; vy: number; vz: number; sx: number; sz: number; t: number }[] = [];
+  /** A frame loses its head or an arm when it dies: the part flies off, lands, and keeps smoking. */
+  private breakOff(e: Enemy) {
+    const m = e.mech!; const parts = [m.head, this.r() < 0.5 ? m.armL : m.armR].filter(Boolean) as THREE.Object3D[];
+    for (const part of parts) {
+      if (this.r() < 0.35) continue;
+      part.updateMatrixWorld(true); const wp = new THREE.Vector3(), wq = new THREE.Quaternion(), ws = new THREE.Vector3(); part.matrixWorld.decompose(wp, wq, ws);
+      part.parent?.remove(part); part.position.copy(wp); part.quaternion.copy(wq); part.scale.copy(ws); this.scene.add(part);
+      const a = this.r() * 6.28, sp = 4 + this.r() * 5;
+      this.debris.push({ o: part, vx: Math.sin(a) * sp, vy: 7 + this.r() * 5, vz: Math.cos(a) * sp, sx: (this.r() - 0.5) * 12, sz: (this.r() - 0.5) * 12, t: 0 });
+    }
+    while (this.debris.length > 24) { const d = this.debris.shift()!; this.scene.remove(d.o); }
+  }
+  private updateDebris(dt: number) {
+    for (const d of this.debris) {
+      if (d.t < 0) continue;
+      d.t += dt; d.vy -= 22 * dt; d.o.position.x += d.vx * dt; d.o.position.y += d.vy * dt; d.o.position.z += d.vz * dt;
+      d.o.rotation.x += d.sx * dt; d.o.rotation.z += d.sz * dt;
+      if (Math.random() < 0.6) this.fx.smoke.emit(d.o.position.x, d.o.position.y, d.o.position.z, 0, 0.6, 0, 1.2, 0.5, 1.6, 0x3a3236, 0x201c22, 0.55, 0.4, 0.1);
+      if (d.o.position.y < 0.35 && d.vy < 0) { d.o.position.y = 0.35; d.t = -1; this.fx.dust(d.o.position.x, d.o.position.z, 0, 0, 0.8); this.fx.sparks(d.o.position.x, 0.5, d.o.position.z, 4); this.world.fires.push({ x: d.o.position.x, y: 0.6, z: d.o.position.z, s: 0.45 }); if (this.world.fires.length > 90) this.world.fires.splice(40, 1); }
+    }
+  }
+  mood = new THREE.Vector3(1, 1, 1);
+  /** Floodlights, drifting dust, heat haze over fires, cloud time, and the grade and ash of each area. */
+  private updateAir(dt: number) {
+    const p = this.p, W = this.world;
+    CLOUD_T.value = this.t;
+    const og = W.outpostGate, near = Math.abs(p.z - og.z) < 70;
+    W.floods.forEach((sl, i) => { sl.intensity = near ? 260 : 0; const a = this.t * 0.5 + i * 2.1; sl.target.position.set((og.x0 + og.x1) / 2 + Math.sin(a) * 16, 0, og.z + 18 + Math.cos(a * 0.7) * 12); });
+    // wind dust streaming across the view
+    if (Math.random() < dt * 10) { const x = p.x - 40 + Math.random() * 10, z = p.z + (Math.random() - 0.6) * 50; this.fx.smoke.emit(x, 0.4 + Math.random() * 1.5, z, 9 + Math.random() * 5, 0.2, (Math.random() - 0.5) * 1.5, 5 + Math.random() * 3, 2.5, 6, 0xb0a898, 0x6a6460, 0.09 + Math.random() * 0.06, 0.2, 0, (Math.random() - 0.5) * 0.4); }
+    // heat haze rising over the nearest fires
+    for (const f of W.fires) if (Math.abs(f.z - p.z) < 30 && Math.abs(f.x - p.x) < 40 && Math.random() < 0.15) this.fx.smoke.emit(f.x + (Math.random() - 0.5), f.y + 1.5, f.z, 0, 2.2, 0, 1.4, 0.8, 2.6, 0xfff0e0, 0x8a8a90, 0.06, 0.3, 0.05);
+    // area moods: pale cool salt basin, rust canyon at the wreck field and outpost, ember Kiln
+    const prog = W.progress(p.x, p.z), kiln = Math.max(0, Math.min(1, (prog - 0.84) / 0.05)), rust = Math.max(0, Math.min(1, (prog - 0.5) / 0.06)) * (1 - kiln);
+    const tx = 1 + rust * 0.05 + kiln * 0.12, ty = 1 - rust * 0.01 - kiln * 0.02, tz = 1 - rust * 0.06 - kiln * 0.14;
+    this.mood.x += (tx - this.mood.x) * Math.min(1, dt); this.mood.y += (ty - this.mood.y) * Math.min(1, dt); this.mood.z += (tz - this.mood.z) * Math.min(1, dt);
+    (this.scene.fog as THREE.Fog).color.setRGB(0.063 + rust * 0.02 + kiln * 0.05, 0.078, 0.122 - rust * 0.02 - kiln * 0.04);
+    if (kiln > 0.2 && Math.random() < dt * 30) { const x = p.x + (Math.random() - 0.5) * 60, z = p.z + (Math.random() - 0.5) * 40; this.fx.stars.emit(x, 10 + Math.random() * 6, z, 1.5, -1.6, 0.3, 4, 0.12, 0.08, Math.random() < 0.3 ? 0xff8040 : 0x8a8480, 0x3a3436, 0.8, 2, -0.5, 1); }
   }
   outpostOpen = false; area = 0; fireLight: THREE.PointLight | null = null;
   private openOutpost() {

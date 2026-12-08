@@ -3,11 +3,13 @@
 // queries the game uses: height, walls, line of fire, and progress along the route.
 import * as THREE from 'three';
 import { part, toon, grp, glowMat, addRim } from './render/toon';
-import { sandTex, saltTex, rockTex, blob } from './render/textures';
+import { sandTex, saltTex, rockTex, blob, glow as glowTex } from './render/textures';
 import { Mech, Crawler } from './render/mechs';
 import { prop, propMesh } from './render/models';
 
 export const CELL = 2;
+/** Time for the drifting cloud shadows on the ground (the game advances it). */
+export const CLOUD_T = { value: 0 };
 export interface RoutePt { x: number; z: number; w: number }
 export interface Rock { x: number; z: number; r: number; h: number }
 /** An energy barrier across the route. keep = which side of z bodies are held on (+1 = the near side, -1 = beyond). */
@@ -44,7 +46,7 @@ export class World {
   fires: { x: number; y: number; z: number; s: number }[] = [];
   beaconLight!: THREE.Mesh; exitBeam!: THREE.Mesh; exitRing!: THREE.Mesh; wpRing!: THREE.Mesh;
   explored: Uint8Array;
-  gates: Gate[] = []; outpostGate!: Gate; arenaGate!: Gate; gens: THREE.Vector3[] = []; hullAt = new THREE.Vector3();
+  gates: Gate[] = []; outpostGate!: Gate; arenaGate!: Gate; gens: THREE.Vector3[] = []; hullAt = new THREE.Vector3(); flares: THREE.Vector3[] = []; flareSprites: THREE.Sprite[] = []; floods: THREE.SpotLight[] = []; uCloud = { value: 0 };
 
   constructor(scene: THREE.Scene, quality: 'high' | 'low') {
     this.scene = scene;
@@ -106,8 +108,8 @@ export class World {
         d += (n1(x * 0.08, z * 0.08) - 0.5) * 5 + (n2(x * 0.3, z * 0.3) - 0.5) * 1.4;
         this.dist[this.idx(i, j)] = d;
         // low eroded banks and rough ground at the edges (seen from high above, like the flats' rim)
-        const top = 2.6 + n1(x * 0.03 + 9, z * 0.03) * 2.2;
-        const k = Math.max(0, Math.min(1, d / 7));
+        const top = 3.4 + n1(x * 0.03 + 9, z * 0.03) * 2.6;
+        const k = Math.max(0, Math.min(1, d / 3.2));
         const flat = (n2(x * 0.05, z * 0.05) - 0.5) * 0.5;
         this.hgt[this.idx(i, j)] = d <= 0 ? 0 : top * (k * k * (3 - 2 * k)) + (d > 3 ? (n2(x * 0.15, z * 0.15) - 0.5) * 1.2 : 0) + flat * 0.4;
       }
@@ -200,6 +202,25 @@ export class World {
       o.position.set(rk.x, -0.15, rk.z); o.rotation.y = r() * 6.28; o.scale.set(rk.r * 1.05, rk.h, rk.r * 1.05);
       this.scene.add(o);
     }
+    // cliff walls: layered rock blocks stood shoulder to shoulder along the canyon edge, so the edge reads
+    // as a wall with a lit face and a shadowed face instead of a soft dark slope
+    { const rc = rng(57), geos = [0, 1, 2, 3].map(i => propMesh('rock' + i)?.geometry).filter(Boolean) as THREE.BufferGeometry[];
+      if (geos.length) {
+        const ims = geos.map(g => { const im = new THREE.InstancedMesh(g, stone, 700); im.count = 0; im.castShadow = true; im.receiveShadow = true; this.scene.add(im); return im; });
+        const mm = new THREE.Matrix4(), qq = new THREE.Quaternion(), ss = new THREE.Vector3(), pp = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+        const used = new Set<string>();
+        for (let j = 0; j < this.nz; j += 1) for (let i = 0; i < this.nx; i += 1) {
+          const d = this.dist[this.idx(i, j)]; if (d < 0.4 || d > 2.4) continue;
+          const x = this.minX + i * CELL, z = this.maxZ - j * CELL, key = Math.floor(x / 5.5) + ',' + Math.floor(z / 5.5);
+          if (used.has(key) || rc() < 0.12) continue; used.add(key);
+          const e = 1, gx = this.distAt(x + e, z) - this.distAt(x - e, z), gz = this.distAt(x, z + e) - this.distAt(x, z - e);
+          const ang = Math.atan2(gx, gz), h = 2.8 + rc() * 2.4, w = 3.4 + rc() * 2;
+          qq.setFromAxisAngle(up, ang + (rc() - 0.5) * 0.5);
+          const im = ims[Math.floor(rc() * ims.length)]; if (im.count >= 700) continue;
+          im.setMatrixAt(im.count++, mm.compose(pp.set(x + Math.sin(ang) * 2.4, -0.3, z + Math.cos(ang) * 2.4), qq, ss.set(w, h, w * 0.8)));
+        }
+        for (const im of ims) im.instanceMatrix.needsUpdate = true;
+      } }
     const inst = (name: string, n: number, mat: THREE.Material) => { const g = propMesh(name)!.geometry; const im = new THREE.InstancedMesh(g, mat, n); im.count = 0; im.castShadow = true; im.receiveShadow = true; this.scene.add(im); return im; };
     const bould = [0, 1, 2, 3].map(i => inst('boulder' + i, 420, stone));
     const brush = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
@@ -231,7 +252,7 @@ export class World {
       const k = 12 + Math.floor(r() * (this.route.length - 70)), p = this.route[k];
       const off = (r() - 0.5) * p.w * 0.7, x = p.x + off, z = p.z + (r() - 0.5) * 6;
       if (this.rockAt(x, z, 4) || this.distAt(x, z) > -3) continue;
-      if (r() < 0.6) { const m = new Mech('graul', 1); m.wreck(); m.root.position.set(x, 0, z); m.root.rotation.y = r() * 6.28; this.scene.add(m.root); }
+      if (r() < 0.6) { const m = new Mech('graul', 1.3); m.wreck(); m.root.position.set(x, 0, z); m.root.rotation.y = r() * 6.28; this.scene.add(m.root); }
       else { const c = new Crawler(); c.burnt(); c.root.position.set(x, -0.2, z); c.root.rotation.set(0.1, r() * 6.28, (r() - 0.5) * 0.3); c.turret.rotation.y = r() * 3; this.scene.add(c.root); }
       this.scorch.add(x, z, 6 + r() * 4, r() * 6);
       if (r() < 0.6) this.fires.push({ x, y: 1.2, z, s: 0.7 + r() * 0.6 });
@@ -309,7 +330,26 @@ export class World {
       for (const f of [0.18, 0.82]) this.gens.push(new THREE.Vector3(x0 + (x1 - x0) * f, 0, gz + 10 + r() * 4));
       // barricade lines and floodlights in front of the barrier
       for (let k = 0; k < 7; k++) { const b = prop('barrier'); if (!b) break; const x = cx + (k - 3) * 4.2 + (r() - 0.5), z = gz + 22 + (k % 2) * 1.5; if (this.distAt(x, z) > -2) continue; b.position.set(x, 0, z); b.rotation.y = (r() - 0.5) * 0.4; this.scene.add(b); this.rocks.push({ x, z, r: 1.1, h: 1.3 }); }
-      for (const s of [-1, 1]) { const m = prop('mast'); if (m) { m.position.set(cx + s * 9, 0, gz - 6); m.scale.setScalar(0.9); this.scene.add(m); this.rocks.push({ x: cx + s * 9, z: gz - 6, r: 1, h: 7 }); } }
+      for (const s of [-1, 1]) { const m = prop('mast'); if (m) { m.position.set(cx + s * 9, 0, gz - 6); m.scale.setScalar(0.9); this.scene.add(m); this.rocks.push({ x: cx + s * 9, z: gz - 6, r: 1, h: 7 }); }
+        const sl = new THREE.SpotLight(0xfff0d0, 0, 70, 0.32, 0.5, 1.2); sl.position.set(cx + s * 9, 7.2, gz - 6); sl.target.position.set(cx, 0, gz + 20); this.scene.add(sl, sl.target); this.floods.push(sl);
+        const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xfff0d0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); lamp.position.set(cx + s * 9, 7.3, gz - 6); lamp.scale.setScalar(2.2); this.scene.add(lamp); }
+    }
+    // leftovers of the first sortie: rimmed craters, torn plates, snapped barrels, spent casings
+    { const jm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.3 });
+      const kinds = ['crater0', 'crater1', 'plate0', 'plate1', 'plate2', 'barrel', 'casings'];
+      const ims: Record<string, THREE.InstancedMesh> = {};
+      for (const k of kinds) { const pm = propMesh(k); if (!pm) continue; const im = new THREE.InstancedMesh(pm.geometry, k.startsWith('crater') ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }) : jm, 120); im.count = 0; im.castShadow = !k.startsWith('crater'); im.receiveShadow = true; this.scene.add(im); ims[k] = im; }
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion();
+      const put = (k: string, x: number, z: number, s: number, y = 0, lean = 0) => { const im = ims[k]; if (!im || im.count >= 120) return; q.setFromAxisAngle(up, r() * 6.28); if (lean) q.multiply(tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), lean)); im.setMatrixAt(im.count++, m4.compose(ps.set(x, y, z), q, sc.set(s, s, s))); };
+      const spot = (t0: number, t1: number, spread = 0.8): [number, number] | null => { for (let k = 0; k < 8; k++) { const p = this.routeAt(t0 + r() * (t1 - t0)); const x = p.x + (r() - 0.5) * p.w * spread, z = p.z + (r() - 0.5) * 8; if (this.distAt(x, z) < -2 && !this.rockAt(x, z, 2.5)) return [x, z]; } return null; };
+      for (let i = 0; i < 46; i++) { const s = spot(0.04, 0.97); if (!s) continue; const k = 1.6 + r() * 2.4; put(r() < 0.5 ? 'crater0' : 'crater1', s[0], s[1], k, -0.05); this.scorch.add(s[0], s[1], k * 1.6, r() * 6); }
+      for (let i = 0; i < 160; i++) { const wf = r() < 0.55, s = wf ? spot(0.5, 0.72, 1.0) : spot(0.05, 0.97); if (!s) continue;
+        const roll = r(); if (roll < 0.5) put('plate' + Math.floor(r() * 3), s[0], s[1], 0.8 + r() * 1.2, -0.1, (r() - 0.5) * 0.5); else if (roll < 0.75) put('barrel', s[0], s[1], 0.9 + r() * 0.5, 0, (r() - 0.5) * 0.3); else put('casings', s[0], s[1], 1 + r() * 0.6); }
+      for (const im of Object.values(ims)) im.instanceMatrix.needsUpdate = true;
+      // flares stuck in the sand along the way: red sputtering glows (the nearest also lights the ground)
+      for (let i = 0; i < 26; i++) { const s = spot(0.02, 0.95, 0.9); if (!s) continue; this.flares.push(new THREE.Vector3(s[0], 0.3, s[1])); }
+      const fm = new THREE.SpriteMaterial({ map: glowTex(), color: 0xff3a20, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+      for (const f of this.flares) { const sp = new THREE.Sprite(fm); sp.position.copy(f); sp.scale.setScalar(1.4); this.scene.add(sp); this.flareSprites.push(sp); }
     }
     // the Kiln: braziers ring the commander's basin; the way back seals once the fight starts
     { const b = this.bossPos;
@@ -413,7 +453,7 @@ function tex(url: string, srgb: boolean) {
 }
 function terrainMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0 });
-  const U = { tMacro: { value: tex(macroA, true) }, tSaltA: { value: tex(saltA, true) }, tSaltN: { value: tex(saltN, false) }, tSandA: { value: tex(sandA, true) }, tSandN: { value: tex(sandN, false) }, tGritA: { value: tex(gritA, true) }, tGritN: { value: tex(gritN, false) }, tVar: { value: blob() } };
+  const U = { tMacro: { value: tex(macroA, true) }, tSaltA: { value: tex(saltA, true) }, tSaltN: { value: tex(saltN, false) }, tSandA: { value: tex(sandA, true) }, tSandN: { value: tex(sandN, false) }, tGritA: { value: tex(gritA, true) }, tGritN: { value: tex(gritN, false) }, tVar: { value: blob() } , uCloudT: CLOUD_T };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
@@ -421,7 +461,7 @@ function terrainMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSalt = aSalt; vRock = aRock; vWP = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D tMacro, tSaltA, tSaltN, tSandA, tSandN, tGritA, tGritN; varying float vSalt; varying float vRock; varying vec3 vWP;
+        uniform float uCloudT; uniform sampler2D tMacro, tSaltA, tSaltN, tSandA, tSandN, tGritA, tGritN; varying float vSalt; varying float vRock; varying vec3 vWP;
         vec3 gW; vec3 gN;
         // two rotated samples of a tile, blended, to hide repeats
         vec4 tri(sampler2D t, vec2 uv) { vec2 r = mat2(0.8, -0.6, 0.6, 0.8) * uv * 0.73 + 0.37; return mix(texture2D(t, uv), texture2D(t, r), 0.35); }`)
@@ -431,11 +471,17 @@ function terrainMaterial(): THREE.MeshStandardMaterial {
           float wSalt = vSalt * (1.0 - vRock), wRock = vRock, wSand = (1.0 - vSalt) * (1.0 - vRock);
           vec2 uS2 = mat2(0.6, -0.8, 0.8, 0.6) * vWP.xz / 17.0;
           float big = smoothstep(0.35, 0.65, texture2D(tMacro, vWP.xz / 260.0 + 0.3).g);
-          vec3 sa = mix(texture2D(tSaltA, uS).rgb, texture2D(tSaltA, uS2).rgb, big);
-          sa = mix(vec3(dot(sa, vec3(0.33))), sa, 0.55) * 0.8;
-          { float lu = dot(sa, vec3(0.33)); sa *= mix(0.45, 1.05, smoothstep(0.18, 0.5, lu)); }
-          vec3 a = sa * wSalt + tri(tSandA, uD).rgb * wSand + tri(tGritA, uG).rgb * 1.15 * wRock;
-          a *= mix(vec3(0.8), texture2D(tMacro, vWP.xz / 140.0).rgb * 1.25, 0.5);
+          // each ground texture normalised to the same average brightness, then tinted: the materials differ
+          // in pattern and hue, never in overall value (unequal values read as dirty smudges from above)
+          vec3 sa = mix(texture2D(tSaltA, uS).rgb, texture2D(tSaltA, uS2).rgb, big) / 0.398;
+          sa = mix(vec3(dot(sa, vec3(0.33))), sa, 0.55);
+          { float lu = dot(sa, vec3(0.33)); sa *= mix(0.4, 1.12, smoothstep(0.45, 1.0, lu)); }
+          sa *= vec3(0.29, 0.30, 0.325);
+          vec3 sd = tri(tSandA, uD).rgb / 0.306 * vec3(0.31, 0.29, 0.265);
+          vec3 gr = tri(tGritA, uG).rgb / 0.232 * vec3(0.29, 0.275, 0.26);
+          vec3 a = sa * wSalt + sd * wSand + gr * wRock;
+          a *= 0.77 + (texture2D(tMacro, vWP.xz / 31.0).g - 0.79) * 0.25;
+          a *= 1.0 - smoothstep(0.55, 0.85, texture2D(tMacro, vWP.xz / 210.0 + vec2(uCloudT * 0.004, uCloudT * 0.0015)).r) * 0.09;
           vec3 n = (mix(texture2D(tSaltN, uS).rgb, texture2D(tSaltN, uS2).rgb, big) * 2.0 - 1.0) * wSalt + ((tri(tSandN, uD).rgb * 2.0 - 1.0) - vec3(-0.005, -0.179, 0.0)) * vec3(0.7, 0.7, 1.0) * wSand + (tri(tGritN, uG).rgb * 2.0 - 1.0) * vec3(0.35, 0.35, 1.0) * wRock;
           gN = n;
           diffuseColor.rgb *= a * 0.82;

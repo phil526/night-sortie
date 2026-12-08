@@ -5,6 +5,7 @@ import sys, os, math
 sys.path.insert(0, os.path.dirname(__file__))
 import bpy
 from ns_kit import *
+import ns_kit
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
 def B(x, y, z): return (x, -z, y)            # three.js (x, y, z) -> Blender
@@ -27,8 +28,23 @@ PAL = {
     'boss':    dict(main=0x7c1d28, second=0x1d1b20, trim=0xc9a052, joint=0x141216, eye=0xff5030),
 }
 
+def marks(torso, armL, armR, kind, c):
+    """Unit markings: a Sable crest (black hex with a red chevron) on the shoulder, unit number bars,
+    soot under the vents. The Kestrel gets Halcyon stripes and its number instead."""
+    sh = 0.52 if kind != 'boss' else 0.62
+    if kind == 'kestrel':
+        for k in range(2): P(armL, 0.02, 0.05, 0.22, -0.36, 0.3 - k * 0.08, 0, 0xd8662a, bevel=0)
+        for k in range(3): P(armR, 0.02, 0.04, 0.035, 0.36, 0.32, -0.08 + k * 0.06, 0x24272e, bevel=0)
+        return
+    P(armL, 0.02, 0.2, 0.2, -sh * 0.69, 0.3, 0, 0x141214, bevel=0.01)
+    P(armL, 0.025, 0.08, 0.06, -sh * 0.69 - 0.005, 0.32, 0, 0xd02a20, bevel=0, rot=(0, 0, 0.6))
+    P(armL, 0.025, 0.08, 0.06, -sh * 0.69 - 0.005, 0.27, 0, 0xd02a20, bevel=0, rot=(0, 0, -0.6))
+    for k in range(2 if kind == 'graul' else 3): P(armR, 0.02, 0.035, 0.16, sh * 0.69, 0.33 - k * 0.06, 0, 0xe8e0cc, bevel=0)
+    for s in (-1, 1): P(torso, 0.14, 0.12, 0.02, s * 0.22, 0.86, -0.27, 0x18161a, bevel=0)
+
 def frame(kind):
     KIND[0] = kind
+    WEAR[0] = 0.55 if kind == 'kestrel' else 0.85
     c = PAL[kind]; M, S2, T, K = c['main'], c['second'], c['trim'], c['joint']
     heavy = kind != 'kestrel'
     root = J(kind, None, 0, 0, 0)
@@ -174,12 +190,18 @@ def frame(kind):
         P(ft, 0.38, 0.16, 0.66, 0, -0.04, 0.08, S2, taper=(0.75, 0.8))
         P(ft, 0.3, 0.1, 0.2, 0, 0.02, 0.36, T if kind == 'kestrel' else K, taper=(0.8, 0.7))
         P(ft, 0.2, 0.08, 0.16, 0, -0.02, -0.26, K)
+    marks(bpy.data.objects[kind + '_torso'], bpy.data.objects[kind + '_armL'], bpy.data.objects[kind + '_armR'], kind, c)
+    # ace: a gold-edged banner hanging from the back
+    if kind == 'elite':
+        P(torso, 0.34, 0.9, 0.03, 0.12, 0.4, -0.36, 0x6e1a26, taper=(1.1, 1), rot=(0.12, 0, 0))
+        P(torso, 0.36, 0.05, 0.04, 0.12, 0.86, -0.34, T)
+        P(torso, 0.04, 0.9, 0.04, -0.06, 0.4, -0.36, T, rot=(0.12, 0, 0))
     finalize(root)
     return root
 
 def drone():
     NAV, DK, RED = 0x2a3350, 0x16181e, 0xff3020
-    KIND[0] = 'drone'
+    KIND[0] = 'drone'; WEAR[0] = 0.6
     root = J('drone', None, 0, 0, 0)
     body = J('body', root, 0, 2.2, 0)
     # flat hexagonal hull
@@ -198,7 +220,7 @@ def drone():
 
 def crawler():
     R_, G, DK, Y = 0x9a4430, 0x4a4844, 0x1e1d1a, 0xc8a050
-    KIND[0] = 'crawler'
+    KIND[0] = 'crawler'; WEAR[0] = 0.9
     root = J('crawler', None, 0, 0, 0)
     hull = J('hull', root, 0, 0, 0)
     P(hull, 1.9, 0.62, 2.6, 0, 1.15, 0, R_, taper=(0.9, 0.92))
@@ -207,17 +229,22 @@ def crawler():
     for s in (-1, 1):
         P(hull, 0.06, 0.24, 0.9, s * 0.98, 1.2, 0.3, Y)
         P(hull, 0.3, 0.3, 0.5, s * 0.8, 1.2, -1.2, G)
-    for i, (sx, sz) in enumerate(((-1, 1), (1, 1), (-1, -1), (1, -1))):
-        lg = J('leg%d' % i, hull, sx * 0.95, 1.0, sz * 0.95)
-        cylinder(lg, 0.2, 0.2, 0.3, B(0, 0, 0), DK, rot=(0, math.pi / 2, 0), seg=10)
-        P(lg, 0.2, 0.7, 0.22, sx * 0.3, 0.1, sz * 0.15, R_, rot=(0, 0, sx * -0.9))
-        P(lg, 0.18, 0.9, 0.2, sx * 0.62, -0.45, sz * 0.2, G, rot=(0, 0, sx * 0.25))
-        P(lg, 0.34, 0.1, 0.4, sx * 0.72, -0.92, sz * 0.2, DK)
+    # tracked running gear: two long pods with road wheels and segmented track plates
+    for s in (-1, 1):
+        tr = J('track' + ('L' if s < 0 else 'R'), hull, s * 1.12, 0.45, 0)
+        P(tr, 0.56, 0.62, 3.1, 0, 0, 0, DK, taper=(1, 0.86))
+        for k in range(14): P(tr, 0.6, 0.06, 0.16, 0, 0.32, -1.45 + k * 0.223, G, bevel=0.01)
+        for k in range(14): P(tr, 0.6, 0.06, 0.16, 0, -0.32, -1.45 + k * 0.223, G, bevel=0.01)
+        for k in range(5): cylinder(tr, 0.22, 0.22, 0.62, B(0, -0.12, -1.1 + k * 0.55), 0x2c2a26, rot=(0, math.pi / 2, 0), seg=10)
+        P(tr, 0.62, 0.12, 3.0, 0, 0.36, 0, R_, bevel=0.02)
+        P(tr, 0.04, 0.3, 0.7, s * 0.32, 0.12, 0.6, Y)
     tur = J('turret', root, 0, 1.6, -0.2)
     P(tur, 1.1, 0.4, 1.2, 0, 0.12, 0, R_, taper=(0.8, 0.8))
     P(tur, 0.5, 0.1, 0.2, 0, 0.26, 0.55, Y)
     bar = J('barrel', tur, 0, 0.25, 0.3)
-    CY(bar, 0.2, 0.24, 1.0, 0, 0, 0.45, DK, rot=(math.pi / 2, 0, 0), seg=14)
+    CY(bar, 0.16, 0.2, 2.0, 0, 0, 0.95, DK, rot=(math.pi / 2, 0, 0), seg=14)
+    CY(bar, 0.24, 0.24, 0.3, 0, 0, 1.95, G, rot=(math.pi / 2, 0, 0), seg=14)
+    E('muzzle', bar, 0, 0, 2.15)
     CY(bar, 0.26, 0.26, 0.16, 0, 0, 0.9, G, rot=(math.pi / 2, 0, 0), seg=14)
     finalize(root)
     return root

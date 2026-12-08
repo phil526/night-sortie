@@ -13,7 +13,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons } from './buttons';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -258,7 +258,7 @@ function frame(now: number) {
   camera.position.set(camTarget.x + CAM.x + (Math.random() - 0.5) * sh, CAM.y + (portrait ? 8 : 0) + (Math.random() - 0.5) * sh * 0.5, camTarget.z + CAM.z + (portrait ? 4 : 0) + (Math.random() - 0.5) * sh);
   camera.lookAt(camTarget.x, 0, camTarget.z - 1);
   const co = (window as any).__camOverride; if (co) { camera.position.set(co[0], co[1], co[2]); camera.lookAt(co[3], co[4], co[5]); }
-  post.hurt = Math.max(0, post.hurt - dt * 2.5); post.flash = Math.max(0, post.flash - dt * 3);
+  post.mat.uniforms.uMood.value.copy(game.mood); post.hurt = Math.max(0, post.hurt - dt * 2.5); post.flash = Math.max(0, post.flash - dt * 3);
   post.render(game.scene, camera, now / 1000);
   if (screen === 'play' || screen === 'pause' || screen === 'dead') hud.update(dt, game, camera);
   if (screen === 'dead') hud.show(false); else if (screen === 'play' && dropT < 0) hud.show(true);
