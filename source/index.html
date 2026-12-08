@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#06070e">
+<title>NIGHT SORTIE</title>
+<meta name="claude:search" content="A top-down mecha action game in a late-1980s anime OVA look. Pilot the Kestrel frame across a moonlit desert zone, skate on thrusters, lock on with rifle, homing missiles and a beam saber, fight packs of enemy frames, drones and crawlers, collect parts and face the commander's heavy frame.">
+</head>
+<body>
+<div id="loading">NIGHT SORTIE · PREPARING THE FRAME…</div>
+<canvas id="game"></canvas>
+<div id="title"><img id="titleart" alt=""><div id="logo"><b>NIGHT</b><b>SORTIE</b><i>ナイト・ソーティ · EPISODE 1 · THE DRY SEA</i></div><div id="ver"></div></div>
+<div id="hud">
+  <div id="tl"><div id="zone">THE DRY SEA</div><div id="status"></div></div>
+  <div id="bossbar"><span>VASHTI KROLL · 'CENSER'</span><div><b id="bossfill"></b><em id="bossshield"></em></div></div>
+  <div id="plate"></div>
+  <canvas id="minimap" width="180" height="150"></canvas>
+  <div id="feed"></div>
+  <div id="bl"><img id="pilot" alt=""><div><div id="lv"></div><div id="xp"><b id="xpbar"></b></div><div id="repairs"></div></div></div>
+  <canvas id="gauge"></canvas>
+  <div id="labels"></div>
+  <div id="reticle"><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="c4"></i><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" /></svg></div>
+  <div id="radio"><img id="radioface" alt=""><div><span id="radiowho"></span><p id="radiotext"></p></div></div>
+  <div id="pausebtn">II</div>
+</div>
+<canvas id="bigmap"></canvas>
+<div id="cine"><div class="bar top"></div><div class="bar bot"></div><div id="cinetext"></div></div>
+<div id="banner"></div>
+<div id="touch"></div>
+<div id="menu"></div>
+<div id="fade"></div>
+<div id="xbox"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

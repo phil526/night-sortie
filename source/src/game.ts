@@ -1,0 +1,793 @@
+// NIGHT SORTIE: one zone of play. The player's frame, enemy packs (common, veteran, ace, the commander),
+// rifle rounds, homing missiles, the beam saber, artillery shells, loot, levels, the relay beacon and extraction.
+import * as THREE from 'three';
+import { World, rng } from './world';
+import { Mech, Drone, Crawler } from './render/mechs';
+import { Fx } from './render/fx';
+import { toon, part, glowMat } from './render/toon';
+import { audio } from './audio/audio';
+import type { PlayerInput } from './input';
+import { type Part, type Slot, type Stat, type Grade, type Mod, rollPart, eliteName, MODS, MOD_TEXT, GRADE_HEX } from './loot';
+
+export type Kind = 'grunt' | 'drone' | 'crawler' | 'elite' | 'boss' | 'crate';
+export interface Enemy {
+  id: number; kind: Kind; rank: 0 | 1 | 2 | 3; name: string; mods: Mod[];
+  x: number; z: number; vx: number; vz: number; yaw: number; hx: number; hz: number;
+  hp: number; maxHp: number; shield: number; dmgMul: number; spdMul: number;
+  aggro: boolean; pack: number; dead: boolean; deathT: number; stun: number;
+  fireCd: number; burst: number; misCd: number; shellCd: number; lungeCd: number; lunge: number; strafe: number; strafeT: number; boostT: number; orbit: number;
+  mech?: Mech; drone?: Drone; crawler?: Crawler; crate?: THREE.Object3D; ring?: THREE.Mesh; shieldMesh?: THREE.Mesh;
+  phase: number; summoned: boolean; lastFoot: [number, number] | null; radius: number; xp: number;
+}
+interface Bullet { x: number; y: number; z: number; vx: number; vz: number; life: number; dmg: number; mine: boolean; col: number; len: number; w: number }
+interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean }
+interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: number }
+export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string }
+export interface Events { radio: (who: Who, lines: string[]) => void; banner: (t: string, s?: string) => void; pickup: (text: string, sub: string, col: string) => void; dead: () => void; clear: () => void; boss: (on: boolean) => void; levelUp: (lv: number) => void }
+export type Who = 'okafor' | 'mira' | 'kroll';
+
+const STAT0: Record<Stat, number> = { rifleDmg: 0, rifleRate: 0, mag: 0, reload: 0, misDmg: 0, misCount: 0, misCd: 0, sabDmg: 0, sabRange: 0, sabCd: 0, ap: 0, armour: 0, repair: 0, boostSpd: 0, boostCap: 0, boostRegen: 0 };
+const angDiff = (a: number, b: number) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
+const v3 = new THREE.Vector3();
+
+export class Player {
+  x = 0; z = 0; vx = 0; vz = 0; yaw = Math.PI; aimYaw = Math.PI; turnRate = 0;
+  mech = new Mech('kestrel', 1);
+  ap = 1000; maxAp = 1000; boost = 100; boostCap = 100; overheat = 0; boostIdle = 0; boosting = false; boostPrev = false;
+  mag = 90; magMax = 90; reserve = 1080; reloadT = 0; fireCd = 0;
+  missiles = 45; misCd = 0; volley: { t: number; n: number }[] = [];
+  sabCd = 0; lungeT = 0; lungeTarget: Enemy | null = null; combo = 0; comboT = 0; sabPrev = false; misPrev = false; repPrev = false;
+  repairs = 3; repairPts = 0; repairT = 0;
+  level = 1; xp = 0;
+  parts: Record<Slot, Part | null> = { RIFLE: null, MISSILES: null, SABER: null, ARMOUR: null, THRUSTERS: null };
+  st: Record<Stat, number> = { ...STAT0 };
+  lock: Enemy | null = null; lockT = 0;
+  hurtDirs: { a: number; t: number }[] = [];
+  dead = false; inv = 0; lastFoot: [number, number][] = [[0, 0], [0, 0]];
+  get xpNext() { return Math.round(70 * Math.pow(this.level, 1.45)); }
+  get dmgLv() { return 1 + (this.level - 1) * 0.07; }
+  recalc() {
+    const s = { ...STAT0 };
+    for (const p of Object.values(this.parts)) if (p) for (const [k, v] of Object.entries(p.stats)) s[k as Stat] += v as number;
+    this.st = s;
+    const oldMax = this.maxAp;
+    this.maxAp = 1000 + (this.level - 1) * 60 + s.ap;
+    this.ap = Math.min(this.maxAp, this.ap + Math.max(0, this.maxAp - oldMax));
+    this.boostCap = 100 * (1 + s.boostCap / 100);
+    this.magMax = 90 + s.mag;
+  }
+}
+
+export class Game {
+  scene = new THREE.Scene();
+  world: World; fx: Fx; p = new Player();
+  foes: Enemy[] = []; bullets: Bullet[] = []; missiles: Missile[] = []; shells: Shell[] = []; loot: Loot[] = [];
+  t = 0; shake = 0; kills = 0; found = 0; scrap = 0; timeTaken = 0;
+  boss: Enemy | null = null; bossSeen = false; bossDead = false; checkpoint = false; cleared = false;
+  sun: THREE.DirectionalLight;
+  status = ''; mapOpen = false;
+  onHurt = () => {};
+  private r = rng(1234); private nextId = 1; private flags = new Set<string>();
+  private wrecks: THREE.Object3D[] = [];
+  constructor(private ev: Events, public quality: 'high' | 'low') {
+    const sc = this.scene;
+    sc.background = nightSky();
+    sc.fog = new THREE.Fog(0x0b0d1a, 60, 120);
+    // moonlight: cool, from the upper left and behind, long shadows; a violet sky fill
+    sc.add(new THREE.HemisphereLight(0x5a68b0, 0x241a26, 0.75));
+    this.sun = new THREE.DirectionalLight(0xc4d0ff, 2.5);
+    this.sun.position.set(-30, 50, 25);
+    if (quality === 'high') {
+      this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048);
+      const c = this.sun.shadow.camera; c.left = -40; c.right = 40; c.top = 40; c.bottom = -40; c.near = 1; c.far = 140;
+      this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.04;
+    }
+    sc.add(this.sun, this.sun.target);
+    this.world = new World(sc, quality);
+    this.fx = new Fx(sc, quality);
+    const p = this.p;
+    p.x = this.world.start.x; p.z = this.world.start.z; p.yaw = p.aimYaw = Math.PI;
+    sc.add(p.mech.root);
+    this.populate();
+  }
+
+  // ------------------------------------------------------------------ enemies
+  private spawn(kind: Kind, x: number, z: number, rank: 0 | 1 | 2 | 3, pack: number, mods: Mod[] = []): Enemy {
+    const base: Record<Kind, [number, number]> = { grunt: [250, 14], drone: [80, 7], crawler: [420, 22], elite: [1600, 120], boss: [7000, 600], crate: [60, 0] };
+    const [hp0, xp] = base[kind];
+    let hp = hp0, dmgMul = 1, spdMul = 1;
+    if (rank === 1) { hp *= 1.5; dmgMul = 1.2; }
+    if (mods.includes('HARDENED')) hp *= 1.4;
+    if (mods.includes('HASTY')) spdMul = 1.35;
+    const e: Enemy = {
+      id: this.nextId++, kind, rank, name: '', mods, x, z, vx: 0, vz: 0, yaw: 0, hx: x, hz: z, hp, maxHp: hp, shield: mods.includes('SHIELDED') ? hp * 0.3 : 0, dmgMul, spdMul,
+      aggro: false, pack, dead: false, deathT: 0, stun: 0, fireCd: 1 + this.r() * 2, burst: 0, misCd: 3 + this.r() * 4, shellCd: 2 + this.r() * 2, lungeCd: 3, lunge: 0, strafe: this.r() < 0.5 ? -1 : 1, strafeT: 1 + this.r() * 2, boostT: 0, orbit: this.r() * 6.28,
+      phase: 0, summoned: false, lastFoot: null, radius: kind === 'boss' ? 2.4 : kind === 'crawler' ? 2 : kind === 'elite' ? 1.5 : kind === 'crate' ? 1.1 : 1.2, xp: xp * (rank === 1 ? 2.2 : 1),
+    };
+    e.name = kind === 'grunt' ? 'GRAUL FRAME' : kind === 'drone' ? 'HORNET DRONE' : kind === 'crawler' ? 'MULE CRAWLER' : kind === 'crate' ? 'SUPPLY CACHE' : '';
+    if (rank === 1) e.name = 'VETERAN ' + e.name;
+    this.foes.push(e);
+    return e;
+  }
+  /** Build the visual only when the player is near; keeps draw calls low. */
+  private visual(e: Enemy) {
+    if (e.mech || e.drone || e.crawler || e.crate) return;
+    const sc = this.scene;
+    let root: THREE.Object3D;
+    if (e.kind === 'grunt' || e.kind === 'elite' || e.kind === 'boss') { e.mech = new Mech(e.kind === 'grunt' ? 'graul' : e.kind, e.kind === 'boss' ? 1.75 : e.kind === 'elite' ? 1.25 : 1); root = e.mech.root; }
+    else if (e.kind === 'drone') { e.drone = new Drone(e.rank === 1 ? 0x2a4a8a : 0x3c4a6a); root = e.drone.root; }
+    else if (e.kind === 'crawler') { e.crawler = new Crawler(); root = e.crawler.root; }
+    else {
+      const g = new THREE.Group();
+      g.add(part(new THREE.BoxGeometry(1.6, 1.1, 1.1), toon(0x5a5a48), 0.07)).position.y = 0.55;
+      g.add(part(new THREE.BoxGeometry(1.64, 0.18, 1.14), toon(0xd8682a), 0.03)).position.y = 0.75;
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 4), glowMat(0x60ffb0, 1)); lamp.position.set(0.6, 1.15, 0.4); g.add(lamp);
+      e.crate = g; root = g;
+    }
+    root.position.set(e.x, 0, e.z);
+    sc.add(root);
+    if (e.rank >= 1 && e.kind !== 'crate') {
+      const col = e.rank === 1 ? 0x5a8cff : e.rank === 2 ? 0xffc840 : 0xff7030;
+      e.ring = new THREE.Mesh(new THREE.RingGeometry(e.radius * 1.3, e.radius * 1.55, 28), glowMat(col, 0.55)); e.ring.rotation.x = -Math.PI / 2; e.ring.position.y = 0.07; root.add(e.ring);
+    }
+    if (e.shield > 0) { e.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(e.radius * 2.1, 16, 12), glowMat(0x60a0ff, 0.16)); e.shieldMesh.position.y = 2; root.add(e.shieldMesh); }
+  }
+  private rootOf(e: Enemy) { return e.mech?.root ?? e.drone?.root ?? e.crawler?.root ?? e.crate; }
+
+  /** Packs placed along the route; quieter near the landing zone, heavier towards the end. */
+  private populate() {
+    const W = this.world, r = this.r;
+    let pack = 0;
+    const along = (t: number, spread = 0.5) => { const p = W.routeAt(t); let x = p.x, z = p.z; for (let k = 0; k < 12; k++) { x = p.x + (r() - 0.5) * p.w * spread; z = p.z + (r() - 0.5) * 14; if (!W.blocked(x, z, 2)) break; } return [x, z] as const; };
+    for (let t = 0.07; t < 0.88; t += 0.032 + r() * 0.02) {
+      if (Math.abs(t - 0.476) < 0.03) continue; // keep the relay beacon calm
+      pack++;
+      const magic = r() < 0.18 + t * 0.2 ? 1 : 0;
+      const [cx, cz] = along(t, 0.4);
+      const roll = r();
+      const mods: Mod[] = magic ? [MODS[Math.floor(r() * MODS.length)]] : [];
+      const put = (k: Kind, n: number) => { for (let i = 0; i < n; i++) { let x = cx + (r() - 0.5) * 10, z = cz + (r() - 0.5) * 10; if (W.blocked(x, z, 1.5)) { x = cx; z = cz; } this.spawn(k, x, z, magic as 0 | 1, pack, mods); } };
+      if (roll < 0.3) put('drone', 3 + Math.floor(r() * 3));
+      else if (roll < 0.75) { put('grunt', 2 + Math.floor(r() * 2 + t * 2)); if (r() < 0.4) put('drone', 2); }
+      else { put('crawler', 1); put('grunt', 1 + Math.floor(r() * 2)); }
+    }
+    // aces: gold-marked elite frames with two traits and an escort
+    for (const t of [0.3, 0.6, 0.8]) {
+      pack++;
+      const [x, z] = along(t, 0.2);
+      const mods = [...MODS].sort(() => r() - 0.5).slice(0, 2) as Mod[];
+      const e = this.spawn('elite', x, z, 2, pack, mods); e.name = eliteName(r);
+      for (let i = 0; i < 3; i++) this.spawn(i === 2 ? 'drone' : 'grunt', x + (r() - 0.5) * 8, z + 4 + r() * 4, 0, pack);
+    }
+    // supply caches in side clearings
+    for (const pk of W.pockets) if (r() < 0.8) this.spawn('crate', pk.x, pk.z, 0, -1);
+    // the commander in the last basin
+    pack++;
+    const b = this.spawn('boss', W.bossPos.x, W.bossPos.z, 3, pack, ['SHIELDED']); b.name = "VASHTI KROLL · 'CENSER'"; b.shield = 1200; this.boss = b;
+  }
+
+  // ------------------------------------------------------------------ frame
+  update(dt: number, inp: PlayerInput) {
+    this.t += dt;
+    if (!this.cleared && !this.p.dead) this.timeTaken += dt;
+    if (inp.map) this.mapOpen = !this.mapOpen;
+    this.fx.begin();
+    this.updatePlayer(dt, inp);
+    this.updateFoes(dt);
+    this.updateBullets(dt);
+    this.updateMissiles(dt);
+    this.updateShells(dt);
+    this.updateLoot(dt);
+    this.updateWorld(dt);
+    this.fx.update(dt);
+    this.fx.end(dt);
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    // keep the shadow camera on the player
+    const p = this.p;
+    this.sun.position.set(p.x - 30, 50, p.z + 25); this.sun.target.position.set(p.x, 0, p.z - 4);
+  }
+
+  // ------------------------------------------------------------------ player
+  private updatePlayer(dt: number, inp: PlayerInput) {
+    const p = this.p, W = this.world, st = p.st;
+    if (p.dead) return;
+    p.inv = Math.max(0, p.inv - dt);
+    // ---- aim and lock-on
+    p.lockT -= dt;
+    if (p.lock && (p.lock.dead || Math.hypot(p.lock.x - p.x, p.lock.z - p.z) > 52)) p.lock = null;
+    const aimGiven = inp.aimed && Math.hypot(inp.ax, inp.az) > 0.3;
+    let aim = aimGiven ? Math.atan2(inp.ax, inp.az) : (p.lock ? Math.atan2(p.lock.x - p.x, p.lock.z - p.z) : p.yaw);
+    if (p.lockT <= 0) {
+      p.lockT = 0.12;
+      let best: Enemy | null = null, bs = 1e9;
+      for (const e of this.foes) {
+        if (e.dead || e.kind === 'crate') continue;
+        const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz); if (d > 48) continue;
+        const da = Math.abs(angDiff(Math.atan2(dx, dz), aim));
+        const s = d * (1 + da * 1.6) * (e === p.lock ? 0.7 : 1) * (e.rank >= 2 ? 0.8 : 1);
+        if (s < bs && (d < 14 || W.lineClear(p.x, p.z, e.x, e.z))) { bs = s; best = e; }
+      }
+      p.lock = best;
+    }
+    if (p.lock) {
+      // aim assist with a little lead on moving targets
+      const L = p.lock, d = Math.hypot(L.x - p.x, L.z - p.z), tt = d / 95;
+      const la = Math.atan2(L.x + L.vx * tt - p.x, L.z + L.vz * tt - p.z);
+      if (!aimGiven || Math.abs(angDiff(la, aim)) < 0.22) aim = la;
+    }
+    p.aimYaw = aim;
+    // ---- boost
+    const wantBoost = inp.boost && p.overheat <= 0;
+    if (inp.boost && !p.boostPrev && p.boost > 14 && p.overheat <= 0) {
+      // quick dash on the press
+      const ml = Math.hypot(inp.mx, inp.mz); const dx = ml > 0.2 ? inp.mx / ml : Math.sin(p.yaw), dz = ml > 0.2 ? inp.mz / ml : Math.cos(p.yaw);
+      const sp = 32 * (1 + st.boostSpd / 100); p.vx = dx * sp; p.vz = dz * sp; p.boost -= 14; audio.play('dash'); this.shake = Math.max(this.shake, 0.25);
+      for (let i = 0; i < 6; i++) this.fx.dust(p.x, p.z, -dx * 6, -dz * 6, 1.2);
+    }
+    p.boostPrev = inp.boost;
+    p.boosting = wantBoost && p.boost > 0;
+    if (p.boosting) { p.boost -= 26 * dt; p.boostIdle = 0; if (p.boost <= 0) { p.boost = 0; p.overheat = 1.3; audio.play('alarm', 0.5); } }
+    else { p.boostIdle += dt; if (p.boostIdle > 0.45) p.boost = Math.min(p.boostCap, p.boost + 38 * (1 + st.boostRegen / 100) * dt); }
+    p.overheat = Math.max(0, p.overheat - dt);
+    // ---- movement: brisk walk, or skating on thrusters with drift
+    const ml = Math.min(1, Math.hypot(inp.mx, inp.mz));
+    const top = p.boosting ? 21 * (1 + st.boostSpd / 100) : 8.5;
+    const tx = ml > 0.05 ? (inp.mx / Math.max(ml, 1e-3)) * top * ml : 0, tz = ml > 0.05 ? (inp.mz / Math.max(ml, 1e-3)) * top * ml : 0;
+    const acc = p.boosting ? (ml > 0.05 ? 5 : 1.2) : (ml > 0.05 ? 10 : 7);
+    const k = Math.min(1, acc * dt);
+    if (p.lungeT > 0) {
+      p.lungeT -= dt;
+      const tg = p.lungeTarget;
+      if (tg && !tg.dead) { const dx = tg.x - p.x, dz = tg.z - p.z, d = Math.hypot(dx, dz); if (d > 2.6 + tg.radius) { p.vx = (dx / d) * 46; p.vz = (dz / d) * 46; } else { p.vx *= 0.5; p.vz *= 0.5; p.lungeT = Math.min(p.lungeT, 0.001); } p.aimYaw = Math.atan2(dx, dz); }
+      if (p.lungeT <= 0) this.slash();
+    } else { p.vx += (tx - p.vx) * k; p.vz += (tz - p.vz) * k; }
+    const ox = p.x, oz = p.z;
+    p.x += p.vx * dt; p.z += p.vz * dt;
+    W.collide(p, 1.3);
+    const sp = Math.hypot(p.vx, p.vz);
+    // facing: the legs follow travel; standing still, they turn to the aim
+    const want = sp > 2 ? Math.atan2(p.vx, p.vz) : (Math.abs(angDiff(p.aimYaw, p.yaw)) > 1.2 ? p.aimYaw : p.yaw);
+    const d = angDiff(want, p.yaw), turn = Math.sign(d) * Math.min(Math.abs(d), (p.boosting ? 6 : 9) * dt);
+    p.yaw += turn; p.turnRate = turn / Math.max(dt, 1e-3);
+    // ---- the frame's look: skate pose, flames, dust, skid marks
+    const m = p.mech;
+    m.root.position.set(p.x, 0, p.z); m.root.rotation.y = p.yaw;
+    m.animate(dt, sp, p.boosting || p.lungeT > 0, angDiff(p.aimYaw, p.yaw), p.turnRate);
+    if ((p.boosting || p.lungeT > 0) && sp > 6) {
+      m.root.updateMatrixWorld(true);
+      for (const f of m.flames) { f.getWorldPosition(v3); this.fx.thrust(v3.x, v3.y, v3.z, -p.vx * 0.2, -p.vz * 0.2); }
+      const drift = Math.abs(angDiff(Math.atan2(p.vx, p.vz), p.yaw));
+      if (Math.random() < 0.5 + drift) this.fx.dust(p.x - p.vx * 0.05, p.z - p.vz * 0.05, -p.vx * 0.15, -p.vz * 0.15, 0.8 + drift * 0.6);
+      [m.footL, m.footR].forEach((f, i) => { f.getWorldPosition(v3); const lf = p.lastFoot[i]; if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) > 0.7) { if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) < 3) W.marks.add(lf[0], lf[1], v3.x, v3.z, 0.34, 0.55); p.lastFoot[i] = [v3.x, v3.z]; } });
+    } else { m.footL.getWorldPosition(v3); p.lastFoot[0] = [v3.x, v3.z]; m.footR.getWorldPosition(v3); p.lastFoot[1] = [v3.x, v3.z]; }
+    if (!p.boosting && sp > 3 && Math.sin(m.phase) * Math.sin(m.phase - dt * 8) < 0) audio.play('thud', 0.25, 1.2);
+    void ox; void oz;
+    // ---- rifle
+    p.fireCd -= dt;
+    if (p.reloadT > 0) { p.reloadT -= dt; if (p.reloadT <= 0) { const n = Math.min(p.magMax - p.mag, p.reserve); p.mag += n; p.reserve -= n; audio.play('reload'); } }
+    if (inp.reload && p.reloadT <= 0 && p.mag < p.magMax && p.reserve > 0) p.reloadT = 1.7 * (1 - p.st.reload / 100);
+    if (p.fireCd < -0.2) p.fireCd = 0;
+    let shots = 0;
+    while (inp.fire && p.fireCd <= 0 && p.reloadT <= 0 && p.lungeT <= 0 && shots++ < 3) {
+      if (p.mag > 0) {
+        p.fireCd += 1 / (9 * (1 + st.rifleRate / 100)); p.mag--;
+        m.root.updateMatrixWorld(true); m.muzzle.getWorldPosition(v3);
+        const a = p.aimYaw + (Math.random() - 0.5) * 0.035;
+        const sx = Math.sin(a), sz = Math.cos(a);
+        // start the round from the muzzle, but along the aim line from the frame's chest so close shots still land
+        this.bullets.push({ x: p.x + sx * 1.2, y: 1.9, z: p.z + sz * 1.2, vx: sx * 95, vz: sz * 95, life: 0.6, dmg: 25 * (1 + st.rifleDmg / 100) * p.dmgLv, mine: true, col: 0xffb050, len: 3.2, w: 0.32 });
+        this.fx.muzzle(v3.x, v3.y, v3.z, sx, sz);
+        if (Math.random() < 0.3) this.fx.flashLight(v3.x, v3.y, v3.z, 0xffb060, 5, 0.06);
+        m.recoil = 1; audio.play('shot', 0.8);
+      } else { if (p.reserve > 0) p.reloadT = 1.7 * (1 - st.reload / 100); break; }
+    }
+    if (p.mag === 0 && p.reserve > 0 && p.reloadT <= 0) p.reloadT = 1.7 * (1 - st.reload / 100);
+    // ---- missiles: a volley from the shoulder pod at the locked target
+    p.misCd -= dt;
+    if (inp.missile && !p.misPrev && p.misCd <= 0 && p.missiles > 0) {
+      const n = Math.min(p.missiles, 3 + st.misCount);
+      p.missiles -= n; p.misCd = 2.4 * (1 - st.misCd / 100);
+      for (let i = 0; i < n; i++) p.volley.push({ t: i * 0.07, n: i });
+    } else if (inp.missile && !p.misPrev && p.missiles <= 0) audio.play('tick');
+    p.misPrev = inp.missile;
+    for (const v of p.volley) {
+      v.t -= dt;
+      if (v.t <= 0) {
+        m.root.updateMatrixWorld(true); m.pod.getWorldPosition(v3);
+        const side = (v.n % 2 ? 1 : -1) * (0.6 + v.n * 0.25), a = p.aimYaw + side * 0.9;
+        this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 10, vy: 7 + Math.random() * 3, vz: Math.cos(a) * 10, life: 3.6, dmg: 60 * (1 + st.misDmg / 100) * p.dmgLv, mine: true, target: p.lock, arm: 0.22, speed: 10, turn: 4.2, trailT: 0, big: false });
+        audio.play('missile', 0.7);
+      }
+    }
+    p.volley = p.volley.filter(v => v.t > 0);
+    // ---- beam saber: lunge at the locked target if near, three-cut combo
+    p.sabCd -= dt; p.comboT -= dt;
+    if (inp.saber && !p.sabPrev && p.sabCd <= 0 && p.lungeT <= 0) {
+      if (p.comboT <= 0) p.combo = 0;
+      p.sabCd = 0.42 * (1 - st.sabCd / 100);
+      const tg = p.lock, reach = 11 * (1 + st.sabRange / 100);
+      audio.play('saber');
+      if (tg && Math.hypot(tg.x - p.x, tg.z - p.z) < reach) { p.lungeT = 0.22; p.lungeTarget = tg; this.fx.flashLight(p.x, 2, p.z, 0x80e0ff, 4, 0.2); }
+      else this.slash();
+    }
+    p.sabPrev = inp.saber;
+    // ---- repair charges (they refill from wrecks you make)
+    if (inp.repair && !p.repPrev && p.repairs >= 1 && p.repairT <= 0 && p.ap < p.maxAp) { p.repairs--; p.repairT = 2; audio.play('pickup', 0.6, 0.8); this.ev.pickup('REPAIR', 'armour restoring', '#7dff9a'); }
+    p.repPrev = inp.repair;
+    if (p.repairT > 0) { p.repairT -= dt; p.ap = Math.min(p.maxAp, p.ap + p.maxAp * 0.38 * (1 + st.repair / 100) * dt / 2); if (Math.random() < 0.4) this.fx.glow.emit(p.x + (Math.random() - 0.5) * 2, 0.5 + Math.random() * 2.5, p.z + (Math.random() - 0.5) * 2, 0, 2, 0, 0.5, 0.5, 0.1, 0x7dff9a, 0x40c060, 0.8); }
+    p.hurtDirs = p.hurtDirs.filter(h => (h.t -= dt) > 0);
+    W.reveal(p.x, p.z, 34);
+  }
+  private slash() {
+    const p = this.p, m = p.mech, st = p.st;
+    p.combo = (p.combo % 3) + 1; p.comboT = 0.9;
+    m.slash = 0.32; m.slashDir = p.combo % 2 ? 1 : -1;
+    audio.play('slash', 1, p.combo === 3 ? 0.8 : 1);
+    const reach = 4.2 * (p.combo === 3 ? 1.3 : 1);
+    const dmg = (p.combo === 3 ? 260 : 160) * (1 + st.sabDmg / 100) * p.dmgLv;
+    let hitAny = false;
+    for (const e of this.foes) {
+      if (e.dead) continue;
+      const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz);
+      if (d > reach + e.radius) continue;
+      if (Math.abs(angDiff(Math.atan2(dx, dz), p.aimYaw)) > 1.5 && d > e.radius + 0.5) continue;
+      this.damage(e, dmg, true);
+      hitAny = true;
+      if (!e.dead && e.kind !== 'boss' && e.kind !== 'crate') { e.stun = 0.5; const kb = p.combo === 3 ? 18 : 9; e.vx += (dx / (d || 1)) * kb; e.vz += (dz / (d || 1)) * kb; }
+      this.fx.hitStars(e.x, 2, e.z, 6); this.fx.sparks(e.x, 2, e.z, 10, 0x9ff0ff);
+    }
+    // the cut's arc of light
+    for (let i = 0; i < 9; i++) { const a = p.aimYaw + m.slashDir * (-1 + i / 4) * 0.9; this.fx.glow.emit(p.x + Math.sin(a) * 3, 2, p.z + Math.cos(a) * 3, 0, 0, 0, 0.14 + i * 0.008, 1.4, 0.5, 0xc0f8ff, 0x40a0ff, 0.9); }
+    if (hitAny) { this.shake = Math.max(this.shake, p.combo === 3 ? 0.6 : 0.35); this.hitstop = p.combo === 3 ? 0.08 : 0.04; }
+  }
+  hitstop = 0;
+
+  private hurtPlayer(dmg: number, fromX: number, fromZ: number) {
+    const p = this.p;
+    if (p.dead || p.inv > 0 || this.cleared) return;
+    p.ap -= dmg * (1 - Math.min(0.5, p.st.armour / 100));
+    p.mech.hit();
+    p.hurtDirs.push({ a: Math.atan2(fromX - p.x, fromZ - p.z), t: 0.8 });
+    this.onHurt();
+    audio.play('hit', 0.9, 0.7);
+    this.shake = Math.max(this.shake, Math.min(0.6, dmg / 120));
+    if (p.ap <= 0) {
+      p.ap = 0; p.dead = true;
+      this.fx.explode(p.x, 1.5, p.z, 1.6);
+      audio.play('boom'); this.shake = 1;
+      p.mech.wreck();
+      this.ev.radio('okafor', ['Kestrel? Kestrel, respond!']);
+      setTimeout(() => this.ev.dead(), 1600);
+    }
+  }
+
+  // ------------------------------------------------------------------ enemies
+  private updateFoes(dt: number) {
+    const p = this.p, W = this.world;
+    for (const e of this.foes) {
+      const dist = Math.hypot(e.x - p.x, e.z - p.z);
+      if (e.dead) {
+        // wrecks smoke and burn for a while
+        e.deathT += dt;
+        if (e.deathT < 9 && e.kind !== 'crate') this.fx.burn(e.x, 1, e.z, e.kind === 'boss' ? 2 : 0.9);
+        continue;
+      }
+      if (dist > 80) continue;
+      this.visual(e);
+      if (e.kind === 'crate') continue;
+      if (!e.aggro && (dist < (e.kind === 'crawler' ? 50 : 40) || (e.kind === 'boss' && dist < 44))) this.alert(e);
+      e.stun = Math.max(0, e.stun - dt);
+      if (e.mods.includes('MENDING') && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.02 * dt);
+      if (e.kind === 'drone') this.aiDrone(e, dt, dist);
+      else if (e.kind === 'crawler') this.aiCrawler(e, dt, dist);
+      else this.aiFrame(e, dt, dist);
+      // keep apart from each other and from the player
+      for (const o of this.foes) { if (o === e || o.dead || Math.abs(o.z - e.z) > 5 || o.kind === 'crate') continue; const dx = e.x - o.x, dz = e.z - o.z, d = Math.hypot(dx, dz), min = e.radius + o.radius; if (d < min && d > 0.01) { e.x += (dx / d) * (min - d) * 0.5; e.z += (dz / d) * (min - d) * 0.5; } }
+      if (dist < e.radius + 1.3 && dist > 0.01) { e.x += ((e.x - p.x) / dist) * (e.radius + 1.3 - dist); e.z += ((e.z - p.z) / dist) * (e.radius + 1.3 - dist); }
+      if (e.kind !== 'drone') W.collide(e, e.radius);
+      const root = this.rootOf(e)!; root.position.set(e.x, 0, e.z);
+      if (e.shieldMesh) { e.shieldMesh.visible = e.shield > 0; (e.shieldMesh.material as THREE.MeshBasicMaterial).opacity = 0.1 + Math.sin(this.t * 6) * 0.04; }
+      if (e.ring) e.ring.rotation.z += dt;
+    }
+  }
+  private alert(e: Enemy) {
+    for (const o of this.foes) if (!o.dead && (o === e || (o.pack === e.pack && e.pack >= 0)) && !o.aggro) {
+      o.aggro = true;
+      if (o.rank === 2 && !this.flags.has('ace' + o.id)) { this.flags.add('ace' + o.id); this.ev.banner(o.name.toUpperCase(), o.mods.map(m => MOD_TEXT[m]).join(' · ')); if (!this.flags.has('aceRadio')) { this.flags.add('aceRadio'); this.ev.radio('okafor', ['Gold markings on that one. Directorate ace, Kestrel.', 'Aces carry better parts. Bring it down and take what it drops.']); } audio.play('alarm', 0.6); }
+      if (o.kind === 'boss' && !this.bossSeen) {
+        this.bossSeen = true; this.ev.boss(true); this.ev.banner('VASHTI KROLL', "HEAVY FRAME 'CENSER'");
+        this.ev.radio('kroll', ['A lone Kestrel, this deep in the Dry Sea?', 'Halcyon must be desperate. Let me end your sortie, Lieutenant.']);
+        setTimeout(() => this.ev.radio('mira', ['Get out of my way.']), 6500);
+        audio.play('alarm');
+      }
+    }
+  }
+  private moveFrame(e: Enemy, dt: number, tx: number, tz: number, accel: number) {
+    const k = Math.min(1, accel * dt); e.vx += (tx - e.vx) * k; e.vz += (tz - e.vz) * k;
+    if (e.stun > 0) { e.vx *= 1 - Math.min(1, dt * 3); e.vz *= 1 - Math.min(1, dt * 3); }
+    e.x += e.vx * dt; e.z += e.vz * dt;
+  }
+  private aiFrame(e: Enemy, dt: number, dist: number) {
+    const p = this.p, m = e.mech!, boss = e.kind === 'boss', elite = e.kind === 'elite';
+    const dx = p.x - e.x, dz = p.z - e.z, toP = Math.atan2(dx, dz), ux = dx / (dist || 1), uz = dz / (dist || 1);
+    let tx = 0, tz = 0, boosting = false;
+    if (!e.aggro || p.dead) {
+      // idle: amble around the post
+      e.strafeT -= dt; if (e.strafeT <= 0) { e.strafeT = 2 + this.r() * 3; e.orbit = this.r() * 6.28; }
+      const hx = e.hx + Math.sin(e.orbit) * 4 - e.x, hz = e.hz + Math.cos(e.orbit) * 4 - e.z, hl = Math.hypot(hx, hz);
+      if (hl > 1) { tx = (hx / hl) * 3; tz = (hz / hl) * 3; }
+    } else if (e.lunge > 0) {
+      // ace and commander saber lunge
+      e.lunge -= dt; boosting = true;
+      if (dist > 3 + e.radius) { tx = ux * 40; tz = uz * 40; } else e.lunge = Math.min(e.lunge, 0.001);
+      if (e.lunge <= 0) {
+        m.slash = 0.32; m.slashDir = this.r() < 0.5 ? 1 : -1; audio.play('slash', 0.8, 0.85);
+        if (dist < 5 + e.radius) { this.hurtPlayer((boss ? 140 : 90) * e.dmgMul, e.x, e.z); this.fx.sparks(p.x, 2, p.z, 10, 0xff8090); p.vx += ux * 14; p.vz += uz * 14; }
+      }
+    } else {
+      const [dmin, dmax] = boss ? [14, 26] : elite ? [10, 22] : [16, 26];
+      e.strafeT -= dt;
+      if (e.strafeT <= 0) { e.strafe *= this.r() < 0.7 ? -1 : 1; e.strafeT = 1.4 + this.r() * 2.2; e.boostT = 0.7 + this.r() * 0.8; }
+      e.boostT -= dt;
+      boosting = e.boostT > 0;
+      const spd = (boosting ? 17 : 7.5) * e.spdMul * (boss ? 0.95 : 1);
+      let rad = dist > dmax ? 1 : dist < dmin ? -0.8 : 0;
+      tx = (ux * rad + uz * e.strafe * (rad === 0 ? 1 : 0.6)) * spd; tz = (uz * rad - ux * e.strafe * (rad === 0 ? 1 : 0.6)) * spd;
+      // if a wall is ahead, flip the strafe
+      if (this.world.blocked(e.x + tx * 0.3, e.z + tz * 0.3, e.radius)) { e.strafe *= -1; e.strafeT = 1.5; }
+      // fire bursts when the way is clear
+      e.fireCd -= dt;
+      const canSee = dist < 44 && this.world.lineClear(e.x, e.z, p.x, p.z);
+      if (e.fireCd <= 0 && canSee) { e.burst = boss ? (e.phase ? 7 : 5) : elite ? 4 : 3; e.fireCd = (boss ? 2.2 : elite ? 2 : 2.4 + this.r()) / e.spdMul; }
+      if (e.burst > 0 && (this.t * 9 + e.id) % 1 < dt * 9) {
+        e.burst--;
+        m.root.updateMatrixWorld(true); m.muzzle.getWorldPosition(v3);
+        const a = toP + (Math.random() - 0.5) * (boss ? 0.06 : 0.1);
+        this.bullets.push({ x: e.x + Math.sin(a) * 1.4, y: 1.9, z: e.z + Math.cos(a) * 1.4, vx: Math.sin(a) * 40, vz: Math.cos(a) * 40, life: 1.3, dmg: (boss ? 24 : elite ? 20 : 15) * e.dmgMul, mine: false, col: 0xff5a30, len: 2.2, w: 0.42 });
+        this.fx.muzzle(v3.x, v3.y, v3.z, Math.sin(a), Math.cos(a), 0xff7040); m.recoil = 1; audio.play('foeShot', 0.5, 0.9, Math.max(-1, Math.min(1, -dx / 30)));
+      }
+      // missiles: aces with Barrage, the commander, and some line frames
+      e.misCd -= dt;
+      const hasMis = boss || e.mods.includes('BARRAGE') || (e.id % 4 === 0);
+      if (hasMis && e.misCd <= 0 && dist < 40) {
+        const n = boss ? (e.phase ? 8 : 6) : e.mods.includes('BARRAGE') ? 6 : 2;
+        e.misCd = boss ? 6 : 6.5 + this.r() * 3;
+        m.root.updateMatrixWorld(true); m.pod.getWorldPosition(v3);
+        for (let i = 0; i < n; i++) { const a = toP + (i - n / 2) * 0.35; this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a + Math.PI / 2 * (i % 2 ? 1 : -1)) * 7, vy: 8, vz: Math.cos(a + Math.PI / 2 * (i % 2 ? 1 : -1)) * 7, life: 3.6, dmg: (boss ? 55 : 40) * e.dmgMul, mine: false, target: null, arm: 0.35 + i * 0.05, speed: 8, turn: 2.2, trailT: 0, big: false }); }
+        audio.play('missile', 0.6, 0.85);
+      }
+      // saber lunge
+      if ((boss || elite) && e.lungeCd > 0) e.lungeCd -= dt;
+      if ((boss && e.phase) || elite) if (e.lungeCd <= 0 && dist < (boss ? 22 : 12)) { e.lunge = 0.45; e.lungeCd = boss ? 4.5 : 5 + this.r() * 2; audio.play('saber', 0.8, 0.8); this.fx.flashLight(e.x, 2, e.z, 0xff4060, 6, 0.4); }
+      // the commander's second phase: drones and an artillery call
+      if (boss) {
+        if (!e.phase && e.hp < e.maxHp * 0.6) {
+          e.phase = 1; this.ev.radio('kroll', ['Persistent. Hornets, swarm it! Batteries, fire on my mark!']); audio.play('alarm');
+          for (let i = 0; i < 4; i++) { const d = this.spawn('drone', e.x + (i - 1.5) * 4, e.z - 6, 0, e.pack); d.aggro = true; }
+        }
+        e.shellCd -= dt;
+        if (e.phase && e.shellCd <= 0) { e.shellCd = 7; for (let i = 0; i < 5; i++) { const a = this.r() * 6.28, r = i === 0 ? 0 : 4 + this.r() * 7; this.shells.push({ x: p.x + Math.sin(a) * r + p.vx * 0.6, z: p.z + Math.cos(a) * r + p.vz * 0.6, t: 0, max: 1.5 + i * 0.15, dmg: 100, r: 4.5 }); } }
+      }
+    }
+    this.moveFrame(e, dt, tx, tz, boosting ? 4 : 6);
+    const sp = Math.hypot(e.vx, e.vz);
+    const want = e.aggro ? (sp > 3 ? Math.atan2(e.vx, e.vz) : toP) : (sp > 0.5 ? Math.atan2(e.vx, e.vz) : e.yaw);
+    const d = angDiff(want, e.yaw), turn = Math.sign(d) * Math.min(Math.abs(d), 7 * dt);
+    e.yaw += turn;
+    m.root.rotation.y = e.yaw;
+    m.animate(dt, sp, boosting || e.lunge > 0, e.aggro ? angDiff(toP, e.yaw) : 0, turn / Math.max(dt, 1e-3));
+    if ((boosting || e.lunge > 0) && sp > 6 && dist < 60) {
+      if (Math.random() < 0.6) this.fx.dust(e.x, e.z, -e.vx * 0.15, -e.vz * 0.15, e.kind === 'boss' ? 1.5 : 0.8);
+      if (Math.random() < 0.7) { m.root.updateMatrixWorld(true); for (const f of m.flames) { f.getWorldPosition(v3); this.fx.thrust(v3.x, v3.y, v3.z, 0, 0); } }
+      if (e.lastFoot && Math.hypot(e.x - e.lastFoot[0], e.z - e.lastFoot[1]) > 0.9) { this.world.marks.add(e.lastFoot[0], e.lastFoot[1], e.x, e.z, 0.5 * (e.kind === 'boss' ? 1.6 : 1), 0.45); e.lastFoot = [e.x, e.z]; }
+      else if (!e.lastFoot) e.lastFoot = [e.x, e.z];
+    } else e.lastFoot = null;
+  }
+  private aiDrone(e: Enemy, dt: number, dist: number) {
+    const p = this.p, dr = e.drone!;
+    let tx = 0, tz = 0;
+    if (e.aggro && !p.dead) {
+      e.orbit += dt * 0.8 * e.strafe * e.spdMul;
+      const R = 12 + Math.sin(this.t * 0.7 + e.id) * 3;
+      const gx = p.x + Math.sin(e.orbit) * R - e.x, gz = p.z + Math.cos(e.orbit) * R - e.z, gl = Math.hypot(gx, gz) || 1;
+      const spd = Math.min(14 * e.spdMul, gl * 2);
+      tx = (gx / gl) * spd; tz = (gz / gl) * spd;
+      e.fireCd -= dt;
+      if (e.fireCd <= 0 && dist < 30) {
+        e.fireCd = 1 + this.r() * 0.6;
+        const a = Math.atan2(p.x - e.x, p.z - e.z) + (Math.random() - 0.5) * 0.12;
+        this.bullets.push({ x: e.x, y: 2.1, z: e.z, vx: Math.sin(a) * 34, vz: Math.cos(a) * 34, life: 1.2, dmg: 11 * e.dmgMul, mine: false, col: 0xff8040, len: 1.4, w: 0.36 });
+        this.fx.muzzle(e.x + Math.sin(a), 2.1, e.z + Math.cos(a), Math.sin(a), Math.cos(a), 0xff8040); audio.play('foeShot', 0.35, 1.3);
+      }
+    } else { e.orbit += dt * 0.5; tx = Math.cos(e.orbit) * 3; tz = -Math.sin(e.orbit) * 3; }
+    this.moveFrame(e, dt, tx, tz, 3);
+    // drones fly over low rock but not out of the canyon
+    if (this.world.distAt(e.x, e.z) > 0) this.world.collide(e, 1);
+    e.yaw = Math.atan2(p.x - e.x, p.z - e.z);
+    dr.root.rotation.y = e.yaw;
+    dr.animate(dt, this.t + e.id, e.vx, e.vz, e.yaw);
+  }
+  private aiCrawler(e: Enemy, dt: number, dist: number) {
+    const p = this.p, c = e.crawler!;
+    let tx = 0, tz = 0;
+    const toP = Math.atan2(p.x - e.x, p.z - e.z);
+    if (e.aggro && !p.dead) {
+      if (dist > 34) { tx = Math.sin(toP) * 4 * e.spdMul; tz = Math.cos(toP) * 4 * e.spdMul; }
+      else if (dist < 16) { tx = -Math.sin(toP) * 3; tz = -Math.cos(toP) * 3; }
+      e.shellCd -= dt;
+      if (e.shellCd <= 0 && dist < 52) {
+        e.shellCd = 4.2 / e.spdMul + this.r();
+        // lob a shell where the player is heading; a red ring marks the landing spot
+        this.shells.push({ x: p.x + p.vx * 1.1, z: p.z + p.vz * 1.1, t: 0, max: 1.6, dmg: 105 * e.dmgMul, r: 4.5 });
+        c.root.updateMatrixWorld(true); c.barrel.getWorldPosition(v3);
+        this.fx.muzzle(v3.x + Math.sin(toP) * 2, v3.y + 0.4, v3.z + Math.cos(toP) * 2, Math.sin(toP), Math.cos(toP), 0xffa040);
+        for (let i = 0; i < 4; i++) this.fx.smoke.emit(v3.x + Math.sin(toP) * 2, v3.y + 0.4, v3.z + Math.cos(toP) * 2, Math.sin(toP) * 3, 1, Math.cos(toP) * 3, 1.4, 1, 3, 0x9a9090, 0x5a5560, 0.7, 1.5);
+        audio.play('boom', 0.35, 1.6); this.shake = Math.max(this.shake, 0.12);
+      }
+    }
+    this.moveFrame(e, dt, tx, tz, 2);
+    const sp = Math.hypot(e.vx, e.vz);
+    if (sp > 0.5) { const d = angDiff(Math.atan2(e.vx, e.vz), e.yaw); e.yaw += Math.sign(d) * Math.min(Math.abs(d), 1.5 * dt); if (Math.random() < 0.3) this.world.marks.add(e.x - Math.sin(e.yaw) * 1.2, e.z - Math.cos(e.yaw) * 1.2, e.x - Math.sin(e.yaw) * 1.4, e.z - Math.cos(e.yaw) * 1.4, 2.2, 0.3); }
+    c.root.rotation.y = e.yaw;
+    c.turret.rotation.y = angDiff(toP, e.yaw);
+    c.barrel.rotation.x = -0.5;
+    c.animate(dt);
+  }
+
+  damage(e: Enemy, dmg: number, melee = false) {
+    if (e.dead) return;
+    if (!e.aggro) this.alert(e);
+    if (e.shield > 0) { const s = Math.min(e.shield, dmg * (melee ? 1.5 : 1)); e.shield -= s; dmg -= s; if (e.shield <= 0) { this.fx.sparks(e.x, 2, e.z, 16, 0x80c0ff); audio.play('zap'); } if (dmg <= 0) return; }
+    e.hp -= dmg;
+    e.mech?.hit(); e.drone?.hit(); e.crawler?.hit();
+    if (e.hp <= 0) this.kill(e);
+  }
+  private kill(e: Enemy) {
+    const p = this.p;
+    e.dead = true; e.hp = 0;
+    if (p.lock === e) p.lock = null;
+    if (e.kind === 'crate') {
+      this.fx.sparks(e.x, 1, e.z, 12); audio.play('clank'); if (e.crate) this.scene.remove(e.crate);
+      this.drop(e.x, e.z, 2 + Math.floor(this.r() * 2), 1, true);
+      return;
+    }
+    this.kills++;
+    const size = e.kind === 'boss' ? 2.6 : e.kind === 'elite' ? 1.6 : e.kind === 'crawler' ? 1.4 : e.kind === 'drone' ? 0.7 : 1.1;
+    this.fx.explode(e.x, e.kind === 'drone' ? 2.2 : 1.4, e.z, size);
+    this.world.scorch.add(e.x, e.z, 5 * size, this.r() * 6);
+    audio.play('boom', Math.min(1, 0.6 + size * 0.2), e.kind === 'drone' ? 1.3 : 1);
+    this.shake = Math.max(this.shake, 0.3 * size);
+    if (e.mods.includes('VOLATILE')) { setTimeout(() => { this.fx.explode(e.x, 1, e.z, 2.2); audio.play('boom'); if (Math.hypot(p.x - e.x, p.z - e.z) < 8) this.hurtPlayer(160, e.x, e.z); }, 900); this.fx.flashLight(e.x, 2, e.z, 0xff3030, 8, 0.9); }
+    // wreck: frames kneel and burn; drones and crawlers fall apart
+    if (e.mech) { e.mech.wreck(); if (e.ring) e.ring.visible = false; if (e.shieldMesh) e.shieldMesh.visible = false; this.wrecks.push(e.mech.root); }
+    else if (e.drone) { this.scene.remove(e.drone.root); }
+    else if (e.crawler) { e.crawler.burnt(); this.wrecks.push(e.crawler.root); }
+    while (this.wrecks.length > 16) { const w = this.wrecks.shift()!; this.scene.remove(w); }
+    // experience and repair charge
+    this.gainXp(e.xp);
+    p.repairPts += e.kind === 'boss' ? 30 : e.rank === 2 ? 12 : e.rank === 1 ? 3 : 1;
+    while (p.repairPts >= 10) { p.repairPts -= 10; if (p.repairs < 3) { p.repairs++; this.ev.pickup('REPAIR CHARGE', 'refilled from salvage', '#7dff9a'); } }
+    // loot
+    const r = this.r();
+    if (e.kind === 'boss') this.drop(e.x, e.z, 5, 2, false, true);
+    else if (e.rank === 2) this.drop(e.x, e.z, 3, 2);
+    else if (e.rank === 1) { if (r < 0.7) this.drop(e.x, e.z, 1 + (r < 0.25 ? 1 : 0), 1); }
+    else if (r < 0.22) this.drop(e.x, e.z, 1, 0);
+    if (e.kind === 'boss') this.bossDown(e);
+  }
+  private gainXp(x: number) {
+    const p = this.p; p.xp += x;
+    while (p.xp >= p.xpNext) {
+      p.xp -= p.xpNext; p.level++; p.recalc(); p.ap = Math.min(p.maxAp, p.ap + p.maxAp * 0.3);
+      this.ev.levelUp(p.level); audio.play('levelup');
+      for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.28; this.fx.stars.emit(p.x + Math.sin(a) * 2, 0.5, p.z + Math.cos(a) * 2, Math.sin(a) * 2, 6, Math.cos(a) * 2, 0.9, 1, 0.4, 0xffe080, 0xffa020, 1, 1.5, -4); }
+    }
+  }
+  private bossDown(e: Enemy) {
+    this.bossDead = true; this.ev.boss(false);
+    for (let i = 1; i < 6; i++) setTimeout(() => { this.fx.explode(e.x + (Math.random() - 0.5) * 6, 2, e.z + (Math.random() - 0.5) * 6, 1.4); audio.play('boom', 0.8); this.shake = 0.6; }, i * 280);
+    // the commander's escape pod streaks away
+    setTimeout(() => { this.missiles.push({ x: e.x, y: 3, z: e.z, vx: 0, vy: 30, vz: -6, life: 2.5, dmg: 0, mine: true, target: null, arm: 99, speed: 30, turn: 0, trailT: 0, big: true }); }, 900);
+    this.ev.radio('kroll', ["...Not bad, Lieutenant. Remember the name Kroll."]);
+    setTimeout(() => this.ev.radio('okafor', ['Censer is down and the commander punched out. Extraction beacon is lit.', 'Get to the gold light, Kestrel. Halcyon is coming for you.']), 4200);
+    // finish off the escort
+    for (const o of this.foes) if (!o.dead && o.pack === e.pack) this.damage(o, 99999);
+    audio.song('end');
+  }
+  private drop(x: number, z: number, n: number, minGrade: Grade, cache = false, boss = false) {
+    const p = this.p;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.28 + this.r(), d = 1.5 + this.r() * 2.5;
+      const lx = x + Math.sin(a) * d, lz = z + Math.cos(a) * d;
+      const r = this.r();
+      if (!boss && (r < 0.22 || (cache && r < 0.5))) { this.addLoot(lx, lz, r < 0.11 ? 'repair' : 'ammo', 0); continue; }
+      let g: Grade = minGrade;
+      const u = this.r();
+      if (boss && i === 0) g = 3; else if (u < 0.08 && minGrade >= 1) g = 3; else if (u < 0.3 && minGrade >= 1) g = 2; else if (u < 0.55) g = Math.max(minGrade, 1) as Grade;
+      this.addLoot(lx, lz, 'part', g, rollPart(this.r, g, p.level));
+    }
+  }
+  private addLoot(x: number, z: number, kind: Loot['kind'], grade: Grade, part?: Part) {
+    if (this.world.blocked(x, z, 0.5)) { x = this.p.x + (this.r() - 0.5) * 2; z = this.p.z + (this.r() - 0.5) * 2; }
+    const l: Loot = { id: this.nextId++, x, z, kind, grade, part, t: 0, label: kind === 'ammo' ? 'Ammunition' : kind === 'repair' ? 'Repair Cell' : part!.name };
+    if (kind === 'part' && grade >= 1) {
+      l.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, grade >= 2 ? 14 : 5, 8, 1, true), glowMat(GRADE_HEX[grade], grade >= 2 ? 0.45 : 0.3));
+      l.beam.position.set(x, grade >= 2 ? 7 : 2.5, z); this.scene.add(l.beam);
+    }
+    if (grade >= 2) audio.play('rare', 0.7);
+    this.loot.push(l);
+  }
+  private updateLoot(dt: number) {
+    const p = this.p;
+    for (const l of this.loot) {
+      l.t += dt;
+      const d = Math.hypot(l.x - p.x, l.z - p.z);
+      // a little pop as it lands, then a glint on the sand
+      const y = l.t < 0.4 ? Math.sin((l.t / 0.4) * Math.PI) * 2 : 0;
+      if (Math.random() < dt * 4) this.fx.glow.emit(l.x, 0.3 + y, l.z, 0, 0.4, 0, 0.5, 0.9, 0.3, GRADE_HEX[l.grade], 0x406080, 0.8);
+      if (l.kind !== 'part') { if (Math.random() < dt * 3) this.fx.glow.emit(l.x, 0.3, l.z, 0, 0.6, 0, 0.6, 0.8, 0.2, l.kind === 'ammo' ? 0xffc060 : 0x7dff9a, 0x406040, 0.9); }
+      this.fx.rings.add(l.x, 0.08, l.z, 1.4, 1.4, 0, GRADE_HEX[l.grade] ?? 0xffffff, 0.35 + Math.sin(this.t * 5) * 0.15);
+      if (l.t > 0.4 && d < 5 && !p.dead) { l.x += (p.x - l.x) * Math.min(1, dt * 6); l.z += (p.z - l.z) * Math.min(1, dt * 6); }
+      if (l.t > 0.4 && d < 2.2 && !p.dead) this.pick(l);
+    }
+    this.loot = this.loot.filter(l => { if (l.t < 0) { if (l.beam) this.scene.remove(l.beam); return false; } return true; });
+  }
+  private pick(l: Loot) {
+    const p = this.p;
+    l.t = -1;
+    if (l.kind === 'ammo') { p.reserve = Math.min(1440, p.reserve + 270); p.missiles = Math.min(60, p.missiles + 12); audio.play('reload'); this.ev.pickup('AMMUNITION', '+270 rounds · +12 missiles', '#ffc060'); return; }
+    if (l.kind === 'repair') { if (p.repairs < 3) p.repairs++; else p.ap = Math.min(p.maxAp, p.ap + p.maxAp * 0.25); audio.play('pickup'); this.ev.pickup('REPAIR CELL', p.repairs < 3 ? '+1 repair charge' : 'armour patched', '#7dff9a'); return; }
+    const part = l.part!, cur = p.parts[part.slot];
+    this.found++;
+    if (!cur || part.power > cur.power) {
+      p.parts[part.slot] = part; p.recalc();
+      audio.play(part.grade >= 2 ? 'rare' : 'pickup');
+      this.ev.pickup(part.name.toUpperCase(), `${part.slot} FITTED${cur ? ' · replaces ' + cur.name : ''}`, ['#e8e4dc', '#7fb4ff', '#ffd84a', '#ff8a3a'][part.grade]);
+    } else {
+      this.scrap += 1 + part.grade * 3;
+      audio.play('clank', 0.6);
+      this.ev.pickup(part.name.toUpperCase(), `stripped for scrap (yours is better)`, '#9a9aa8');
+    }
+  }
+
+  // ------------------------------------------------------------------ rounds, missiles, shells
+  private updateBullets(dt: number) {
+    const p = this.p, W = this.world;
+    for (const b of this.bullets) {
+      const ox = b.x, oz = b.z;
+      b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt;
+      if (W.solid(b.x, b.y, b.z)) { b.life = 0; this.fx.sparks(b.x, b.y, b.z, 2, 0xffa040); this.fx.dust(b.x, b.z, 0, 0, 0.4); continue; }
+      if (b.mine) {
+        for (const e of this.foes) {
+          if (e.dead || Math.abs(e.z - b.z) > 6) continue;
+          if (segDist(ox, oz, b.x, b.z, e.x, e.z) < e.radius + (e.kind === 'drone' ? 0.4 : 0.2)) { this.damage(e, b.dmg); this.fx.hitStars(b.x, b.y, b.z, 2); audio.play('hit', 0.5); b.life = 0; break; }
+        }
+      } else if (!p.dead && segDist(ox, oz, b.x, b.z, p.x, p.z) < 1.25) { this.hurtPlayer(b.dmg, b.x - b.vx, b.z - b.vz); this.fx.hitStars(b.x, b.y, b.z, 2); b.life = 0; }
+      // tracer: a glowing streak along the flight
+      const a = Math.atan2(b.vx, b.vz);
+      this.fx.streaks.add(b.x - Math.sin(a) * b.len * 0.5, b.y, b.z - Math.cos(a) * b.len * 0.5, b.w, b.len, a, b.col, 1.3);
+      this.fx.streaks.add(b.x, b.y, b.z, b.w * 2.2, b.w * 2.2, 0, b.col, 0.6);
+    }
+    this.bullets = this.bullets.filter(b => b.life > 0);
+  }
+  private updateMissiles(dt: number) {
+    const p = this.p, W = this.world;
+    for (const m of this.missiles) {
+      m.life -= dt; m.arm -= dt;
+      m.speed = Math.min(m.big ? 40 : (m.mine ? 40 : 30), m.speed + dt * 50);
+      // steer: climb out, then curve in on the target
+      let tx: number, ty: number, tz: number;
+      const tg = m.mine ? (m.target && !m.target.dead ? m.target : null) : null;
+      if (m.big) { tx = m.x; ty = m.y + 10; tz = m.z - 10; }
+      else if (m.mine) { if (tg) { tx = tg.x; ty = tg.kind === 'drone' ? 2.2 : 1.6; tz = tg.z; } else { tx = m.x + m.vx; ty = 1.6; tz = m.z + m.vz; } }
+      else { tx = p.x; ty = 1.6; tz = p.z; }
+      const dx = tx - m.x, dy = ty - m.y, dz = tz - m.z, dl = Math.hypot(dx, dy, dz) || 1;
+      if (m.arm <= 0) {
+        const cur = new THREE.Vector3(m.vx, m.vy, m.vz).normalize(), want = new THREE.Vector3(dx / dl, dy / dl, dz / dl);
+        const ang = cur.angleTo(want), step = Math.min(1, (m.turn * dt) / Math.max(ang, 1e-4));
+        cur.lerp(want, step).normalize();
+        m.vx = cur.x * m.speed; m.vy = cur.y * m.speed; m.vz = cur.z * m.speed;
+      } else { m.vy -= 6 * dt; }
+      m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+      m.trailT -= dt;
+      while (m.trailT <= 0) { m.trailT += 0.016; const k = m.trailT / 0.016; this.fx.trail(m.x - m.vx * 0.016 * k, m.y - m.vy * 0.016 * k, m.z - m.vz * 0.016 * k, m.big); }
+      let boom = m.life <= 0 || (m.y < 3 && W.solid(m.x, m.y, m.z)) || m.y < 0.2;
+      if (!m.big) {
+        if (m.mine) { for (const e of this.foes) { if (e.dead || e.kind === 'crate' && !tg) continue; if (Math.hypot(e.x - m.x, e.z - m.z) < e.radius + 0.6 && m.y < 4) { boom = true; break; } } }
+        else if (Math.hypot(p.x - m.x, p.z - m.z) < 1.6 && m.y < 4) boom = true;
+      }
+      if (boom) {
+        m.life = 0;
+        if (m.big) continue;
+        this.fx.explode(m.x, Math.max(0.5, m.y), m.z, 0.55, false);
+        audio.play('pop', 0.7);
+        if (m.mine) { for (const e of this.foes) { if (e.dead) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < 2.8 + e.radius) { this.damage(e, m.dmg * (d < e.radius + 0.8 ? 1 : 0.5)); this.fx.hitStars(e.x, 2, e.z, 3); } } }
+        else if (Math.hypot(p.x - m.x, p.z - m.z) < 3) this.hurtPlayer(m.dmg, m.x - m.vx, m.z - m.vz);
+        this.shake = Math.max(this.shake, 0.15);
+      }
+    }
+    this.missiles = this.missiles.filter(m => m.life > 0);
+  }
+  private updateShells(dt: number) {
+    const p = this.p;
+    for (const s of this.shells) {
+      s.t += dt;
+      const k = s.t / s.max;
+      // the landing mark: a red ring that tightens, a glow at its heart
+      this.fx.marks.add(s.x, 0.09, s.z, s.r * 2 * (1.4 - k * 0.4), s.r * 2 * (1.4 - k * 0.4), this.t, 0xff3020, 0.6 + k * 0.4);
+      if (Math.random() < 0.5) this.fx.glow.emit(s.x, 0.2, s.z, 0, 0, 0, 0.1, 2 + k * 2, 1, 0xff3020, 0xff1000, 0.5 + k * 0.4);
+      if (s.t >= s.max) {
+        this.fx.explode(s.x, 0.6, s.z, 1.2); this.world.scorch.add(s.x, s.z, 6, this.r() * 6); audio.play('boom', 0.8);
+        if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) this.hurtPlayer(s.dmg, s.x, s.z);
+        for (const e of this.foes) if (!e.dead && e.kind !== 'crawler' && e.kind !== 'boss' && Math.hypot(e.x - s.x, e.z - s.z) < s.r) this.damage(e, s.dmg * 0.5);
+        this.shake = Math.max(this.shake, 0.45);
+      }
+    }
+    this.shells = this.shells.filter(s => s.t < s.max);
+  }
+
+  // ------------------------------------------------------------------ the zone's places
+  private updateWorld(dt: number) {
+    const p = this.p, W = this.world;
+    for (const f of W.fires) if (Math.abs(f.z - p.z) < 60) this.fx.burn(f.x, f.y, f.z, f.s);
+    // relay beacon
+    const dw = Math.hypot(p.x - W.waypoint.x, p.z - W.waypoint.z);
+    (W.beaconLight.material as THREE.MeshBasicMaterial).opacity = this.checkpoint ? 0.6 + Math.sin(this.t * 4) * 0.4 : 0.3;
+    (W.wpRing.material as THREE.MeshBasicMaterial).opacity = this.checkpoint ? 0.15 : 0.3 + Math.sin(this.t * 3) * 0.15;
+    if (!this.checkpoint && (dw < 13 || W.progress(p.x, p.z) > 0.5) && !p.dead) {
+      this.checkpoint = true; audio.play('chime'); audio.play('rare', 0.6);
+      this.ev.banner('RELAY BEACON LINKED', 'CHECKPOINT');
+      this.ev.radio('okafor', ['Relay linked. Good. If your frame goes down, we will drop a fresh one here.', 'The extraction beacon is north, past the salt basin. Their commander is waiting there.']);
+    }
+    // extraction
+    const de = Math.hypot(p.x - W.exit.x, p.z - W.exit.z);
+    (W.exitBeam.material as THREE.MeshBasicMaterial).opacity = this.bossDead ? 0.22 + Math.sin(this.t * 3) * 0.08 : 0;
+    (W.exitRing.material as THREE.MeshBasicMaterial).opacity = this.bossDead ? 0.6 + Math.sin(this.t * 5) * 0.3 : 0.15;
+    if (this.bossDead && !this.cleared && de < 4.4 && !p.dead) { this.cleared = true; audio.play('chime'); this.ev.clear(); }
+    // story beats along the route
+    const prog = W.progress(p.x, p.z);
+    if (prog > 0.03 && !this.flags.has('r1')) { this.flags.add('r1'); this.ev.radio('okafor', ['Contacts ahead. Directorate line frames and drones.', 'Lock on and they are yours: rifle, missiles, and the saber up close.']); }
+    if (prog > 0.62 && !this.flags.has('r2')) { this.flags.add('r2'); this.ev.radio('mira', ['Burning wrecks everywhere. Who fought here before us?']); setTimeout(() => this.ev.radio('okafor', ['Our first sortie. Nobody came back. Stay sharp.']), 3500); }
+    if (prog > 0.84 && !this.bossSeen && !this.flags.has('r3')) { this.flags.add('r3'); this.ev.radio('okafor', ['Big heat signature in the basin ahead. Heavy frame.']); }
+    this.status = this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? "DESTROY 'CENSER'" : this.checkpoint ? 'CROSS THE SALT BASIN' : 'LINK THE RELAY BEACON';
+  }
+  /** Respawn at the relay beacon (or the landing zone) with a fresh frame. */
+  respawn() {
+    const p = this.p, W = this.world;
+    this.scene.remove(p.mech.root);
+    p.mech = new Mech('kestrel', 1); this.scene.add(p.mech.root);
+    const at = this.checkpoint ? W.waypoint : W.start;
+    p.x = at.x; p.z = at.z + 2; p.vx = p.vz = 0; p.dead = false; p.ap = p.maxAp; p.repairs = 3; p.boost = p.boostCap; p.overheat = 0; p.inv = 2;
+    p.mag = p.magMax; p.reserve = Math.max(p.reserve, 540); p.missiles = Math.max(p.missiles, 24); p.lock = null; p.lungeT = 0; p.reloadT = 0;
+    this.bullets = []; this.missiles = []; this.shells = [];
+    for (const e of this.foes) if (!e.dead && e.kind !== 'crate') { e.aggro = false; e.hp = e.maxHp; e.lunge = 0; e.x = e.hx; e.z = e.hz; e.vx = e.vz = 0; }
+    if (this.boss && !this.boss.dead) { this.bossSeen = false; this.boss.shield = 1200; this.boss.phase = 0; this.ev.boss(false); }
+    this.fx.flashLight(p.x, 4, p.z, 0x80e0ff, 10, 0.8);
+    for (let i = 0; i < 10; i++) this.fx.dust(p.x, p.z, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, 1.4);
+  }
+  nearestFoe(): [number, number] | null { const l = this.p.lock; if (!l) return null; const dx = l.x - this.p.x, dz = l.z - this.p.z, d = Math.hypot(dx, dz) || 1; return [dx / d, dz / d]; }
+}
+
+/** A painted night sky for the low shots of the opening: deep violet to navy, stars, a big pale moon. */
+function nightSky(): THREE.Texture {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d')!;
+  const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, '#070818'); gr.addColorStop(0.6, '#1a1838'); gr.addColorStop(1, '#3a2c4a');
+  g.fillStyle = gr; g.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 380; i++) { g.fillStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.6})`; const s = Math.random() < 0.08 ? 2 : 1; g.fillRect(Math.random() * 1024, Math.random() * 380, s, s); }
+  const mx = 780, my = 120;
+  const halo = g.createRadialGradient(mx, my, 30, mx, my, 160); halo.addColorStop(0, 'rgba(200,210,255,.35)'); halo.addColorStop(1, 'rgba(200,210,255,0)');
+  g.fillStyle = halo; g.fillRect(0, 0, 1024, 512);
+  g.fillStyle = '#e8ecf6'; g.beginPath(); g.arc(mx, my, 52, 0, 7); g.fill();
+  g.fillStyle = 'rgba(150,160,190,.5)'; for (const [x, y, r] of [[-14, -10, 12], [16, 8, 9], [-4, 20, 7], [20, -18, 6]]) { g.beginPath(); g.arc(mx + x, my + y, r, 0, 7); g.fill(); }
+  // thin painted cloud bands
+  for (let i = 0; i < 7; i++) { g.fillStyle = `rgba(60,60,110,${0.25 + Math.random() * 0.2})`; g.beginPath(); g.ellipse(Math.random() * 1024, 150 + Math.random() * 200, 160 + Math.random() * 200, 8 + Math.random() * 10, 0, 0, 7); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function segDist(x0: number, z0: number, x1: number, z1: number, px: number, pz: number) {
+  const dx = x1 - x0, dz = z1 - z0, l2 = dx * dx + dz * dz;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - x0) * dx + (pz - z0) * dz) / l2)) : 0;
+  return Math.hypot(x0 + dx * t - px, z0 + dz * t - pz);
+}
