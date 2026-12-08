@@ -13,14 +13,14 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons } from './buttons';
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings and save
-interface Save { best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; mus: number; seenIntro: boolean }
+interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; mus: number; seenIntro: boolean }
 const SAVE_KEY = 'nightsortie.v1';
-const save: Save = { best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
+const save: Save = { night2: false, bestGrade: '', best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
 if (qs.has('low')) save.quality = 'low';
 const store = () => { if (qs.has('nosave')) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* private mode */ } };
@@ -70,9 +70,10 @@ const events = {
   boss: (on: boolean) => { $('bossbar').classList.toggle('on', on); if (on) audio.song('boss'); },
   levelUp: (lv: number) => hud.banner(`LEVEL ${lv}`, 'FRAME TUNED · ARMOUR AND DAMAGE UP'),
 };
+let hardRun = false;
 function newGame() {
   if (game) { game.fx.clear(); }
-  game = new Game(events, save.quality);
+  game = new Game(events, save.quality, hardRun);
   game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
   game.onHurt = (dmg: number) => { post.hurt = 1; input.rumble(0.8, 0.5, 180); if (dmg >= 90) post.flash = Math.max(post.flash, 0.28); };
   input.screenToGround = (x, y) => {
@@ -87,8 +88,8 @@ function newGame() {
   resize();
 }
 
-function startSortie(intro: boolean) {
-  audio.unlock();
+function startSortie(intro: boolean, hard = false) {
+  audio.unlock(); hardRun = hard;
   newGame();
   menu.hide(); $('title').classList.remove('on'); hud.show(false);
   document.body.classList.add('playing');
@@ -103,6 +104,7 @@ function beginPlay(drop: boolean) {
   audio.song('zone');
   game.p.mech.root.visible = true;
   dropT = drop ? 0 : -1;
+  if (hardRun) setTimeout(() => hud.banner('NIGHT 2', 'THE DIRECTORATE IS WAITING'), 1400);
   save.seenIntro = true; store();
   setTimeout(() => {
     if (game.t < 30) {
@@ -131,9 +133,10 @@ function showTitle() {
   audio.song('title');
   const items: MenuItem[] = [{ label: 'NEW SORTIE', act: () => startSortie(true) }];
   if (save.seenIntro) items.push({ label: 'SKIP THE OPENING', act: () => startSortie(false) });
+  if (save.night2) items.push({ label: 'NIGHT 2 · HARD', act: () => startSortie(false, true) });
   items.push({ label: 'HOW TO PLAY', act: showHelp }, { label: 'OPTIONS', act: () => menu.show('OPTIONS', '', options(showTitle), 'title') });
   if (ARCADE) items.push({ label: 'BACK TO ARCADE', act: goToArcade });
-  menu.show('', save.clears ? `ZONE CLEARED ${save.clears}× · BEST ${fmt(save.best)}` : '', items, 'title');
+  menu.show('', save.clears ? `ZONE CLEARED ${save.clears}× · BEST ${fmt(save.best)}${save.bestGrade ? ' · RANK ' + save.bestGrade : ''}` : '', items, 'title');
 }
 function showHelp() {
   const pad = input.padUsed || XBOX, touch = input.touchDevice;
@@ -168,10 +171,19 @@ function showDead() {
 }
 const fmt = (s: number) => s ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '--';
 function showClear() {
-  save.clears++; save.best = save.best ? Math.min(save.best, game.timeTaken) : game.timeTaken; store();
+  save.clears++; save.best = save.best ? Math.min(save.best, game.timeTaken) : game.timeTaken;
+  const L = game.level, gr = L.grade(), order = 'DCBAS';
+  if (!save.bestGrade || order.indexOf(gr.letter) > order.indexOf(save.bestGrade)) save.bestGrade = gr.letter;
+  const unlock = !save.night2 && order.indexOf(gr.letter) >= 2;
+  if (unlock) save.night2 = true;
+  store();
   $('bossbar').classList.remove('on');
-  menu.show('ZONE CLEAR', `THE DRY SEA IS OURS<br>TIME ${fmt(game.timeTaken)} · WRECKS ${game.kills} · PARTS ${game.found} · LEVEL ${game.p.level}<br><br>Episode 2 is still being built. Thanks for flying, Lieutenant.`, [
-    { label: 'FLY IT AGAIN', act: () => startSortie(false) },
+  const bar = (k: number) => '■'.repeat(Math.round(k * 10)) + '□'.repeat(10 - Math.round(k * 10));
+  const rows = `TIME ${fmt(game.timeTaken)} ${bar(gr.time)}<br>DAMAGE TAKEN ${Math.round(L.dmgTaken)} ${bar(gr.dmg)}<br>ACES ${L.aces} / ${L.acesTotal} ${bar(gr.aces)}<br>BEST BOOST COMBO ×${L.bestCombo} ${bar(gr.combo)}`;
+  const extras = [L.silent ? 'SILENT ENTRY' : '', L.walker?.safe ? 'WALKER SAVED' : '', L.duelsWon ? `DUELS WON ${L.duelsWon}` : ''].filter(Boolean).join(' · ');
+  menu.show(hardRun ? 'NIGHT 2 CLEAR' : 'ZONE CLEAR', `<div class="grade ${gr.letter}">${gr.letter}</div>${rows}${extras ? '<br>' + extras : ''}<br>WRECKS ${game.kills} · PARTS ${game.found} · LEVEL ${game.p.level}${unlock ? '<br><br><b style="color:#ffd84a">NIGHT 2 UNLOCKED · tougher frames, more aces</b>' : save.night2 ? '' : '<br><br>Rank B or better unlocks Night 2.'}`, [
+    { label: 'FLY IT AGAIN', act: () => startSortie(false, hardRun) },
+    ...(save.night2 && !hardRun ? [{ label: 'NIGHT 2 · HARD', act: () => startSortie(false, true) }] : []),
     { label: 'TITLE', act: showTitle },
   ], '', hangarHtml(game));
 }
@@ -269,6 +281,7 @@ function frame(now: number) {
   camera.position.set(camTarget.x + CAM.x + (Math.random() - 0.5) * sh, CAM.y + (portrait ? 8 : 0) + (Math.random() - 0.5) * sh * 0.5, camTarget.z + CAM.z + (portrait ? 4 : 0) + (Math.random() - 0.5) * sh);
   camera.lookAt(camTarget.x, 0, camTarget.z - 1);
   const co = (window as any).__camOverride; if (co) { camera.position.set(co[0], co[1], co[2]); camera.lookAt(co[3], co[4], co[5]); }
+  $('touch').classList.toggle('strike', !!game.level?.strikeReady);
   post.mat.uniforms.uMood.value.copy(game.mood); post.hurt = Math.max(0, post.hurt - dt * 2.5); post.flash = Math.max(0, post.flash - dt * 3);
   post.render(game.scene, camera, now / 1000);
   if (screen === 'play' || screen === 'pause' || screen === 'dead') hud.update(dt, game, camera);

@@ -6,6 +6,7 @@ import okaforImg from '../art/ui/okafor.jpg';
 import krollImg from '../art/ui/kroll.jpg';
 import { audio } from './audio/audio';
 import type { Game, Who, Enemy } from './game';
+import { sweepAt } from './level';
 import { CELL } from './world';
 import { GRADE_COL, MOD_TEXT, describe, type Slot } from './loot';
 import type { MenuInput } from './input';
@@ -70,6 +71,8 @@ export class Hud {
     $('lv').textContent = `LV ${p.level}`;
     ($('xpbar') as HTMLElement).style.width = `${(p.xp / p.xpNext) * 100}%`;
     $('repairs').innerHTML = [0, 1, 2].map(i => `<i class="${i < p.repairs ? 'on' : ''}${p.repairT > 0 && i === p.repairs ? ' use' : ''}"></i>`).join('') + `<span>REPAIR</span>`;
+    { const L = g.level, el = $('strike'), key = L.strikeReady ? 'R' : String(L.flares);
+      if (el.dataset.k !== key) { el.dataset.k = key; el.className = L.strikeReady ? 'ready' : ''; el.innerHTML = L.strikeReady ? '<i class="on"></i><i class="on"></i><i class="on"></i><span>STRIKE READY</span>' : [0, 1, 2].map(i => `<i class="${i < L.flares ? 'on' : ''}"></i>`).join('') + '<span>FLARES</span>'; } }
     // radio typing
     if (this.radioText) {
       this.radioShown = Math.min(this.radioText.length, this.radioShown + dt * 55);
@@ -290,7 +293,7 @@ export class Hud {
   }
   /** The minimap as a round radar: fogged zone, a sweep that lights foes as it passes, the objective chevron at the rim. */
   private drawRadar(g: Game) {
-    const c = this.mg, cv = this.mini, W = g.world, p = g.p, D = cv.width, R = D / 2 - 3, s = 1.6;
+    const c = this.mg, cv = this.mini, W = g.world, p = g.p, D = cv.width, R = D / 2 - 3, s = 1.6 * (1 + g.level.storm);
     c.clearRect(0, 0, D, D);
     c.save(); c.beginPath(); c.arc(D / 2, D / 2, R, 0, 7); c.clip();
     const bgr = c.createRadialGradient(D / 2, D / 2, 0, D / 2, D / 2, R); bgr.addColorStop(0, 'rgba(8,24,16,.78)'); bgr.addColorStop(1, 'rgba(2,8,6,.9)'); c.fillStyle = bgr; c.fillRect(0, 0, D, D);
@@ -303,7 +306,7 @@ export class Hud {
     for (const r of [R / 3, (R * 2) / 3]) { c.beginPath(); c.arc(D / 2, D / 2, r, 0, 7); c.stroke(); }
     c.beginPath(); c.moveTo(D / 2, 4); c.lineTo(D / 2, D - 4); c.moveTo(4, D / 2); c.lineTo(D - 4, D / 2); c.stroke();
     // the sweep: a bright leading line with a fading wedge behind it
-    const sw = (g.t * 2.4) % (Math.PI * 2);
+    const sw = sweepAt(g.t);
     for (let i = 0; i < 14; i++) { const a = sw - i * 0.05; c.fillStyle = `rgba(157,255,180,${0.16 * (1 - i / 14)})`; c.beginPath(); c.moveTo(D / 2, D / 2); c.arc(D / 2, D / 2, R, a - 0.05, a); c.closePath(); c.fill(); }
     c.strokeStyle = 'rgba(200,255,215,.85)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(D / 2, D / 2); c.lineTo(D / 2 + Math.cos(sw) * R, D / 2 + Math.sin(sw) * R); c.stroke();
     const toR = (x: number, z: number): [number, number] => [D / 2 + (x - p.x) / CELL * s, D / 2 - (z - p.z) / CELL * s];
