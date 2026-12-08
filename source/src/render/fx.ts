@@ -274,7 +274,7 @@ export class Fx {
     this.stars = new Particles(scene, star(), 300, true, 8);
     this.stars.mat.uniforms.uTint.value.set(2.5, 2.5, 2.5);
     this.cross = new Particles(scene, crossTex(), 24, true, 9); this.cross.fixedRot = 0;
-    this.cross.mat.uniforms.uTint.value.set(2.4, 2.4, 2.4);
+    this.cross.mat.uniforms.uTint.value.set(1.8, 1.8, 1.8);
     this.shards = new Particles(scene, shardTex(), 260, true, 8);
     this.shards.mat.uniforms.uTint.value.set(2.2, 2.2, 2.2);
     this.streaks = new QuadPool(scene, glow(), 700, true, true);
@@ -404,7 +404,7 @@ export class Fx {
   /** A frame's core goes: flash and a cross of light, a beat, the main blast, smaller pops, burning debris. */
   death(x: number, y: number, z: number, size: number, onBlast?: () => void) {
     this.glow.emit(x, y + 0.5, z, 0, 0, 0, 0.2, 2 * size, 4 * size, 0xffffff, 0x9fe0ff, 0.8);
-    this.cross.emit(x, y + 0.8, z, 0, 0, 0, 0.36, 11 * size, 18 * size, 0xffffff, 0xffd090, 1, 0, 0, 0);
+    this.cross.emit(x, y + 0.8, z, 0, 0, 0, 0.36, 9 * size, 14 * size, 0xffffff, 0xffd090, 1, 0, 0, 0);
     this.cross.emit(x, y + 0.8, z, 0, 0, 0, 0.26, 4 * size, 8 * size, 0xffe8b0, 0xff8040, 0.9, 0, 0, 0);
     this.flashLight(x, y + 2, z, 0xfff0d0, 12 * size, 0.25);
     this.sparks(x, y + 0.5, z, Math.round(6 * size), 0xfff0c0);

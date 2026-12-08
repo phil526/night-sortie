@@ -161,3 +161,22 @@ body.touch #bl { bottom: auto; top: 290px; } body.touch #pilot { width: 44px; he
 #strike i.on { background: #ff9a3c; box-shadow: 0 0 6px #ff9a3c; } #strike span { font-size: 10px; letter-spacing: 2px; color: #ff9a3c; margin-left: 4px; } #strike.ready span { animation: blink .5s infinite; color: #fff; text-shadow: 0 0 6px #ff9a3c; }
 .grade { text-align: center; font: italic 900 clamp(60px, 10vw, 120px)/1 var(--sans); color: #fff; text-shadow: 5px 5px 0 #b03030, 0 0 30px rgba(255,154,60,.5); }
 .grade.S { color: #ffd84a; } .grade.A { color: #9dffb4; }
+
+/* the opening */
+#opening { position: fixed; inset: 0; pointer-events: none; z-index: 7; display: none; } #opening.on { display: block; }
+#opEyes { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s; transform-origin: 50% 55%; } #opEyes.on { opacity: 1; }
+#opBoot { position: absolute; left: 6vw; top: 16vh; font: 600 clamp(12px, 1.6vw, 18px) var(--mono); color: #9dffb4; letter-spacing: .18em; text-shadow: 0 0 8px rgba(80,255,140,.7), 0 0 2px #000; line-height: 1.7; }
+#opBoot b { color: #fff; font-size: 1.5em; letter-spacing: .3em; text-shadow: 0 0 14px rgba(120,255,160,.9); }
+#opSub { position: absolute; left: 0; right: 0; bottom: 14.5vh; text-align: center; font: 600 clamp(13px, 1.7vw, 20px) var(--mono); color: #fff; letter-spacing: .08em; text-shadow: 2px 2px 0 #000, 0 0 8px #000; opacity: 0; transition: opacity .25s; }
+#opSub.show { opacity: 1; } #opSub i { display: block; font-style: normal; font-size: .7em; letter-spacing: .3em; color: #ffb070; margin-bottom: .3em; }
+#opCard { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3vw; opacity: 0; transition: opacity .3s; }
+#opCard.on { opacity: 1; }
+#opCard img { width: clamp(110px, 15vw, 210px); border: 3px solid #e8dcc0; box-shadow: 8px 8px 0 #b03030; transform: translateX(-40vw) rotate(-4deg); transition: transform .45s cubic-bezier(.2,1.4,.4,1); }
+#opCard.on img { transform: translateX(0) rotate(-4deg); }
+#opCard .t { display: flex; flex-direction: column; transform: translateX(40vw); transition: transform .45s cubic-bezier(.2,1.4,.4,1) .08s; }
+#opCard.on .t { transform: translateX(0); }
+#opCard i { font: 700 clamp(14px, 2vw, 24px) var(--mono); font-style: normal; letter-spacing: .5em; color: #ffd27a; text-shadow: 2px 2px 0 #000; }
+#opCard b { font: italic 900 clamp(40px, 8vw, 104px) var(--sans); letter-spacing: .06em; color: #fff; text-shadow: 6px 6px 0 #b03030, 0 0 30px rgba(255,120,60,.45); line-height: 1; }
+#opCard span { font: 700 clamp(12px, 1.4vw, 16px) var(--mono); letter-spacing: .6em; color: #e8dcc0; margin-top: .6em; text-shadow: 2px 2px 0 #000; }
+#opFlash { position: absolute; inset: 0; background: #fff; opacity: 0; }
+#opSkip { position: absolute; right: 3vw; bottom: 3vh; font: 600 11px var(--mono); letter-spacing: .3em; color: rgba(255,255,255,.55); z-index: 2; }
