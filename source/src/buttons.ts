@@ -1,18 +1,16 @@
-// The touch buttons are real arcade buttons rendered in Blender (tools/blender/arcade_buttons.py): an up and a pressed image per colour.
-import redUp from '../assets/ui/buttons/red_up.png';
-import redDown from '../assets/ui/buttons/red_down.png';
-import blueUp from '../assets/ui/buttons/blue_up.png';
-import blueDown from '../assets/ui/buttons/blue_down.png';
-import purpleUp from '../assets/ui/buttons/purple_up.png';
-import purpleDown from '../assets/ui/buttons/purple_down.png';
-import orangeUp from '../assets/ui/buttons/orange_up.png';
-import orangeDown from '../assets/ui/buttons/orange_down.png';
-import greenUp from '../assets/ui/buttons/green_up.png';
-import greenDown from '../assets/ui/buttons/green_down.png';
-import darkUp from '../assets/ui/buttons/dark_up.png';
-import darkDown from '../assets/ui/buttons/dark_down.png';
-const IMGS: Record<string, [string, string]> = { red: [redUp, redDown], blue: [blueUp, blueDown], purple: [purpleUp, purpleDown], orange: [orangeUp, orangeDown], green: [greenUp, greenDown], dark: [darkUp, darkDown] };
+// Touch keys: a gunmetal hexagon cockpit key with a Halcyon-orange rim, rendered in Blender
+// (tools/blender/cockpit_buttons.py), up and pressed. Each action's stencil icon is drawn over it and backlit.
+import keyUp from '../assets/ui/cockpit/key_up.png';
+import keyDown from '../assets/ui/cockpit/key_down.png';
 export function skinButtons() {
   const st = document.documentElement.style;
-  for (const [k, [u, d]] of Object.entries(IMGS)) { st.setProperty(`--bt-${k}`, `url(${u})`); st.setProperty(`--bt-${k}-on`, `url(${d})`); }
+  st.setProperty('--key-up', `url(${keyUp})`); st.setProperty('--key-dn', `url(${keyDown})`);
 }
+/** Stencil icons (24x24, stroked in the key's glow colour). */
+export const ICONS: Record<string, string> = {
+  boost: '<path d="M5 15l7-6 7 6M5 20l7-6 7 6M12 3v4"/>',
+  missile: '<path d="M4 20l3-3M7 17l9-9 3-5-5 3-9 9zM9 19l-1 2M5 15l-2 1M15 9l2 2"/>',
+  saber: '<path d="M4 20l3-3M7 17l12-12M6 14l4 4M18 3l3 3"/>',
+  repair: '<path d="M12 5v14M5 12h14M8 3h8M8 21h8"/>',
+};
+export function iconSvg(k: string) { return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICONS[k] ?? ''}</svg>`; }

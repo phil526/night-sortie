@@ -1,5 +1,6 @@
 // Keyboard + mouse, gamepads and touch (twin sticks or a D-pad), merged into one player input.
 import { XBOX } from './platform';
+import { iconSvg } from './buttons';
 
 export interface PlayerInput { mx: number; mz: number; ax: number; az: number; fire: boolean; boost: boolean; missile: boolean; saber: boolean; repair: boolean; reload: boolean; map: boolean; aimed: boolean }
 export interface MenuInput { dx: number; dy: number; confirm: boolean; back: boolean; pause: boolean }
@@ -103,7 +104,7 @@ export class Input {
   private initTouch() {
     const layer = this.touchLayer;
     const mv = this.makeStick('move', 'MOVE'), am = this.makeStick('aim', 'AIM + FIRE');
-    const mapB = document.createElement('div'); mapB.className = 'tmap'; mapB.textContent = 'MAP'; layer.appendChild(mapB);
+    const mapB = document.createElement('div'); mapB.className = 'tmap'; mapB.innerHTML = '<span>MAP</span>'; layer.appendChild(mapB);
     mapB.addEventListener('pointerdown', e => { this.mapTap = true; e.stopPropagation(); e.preventDefault(); });
     const dp = document.createElement('div'); dp.className = 'tdpad';
     dp.innerHTML = '<b></b><i class="u"></i><i class="r"></i><i class="d"></i><i class="l"></i>';
@@ -113,9 +114,9 @@ export class Input {
     this.touchDevice = !XBOX && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
     if (this.touchDevice) layer.classList.add('used');
     const btns: Record<string, HTMLElement> = {};
-    for (const [k, label, col] of [['boost', 'BOOST', 'blue'], ['missile', 'MISSILE', 'orange'], ['saber', 'SABER', 'purple'], ['repair', 'REPAIR', 'green']] as const) {
-      const b = document.createElement('div'); b.className = `tbtn tb-${k}`; b.dataset.k = k; b.style.setProperty('--up', `var(--bt-${col})`); b.style.setProperty('--dn', `var(--bt-${col}-on)`);
-      b.innerHTML = `<span>${label}</span>`; layer.appendChild(b); btns[k] = b;
+    for (const [k, label, col] of [['boost', 'BOOST', '#8fe0ff'], ['missile', 'MISSILE', '#ffa050'], ['saber', 'SABER', '#c8f4ff'], ['repair', 'REPAIR', '#8dffb0']] as const) {
+      const b = document.createElement('div'); b.className = `tbtn tb-${k}`; b.dataset.k = k; b.style.setProperty('--ic', col);
+      b.innerHTML = `${iconSvg(k)}<span>${label}</span>`; layer.appendChild(b); btns[k] = b;
     }
     const R = 56;
     const place = (s: TouchStick) => {

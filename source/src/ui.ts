@@ -11,6 +11,11 @@ import { GRADE_COL, MOD_TEXT, describe, type Slot } from './loot';
 import type { MenuInput } from './input';
 
 const $ = (id: string) => document.getElementById(id)!;
+/** Katakana lines for the area title cards. */
+const KANA: Record<string, string> = {
+  'THE DRY SEA': 'ザ・ドライ・シー', 'THE LANDING FLATS': 'ランディング・フラッツ', 'RELAY RIDGE': 'リレー・リッジ', 'THE WRECK FIELD': 'レック・フィールド',
+  'SABLE OUTPOST': 'セーブル・アウトポスト', 'THE KILN': 'ザ・キルン', 'VASHTI KROLL': 'ヴァシュティ・クロール',
+};
 const FACES: Record<Who, [string, string]> = { okafor: [okaforImg, 'CHIEF OKAFOR · HALCYON'], mira: [miraImg, 'LT. MIRA SADOW · KESTREL'], kroll: [krollImg, 'VASHTI KROLL · DIRECTORATE'] };
 
 export class Hud {
@@ -24,23 +29,34 @@ export class Hud {
   private feed: { el: HTMLElement; t: number }[] = [];
   private zoneImg: HTMLCanvasElement | null = null; private maskImg: HTMLCanvasElement | null = null; private fogImg: HTMLCanvasElement | null = null; private fogT = 0;
   private reticle = $('reticle'); private plate = $('plate');
-  constructor() { ($('pilot') as HTMLImageElement).src = miraImg; }
+  constructor() {
+    ($('pilot') as HTMLImageElement).src = miraImg;
+    // a small noise tile for the radio screen's static
+    const n = document.createElement('canvas'); n.width = n.height = 64; const x = n.getContext('2d')!, im = x.createImageData(64, 64);
+    for (let i = 0; i < im.data.length; i += 4) { const v = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+    x.putImageData(im, 0, 0); document.documentElement.style.setProperty('--noise', `url(${n.toDataURL()})`);
+  }
   show(on: boolean) { this.root.classList.toggle('on', on); }
   reset() { this.zoneImg = null; this.fogImg = null; this.radioQ = []; this.radioText = ''; $('radio').classList.remove('on'); for (const f of this.feed) f.el.remove(); this.feed = []; }
   radio(who: Who, lines: string[]) { for (const l of lines) this.radioQ.push([who, l]); if (!this.radioText) this.nextLine(); }
   private nextLine() {
     const n = this.radioQ.shift();
-    if (!n) { this.radioText = ''; $('radio').classList.remove('on'); return; }
+    if (!n) { if (this.radioText) audio.play('fizz', 0.35); this.radioText = ''; $('radio').classList.remove('on'); return; }
     const [who, l] = n;
     ($('radioface') as HTMLImageElement).src = FACES[who][0]; $('radiowho').textContent = FACES[who][1];
-    $('radio').className = 'on ' + who;
+    $('radio').className = 'on ' + who; void $('radio').offsetWidth; $('radio').classList.add('tvon');
+    audio.play('fizz', 0.25, 1.3);
     this.radioText = l; this.radioShown = 0; this.radioT = 2.4 + l.length * 0.045;
     audio.play('tick', 0.6, 0.7);
   }
   banner(text: string, sub = '') {
-    $('banner').innerHTML = `<b>${text}</b>${sub ? `<i>${sub}</i>` : ''}`;
-    $('banner').classList.remove('on'); void $('banner').offsetWidth; $('banner').classList.add('on');
-    this.bannerT = 2.6;
+    const kana = KANA[text];
+    const el = $('banner');
+    el.className = '';
+    if (kana) el.innerHTML = `<div class="card"><em>${kana}</em><b>${text}</b>${sub ? `<i>${sub}</i>` : ''}</div>`;
+    else el.innerHTML = `<b>${text}</b>${sub ? `<i>${sub}</i>` : ''}`;
+    void el.offsetWidth; el.classList.add('on'); if (kana) { el.classList.add('area'); audio.play('dash', 0.4, 0.6); }
+    this.bannerT = kana ? 3.2 : 2.6;
   }
   pickup(text: string, sub: string, col: string) {
     const el = document.createElement('div'); el.className = 'pick'; el.style.setProperty('--c', col);
@@ -64,6 +80,7 @@ export class Hud {
     for (const f of this.feed) { f.t -= dt; f.el.style.opacity = String(Math.min(1, f.t)); }
     while (this.feed.length && this.feed[this.feed.length - 1].t <= 0) this.feed.pop()!.el.remove();
     this.drawGauge(g);
+    this.drawEdges(g);
     this.drawLock(g, cam);
     this.drawLabels(g, cam);
     this.drawMaps(g, dt);
@@ -75,53 +92,115 @@ export class Hud {
   }
 
   // ---------------------------------------------------------------- the instrument cluster (bottom right)
+  // An armoured cockpit panel: armour + boost rings, the frame's damage outline, lock range, magazine strip, missile pod.
   private drawGauge(g: Game) {
     const p = g.p, c = this.gg, cv = this.gauge;
-    const dpr = Math.min(2, window.devicePixelRatio || 1), W = 310, H = 124;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = 384, H = 128;
     if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
-    const CY = '#bfefff', OR = '#ff9a3c', DIM = 'rgba(191,239,255,.22)';
-    c.lineCap = 'butt';
+    const PH = '#9dffb4', OR = '#ff9a3c', DIM = 'rgba(157,255,180,.2)', RED = '#ff4a3a';
+    // panel: chamfered armour plate, orange edge, screws, scanlines
+    const ch = 14, pl = () => { c.beginPath(); c.moveTo(ch, 1); c.lineTo(W - 1, 1); c.lineTo(W - 1, H - ch); c.lineTo(W - ch, H - 1); c.lineTo(1, H - 1); c.lineTo(1, ch); c.closePath(); };
+    pl(); const gr = c.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(30,35,42,.86)'); gr.addColorStop(1, 'rgba(10,12,15,.9)'); c.fillStyle = gr; c.fill();
+    c.lineWidth = 2; c.strokeStyle = '#3c434c'; c.stroke();
+    c.strokeStyle = OR; c.lineWidth = 2; c.beginPath(); c.moveTo(1, ch + 22); c.lineTo(1, ch); c.lineTo(ch, 1); c.lineTo(ch + 60, 1); c.stroke();
+    c.beginPath(); c.moveTo(W - 1, H - ch - 22); c.lineTo(W - 1, H - ch); c.lineTo(W - ch, H - 1); c.lineTo(W - ch - 60, H - 1); c.stroke();
+    for (const [sx, sy] of [[W - 9, 9], [9, H - 9], [ch + 70, H - 9], [W - ch - 70, 9]]) { c.fillStyle = '#5a626c'; c.beginPath(); c.arc(sx, sy, 3, 0, 7); c.fill(); c.strokeStyle = '#1a1d22'; c.lineWidth = 1; c.beginPath(); c.moveTo(sx - 2, sy - 1); c.lineTo(sx + 2, sy + 1); c.stroke(); }
+    c.save(); pl(); c.clip(); c.fillStyle = 'rgba(0,0,0,.22)'; for (let y = 2; y < H; y += 3) c.fillRect(0, y, W, 1); c.restore();
+    c.shadowColor = PH; c.shadowBlur = 4;
     // armour ring
-    const cx = 52, cy = 66, R = 38, a0 = Math.PI * 0.72, a1 = Math.PI * 2.28, frac = p.ap / p.maxAp;
-    c.lineWidth = 7; c.strokeStyle = DIM; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
-    c.strokeStyle = frac < 0.3 ? (Math.floor(g.t * 4) % 2 ? '#ff4a4a' : '#ffa0a0') : CY;
+    const cx = 56, cy = 66, R = 38, a0 = Math.PI * 0.72, a1 = Math.PI * 2.28, frac = p.ap / p.maxAp;
+    c.lineCap = 'butt'; c.lineWidth = 7; c.strokeStyle = DIM; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
+    c.strokeStyle = frac < 0.3 ? (Math.floor(g.t * 4) % 2 ? RED : '#ffa0a0') : PH;
     c.beginPath(); c.arc(cx, cy, R, a0, a0 + (a1 - a0) * frac); c.stroke();
-    for (let i = 0; i <= 10; i++) { const a = a0 + ((a1 - a0) * i) / 10; c.strokeStyle = 'rgba(0,0,0,.5)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx + Math.cos(a) * (R - 4), cy + Math.sin(a) * (R - 4)); c.lineTo(cx + Math.cos(a) * (R + 4), cy + Math.sin(a) * (R + 4)); c.stroke(); }
-    // boost: inner thin ring
-    c.lineWidth = 3; c.strokeStyle = DIM; c.beginPath(); c.arc(cx, cy, R - 9, a0, a1); c.stroke();
-    c.strokeStyle = p.overheat > 0 ? '#ff5040' : p.boosting ? '#ffffff' : OR;
-    c.beginPath(); c.arc(cx, cy, R - 9, a0, a0 + (a1 - a0) * (p.boost / p.boostCap)); c.stroke();
+    c.shadowBlur = 0;
+    for (let i = 0; i <= 10; i++) { const a = a0 + ((a1 - a0) * i) / 10; c.strokeStyle = 'rgba(0,0,0,.55)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx + Math.cos(a) * (R - 4), cy + Math.sin(a) * (R - 4)); c.lineTo(cx + Math.cos(a) * (R + 4), cy + Math.sin(a) * (R + 4)); c.stroke(); }
+    // boost heat: the inner ring cools from white through orange to red as the tank runs low
+    const bf = p.boost / p.boostCap, hot = p.overheat > 0;
+    c.lineWidth = 4; c.strokeStyle = DIM; c.beginPath(); c.arc(cx, cy, R - 10, a0, a1); c.stroke();
+    c.strokeStyle = hot ? (Math.floor(g.t * 8) % 2 ? RED : '#ffd0c0') : bf > 0.5 ? (p.boosting ? '#ffffff' : '#bfefff') : bf > 0.25 ? OR : RED;
+    c.beginPath(); c.arc(cx, cy, R - 10, a0, a0 + (a1 - a0) * (hot ? 1 - p.overheat / 1.3 : bf)); c.stroke();
     // where hits came from: red arcs on the outside
     for (const h of p.hurtDirs) {
       const sa = Math.atan2(Math.cos(h.a), Math.sin(h.a));
       c.strokeStyle = `rgba(255,50,40,${Math.min(1, h.t * 1.6)})`; c.lineWidth = 5; c.beginPath(); c.arc(cx, cy, R + 9, sa - 0.4, sa + 0.4); c.stroke();
     }
-    c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = '700 26px "Chakra Petch", Bahnschrift, sans-serif';
+    c.textAlign = 'center'; c.fillStyle = '#eafff0'; c.font = '700 26px "Chakra Petch", Bahnschrift, sans-serif'; c.shadowColor = PH; c.shadowBlur = 6;
     c.fillText(String(Math.ceil(frac * 100)), cx, cy + 9);
-    c.font = '9px "Share Tech Mono", Consolas, monospace'; c.fillStyle = CY; c.fillText(p.overheat > 0 ? 'OVERHEAT' : 'AP', cx, cy - 13);
-    c.fillText('BOOST', cx, cy + 34);
+    c.font = '9px "Share Tech Mono", Consolas, monospace'; c.fillStyle = PH; c.fillText('AP', cx, cy - 14);
+    if (hot) { c.fillStyle = Math.floor(g.t * 8) % 2 ? RED : '#ffd0c0'; c.font = '700 10px "Share Tech Mono", Consolas, monospace'; c.fillText(`OVERHEAT ${p.overheat.toFixed(1)}`, cx, cy + 36); }
+    else { c.fillStyle = bf > 0.5 ? PH : bf > 0.25 ? OR : RED; c.fillText('BOOST', cx, cy + 34); }
+    c.shadowBlur = 0;
+    // the frame's damage outline (seen from behind, like the chase camera)
+    this.drawFrame(c, 124, 18, p, g.t);
     // right column
-    const x0 = 106;
-    c.textAlign = 'left';
+    const x0 = 176;
+    c.textAlign = 'left'; c.shadowColor = PH; c.shadowBlur = 3;
     // lock distance + target bar
-    c.strokeStyle = OR; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0 + 6, 16); c.lineTo(x0, 16); c.lineTo(x0, 30); c.lineTo(x0 + 6, 30); c.stroke();
+    c.strokeStyle = OR; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0 + 6, 14); c.lineTo(x0, 14); c.lineTo(x0, 28); c.lineTo(x0 + 6, 28); c.stroke();
     const lk = p.lock;
-    c.fillStyle = CY; c.font = '13px "Share Tech Mono", Consolas, monospace';
-    c.fillText(lk ? `${Math.round(Math.hypot(lk.x - p.x, lk.z - p.z) * 1.0)} m` : '-- m', x0 + 10, 28);
-    if (lk) { const f = lk.hp / lk.maxHp; for (let i = 0; i < 10; i++) { c.fillStyle = i / 10 < f ? CY : DIM; c.fillRect(x0 + 62 + i * 9, 19, 7, 7); } }
-    // rifle
-    drawRifle(c, x0 + 6, 54, CY);
-    c.font = '700 22px "Chakra Petch", Bahnschrift, sans-serif'; c.fillStyle = p.mag === 0 ? '#ff6050' : '#fff';
-    c.textAlign = 'right'; c.fillText(p.reloadT > 0 ? '--' : String(p.mag), x0 + 150, 62);
-    c.font = '13px "Share Tech Mono", Consolas, monospace'; c.fillStyle = CY; c.textAlign = 'left'; c.fillText(`/ ${p.reserve}`, x0 + 154, 62);
-    if (p.reloadT > 0) { c.fillStyle = OR; c.fillText('RELOAD', x0 + 66, 44); }
-    // missiles
-    c.fillStyle = OR; c.beginPath(); c.moveTo(x0 + 2, 92); c.lineTo(x0 + 12, 88); c.lineTo(x0 + 12, 96); c.closePath(); c.fill();
-    const ready = Math.max(0, Math.min(1, 1 - p.misCd / 2.4));
-    for (let i = 0; i < 12; i++) { c.fillStyle = i / 12 < ready ? OR : 'rgba(255,154,60,.25)'; c.fillRect(x0 + 18 + i * 7, 88, 5, 9); }
-    c.font = '700 16px "Chakra Petch", Bahnschrift, sans-serif'; c.fillStyle = OR; c.textAlign = 'right';
-    c.fillText(String(p.missiles), x0 + 150, 97); c.font = '12px "Share Tech Mono", Consolas, monospace'; c.textAlign = 'left'; c.fillText('/ 60', x0 + 154, 97);
+    c.fillStyle = PH; c.font = '13px "Share Tech Mono", Consolas, monospace';
+    c.fillText(lk ? `${Math.round(Math.hypot(lk.x - p.x, lk.z - p.z))} m` : '-- m', x0 + 10, 26);
+    if (lk) { const f = lk.hp / lk.maxHp; for (let i = 0; i < 10; i++) { c.fillStyle = i / 10 < f ? PH : DIM; c.fillRect(x0 + 62 + i * 13, 17, 10, 7); } }
+    // rifle: magazine strip (one block per five rounds) with a sweeping reload bar
+    drawRifle(c, x0 + 6, 46, PH);
+    c.font = '700 20px "Chakra Petch", Bahnschrift, sans-serif'; c.fillStyle = p.mag === 0 ? RED : '#eafff0'; c.textAlign = 'right';
+    c.fillText(p.reloadT > 0 ? '--' : String(p.mag), x0 + 158, 53);
+    c.font = '12px "Share Tech Mono", Consolas, monospace'; c.fillStyle = PH; c.textAlign = 'left'; c.fillText(`/ ${p.reserve}`, x0 + 162, 53);
+    const blocks = Math.ceil(p.magMax / 5), bw = Math.min(8, (196 - blocks) / blocks), sy = 60;
+    if (p.reloadT > 0) {
+      const k = 1 - p.reloadT / (1.7 * (1 - p.st.reload / 100));
+      c.fillStyle = 'rgba(255,154,60,.2)'; c.fillRect(x0 + 6, sy, blocks * (bw + 1), 8);
+      c.fillStyle = OR; c.fillRect(x0 + 6, sy, blocks * (bw + 1) * Math.max(0, Math.min(1, k)), 8);
+      c.font = '700 9px "Share Tech Mono", Consolas, monospace'; c.fillStyle = '#1a0e04'; c.shadowBlur = 0; c.fillText('RELOAD', x0 + 10, sy + 7.5);
+    } else for (let i = 0; i < blocks; i++) { const left = p.mag - i * 5; c.fillStyle = left >= 5 ? PH : left > 0 ? OR : DIM; c.fillRect(x0 + 6 + i * (bw + 1), sy, bw, 8); }
+    // missiles: six tubes like the shoulder pod, filling as the launcher cools
+    const ready = Math.max(0, Math.min(1, 1 - p.misCd / (2.4 * (1 - p.st.misCd / 100))));
+    c.shadowColor = OR;
+    for (let i = 0; i < 6; i++) {
+      const tx = x0 + 6 + (i % 3) * 14, ty = 82 + Math.floor(i / 3) * 14, has = i < p.missiles;
+      c.strokeStyle = has ? OR : 'rgba(255,154,60,.3)'; c.lineWidth = 1.2; c.strokeRect(tx, ty, 11, 11);
+      if (has) { c.fillStyle = ready >= 1 ? OR : 'rgba(255,154,60,.35)'; const f = ready >= 1 ? 1 : ready; c.fillRect(tx + 2, ty + 2 + 7 * (1 - f), 7, 7 * f); }
+    }
+    c.font = '700 9px "Share Tech Mono", Consolas, monospace'; c.fillStyle = OR; c.fillText(ready >= 1 && p.missiles > 0 ? 'MSL READY' : 'MSL', x0 + 52, 92);
+    c.font = '700 16px "Chakra Petch", Bahnschrift, sans-serif'; c.textAlign = 'right';
+    c.fillText(String(p.missiles), x0 + 158, 107); c.font = '12px "Share Tech Mono", Consolas, monospace'; c.textAlign = 'left'; c.fillText('/ 60', x0 + 162, 107);
+    c.shadowBlur = 0;
+  }
+  /** A small KESTREL schematic: each part green, amber, then red as it takes hits. */
+  private drawFrame(c: CanvasRenderingContext2D, x: number, y: number, p: Game['p'], t: number) {
+    const col = (v: number) => v < 0.33 ? '#9dffb4' : v < 0.66 ? '#ffc040' : (v > 0.9 && Math.floor(t * 5) % 2 ? '#ff9080' : '#ff4a3a');
+    const d = p.frameDmg;
+    const part = (v: number, pts: number[]) => { c.beginPath(); c.moveTo(x + pts[0], y + pts[1]); for (let i = 2; i < pts.length; i += 2) c.lineTo(x + pts[i], y + pts[i + 1]); c.closePath(); c.strokeStyle = col(v); c.lineWidth = 1.4; c.globalAlpha = 0.22; c.fillStyle = col(v); c.fill(); c.globalAlpha = 1; c.stroke(); };
+    c.shadowColor = '#9dffb4'; c.shadowBlur = 3;
+    part(d.head, [19, 0, 27, 0, 29, 8, 17, 8]);                         // head
+    part(d.torso, [13, 11, 33, 11, 31, 33, 15, 33]);                     // chest
+    part(d.pack, [16, 14, 30, 14, 29, 28, 17, 28]);                      // backpack (drawn over the chest, seen from behind)
+    part(d.armR, [1, 11, 11, 11, 11, 18, 9, 40, 3, 40, 1, 18]);          // rifle arm (left on screen from behind)
+    part(d.armL, [35, 11, 45, 11, 45, 18, 43, 40, 37, 40, 35, 18]);
+    part(d.legs, [14, 36, 22, 36, 21, 62, 12, 62]); part(d.legs, [24, 36, 32, 36, 34, 62, 25, 62]);
+    c.shadowBlur = 0;
+    c.font = '8px "Share Tech Mono", Consolas, monospace'; c.fillStyle = 'rgba(157,255,180,.7)'; c.textAlign = 'center'; c.fillText('AV-7', x + 23, y + 76);
+  }
+
+  // ---------------------------------------------------------------- danger: red arcs at the screen edge facing each shooter, vignette when low
+  private edges = $('edges') as HTMLCanvasElement; private eg = this.edges.getContext('2d')!;
+  private drawEdges(g: Game) {
+    const p = g.p, cv = this.edges, W = window.innerWidth, H = window.innerHeight;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const c = this.eg; c.clearRect(0, 0, W, H);
+    const low = !p.dead && p.ap / p.maxAp < 0.3;
+    $('danger').style.opacity = low ? String(0.32 + Math.sin(g.t * 6) * 0.14) : '0';
+    if (!p.hurtDirs.length) return;
+    const rx = W / 2 - 10, ry = H / 2 - 10;
+    c.lineCap = 'round';
+    for (const h of p.hurtDirs) {
+      // world direction to the shooter -> screen: x right, z towards the camera is down
+      const sa = Math.atan2(Math.cos(h.a), Math.sin(h.a)), al = Math.min(1, h.t * 1.5);
+      c.strokeStyle = `rgba(255,40,30,${al})`; c.shadowColor = '#ff2010'; c.shadowBlur = 24; c.lineWidth = 9;
+      c.beginPath(); for (let k = -10; k <= 10; k++) { const a = sa + k * 0.025, x = W / 2 + Math.cos(a) * rx, y = H / 2 + Math.sin(a) * ry; if (k === -10) c.moveTo(x, y); else c.lineTo(x, y); } c.stroke();
+    }
+    c.shadowBlur = 0;
   }
 
   // ---------------------------------------------------------------- lock reticle and the target's plate
@@ -130,16 +209,22 @@ export class Hud {
     this.v.set(x, y, z).project(cam);
     return [(this.v.x * 0.5 + 0.5) * window.innerWidth, (-this.v.y * 0.5 + 0.5) * window.innerHeight, this.v.z < 1];
   }
+  private lockId = -1; private lockT = 9;
   private drawLock(g: Game, cam: THREE.Camera) {
     const lk = g.p.lock;
-    if (!lk || g.p.dead) { this.reticle.style.opacity = '0'; this.plate.style.opacity = '0'; return; }
+    if (!lk || g.p.dead) { this.reticle.style.opacity = '0'; this.plate.style.opacity = '0'; this.lockId = -1; return; }
+    if (lk.id !== this.lockId) { this.lockId = lk.id; this.lockT = 0; audio.play('lock', 0.5); }
+    this.lockT += 1 / 60;
     const h = lk.kind === 'boss' ? 4 : lk.kind === 'drone' ? 2.2 : lk.kind === 'crawler' ? 1.4 : lk.kind === 'elite' ? 2.4 : 1.8;
     const [sx, sy] = this.toScreen(lk.x, h, lk.z, cam);
-    const size = (lk.kind === 'boss' ? 110 : lk.kind === 'elite' ? 76 : 58) * Math.min(1.4, window.innerHeight / 800);
+    // brackets start wide and close on the target, like an anime lock-on
+    const snap = Math.min(1, this.lockT / 0.22), ease = 1 - Math.pow(1 - snap, 3);
+    const size = (lk.kind === 'boss' ? 110 : lk.kind === 'elite' ? 76 : 58) * Math.min(1.4, window.innerHeight / 800) * (1 + (1 - ease) * 1.6);
+    this.reticle.classList.toggle('mis', g.p.misCd <= 0 && g.p.missiles > 0 && snap >= 1);
     this.reticle.style.opacity = '1';
     this.reticle.style.transform = `translate(${sx - size / 2}px, ${sy - size / 2}px)`;
     this.reticle.style.width = this.reticle.style.height = size + 'px';
-    this.reticle.className = 'r' + lk.rank;
+    this.reticle.classList.remove('r0', 'r1', 'r2', 'r3'); this.reticle.classList.add('r' + lk.rank); this.reticle.classList.toggle('snap', snap < 1);
     // plate at the top centre for anything locked (name, traits, armour)
     if (lk.kind === 'boss' && g.bossSeen) { this.plate.style.opacity = '0'; return; }
     this.plate.style.opacity = '1';
@@ -196,12 +281,56 @@ export class Hud {
   private drawMaps(g: Game, dt: number) {
     if (!this.zoneImg) { this.buildZone(g); this.updateFog(g); }
     this.fogT -= dt; if (this.fogT <= 0) { this.fogT = 0.4; this.updateFog(g); }
-    this.drawMap(this.mg, this.mini, g, 1.6, false);
+    this.drawRadar(g);
     this.big.style.display = g.mapOpen ? 'block' : 'none';
     if (g.mapOpen) {
       if (this.big.width !== window.innerWidth || this.big.height !== window.innerHeight) { this.big.width = window.innerWidth; this.big.height = window.innerHeight; }
       this.drawMap(this.bg, this.big, g, Math.min(window.innerWidth, window.innerHeight) / 260, true);
     }
+  }
+  /** The minimap as a round radar: fogged zone, a sweep that lights foes as it passes, the objective chevron at the rim. */
+  private drawRadar(g: Game) {
+    const c = this.mg, cv = this.mini, W = g.world, p = g.p, D = cv.width, R = D / 2 - 3, s = 1.6;
+    c.clearRect(0, 0, D, D);
+    c.save(); c.beginPath(); c.arc(D / 2, D / 2, R, 0, 7); c.clip();
+    const bgr = c.createRadialGradient(D / 2, D / 2, 0, D / 2, D / 2, R); bgr.addColorStop(0, 'rgba(8,24,16,.78)'); bgr.addColorStop(1, 'rgba(2,8,6,.9)'); c.fillStyle = bgr; c.fillRect(0, 0, D, D);
+    const px = (p.x - W.minX) / CELL, pz = (W.maxZ - p.z) / CELL;
+    c.save(); c.translate(D / 2 - px * s, D / 2 - pz * s); c.globalAlpha = 0.8; c.drawImage(this.fogImg!, 0, 0, W.nx * s, W.nz * s); c.restore();
+    // green phosphor tint over the zone
+    c.globalCompositeOperation = 'multiply'; c.fillStyle = '#7dffa0'; c.fillRect(0, 0, D, D); c.globalCompositeOperation = 'source-over';
+    // range rings and cross hairs
+    c.strokeStyle = 'rgba(157,255,180,.22)'; c.lineWidth = 1;
+    for (const r of [R / 3, (R * 2) / 3]) { c.beginPath(); c.arc(D / 2, D / 2, r, 0, 7); c.stroke(); }
+    c.beginPath(); c.moveTo(D / 2, 4); c.lineTo(D / 2, D - 4); c.moveTo(4, D / 2); c.lineTo(D - 4, D / 2); c.stroke();
+    // the sweep: a bright leading line with a fading wedge behind it
+    const sw = (g.t * 2.4) % (Math.PI * 2);
+    for (let i = 0; i < 14; i++) { const a = sw - i * 0.05; c.fillStyle = `rgba(157,255,180,${0.16 * (1 - i / 14)})`; c.beginPath(); c.moveTo(D / 2, D / 2); c.arc(D / 2, D / 2, R, a - 0.05, a); c.closePath(); c.fill(); }
+    c.strokeStyle = 'rgba(200,255,215,.85)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(D / 2, D / 2); c.lineTo(D / 2 + Math.cos(sw) * R, D / 2 + Math.sin(sw) * R); c.stroke();
+    const toR = (x: number, z: number): [number, number] => [D / 2 + (x - p.x) / CELL * s, D / 2 - (z - p.z) / CELL * s];
+    // loot as faint dots, foes blink when the sweep passes them
+    for (const l of g.loot) { const [x, y] = toR(l.x, l.z); c.fillStyle = l.kind === 'part' ? GRADE_COL[l.grade] : '#ffc060'; c.globalAlpha = 0.7; c.fillRect(x - 1, y - 1, 2, 2); }
+    for (const e of g.foes as Enemy[]) {
+      if (e.dead) continue;
+      const [x, y] = toR(e.x, e.z), dx = x - D / 2, dy = y - D / 2; if (dx * dx + dy * dy > R * R) continue;
+      let since = sw - Math.atan2(dy, dx); since = ((since % 6.2832) + 6.2832) % 6.2832;
+      c.globalAlpha = Math.max(0.12, Math.exp(-since * 0.9));
+      c.fillStyle = e.kind === 'crate' ? '#60ffb0' : ['#ff4a50', '#6a9cff', '#ffd84a', '#ff8a3a'][e.rank];
+      c.beginPath(); c.arc(x, y, e.rank >= 2 || e.kind === 'boss' ? 3.5 : 2.2, 0, 7); c.fill();
+    }
+    c.globalAlpha = 1;
+    c.restore();
+    // rim, north tick and the objective chevron
+    c.strokeStyle = 'rgba(157,255,180,.6)'; c.lineWidth = 2; c.beginPath(); c.arc(D / 2, D / 2, R, 0, 7); c.stroke();
+    for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.2832, l = i % 6 === 0 ? 6 : 3; c.strokeStyle = 'rgba(157,255,180,.45)'; c.lineWidth = 1; c.beginPath(); c.moveTo(D / 2 + Math.cos(a) * R, D / 2 + Math.sin(a) * R); c.lineTo(D / 2 + Math.cos(a) * (R - l), D / 2 + Math.sin(a) * (R - l)); c.stroke(); }
+    c.fillStyle = '#9dffb4'; c.font = '700 9px "Share Tech Mono", Consolas, monospace'; c.textAlign = 'center'; c.fillText('N', D / 2, 14);
+    const obj = g.checkpoint ? W.exit : W.waypoint;
+    { const [ox, oy] = toR(obj.x, obj.z), dx = ox - D / 2, dy = oy - D / 2, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      const rr = Math.min(d, R - 9), X = D / 2 + Math.cos(a) * rr, Y = D / 2 + Math.sin(a) * rr;
+      c.save(); c.translate(X, Y); c.rotate(a); c.fillStyle = '#ff9a3c'; c.shadowColor = '#ff9a3c'; c.shadowBlur = 6;
+      c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, -5); c.lineTo(-1, 0); c.lineTo(-4, 5); c.closePath(); c.fill(); c.restore(); }
+    // the player: an arrow pointing where the frame faces
+    c.save(); c.translate(D / 2, D / 2); c.rotate(Math.atan2(Math.cos(p.yaw), Math.sin(p.yaw)) + Math.PI / 2);
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -6); c.lineTo(4.2, 4.8); c.lineTo(0, 2.4); c.lineTo(-4.2, 4.8); c.closePath(); c.fill(); c.restore();
   }
   private drawMap(c: CanvasRenderingContext2D, cv: HTMLCanvasElement, g: Game, s: number, big: boolean) {
     const W = g.world, p = g.p, Wd = cv.width, Hd = cv.height;
