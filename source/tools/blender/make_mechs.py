@@ -33,8 +33,18 @@ def marks(torso, armL, armR, kind, c):
     soot under the vents. The Kestrel gets Halcyon stripes and its number instead."""
     sh = 0.52 if kind != 'boss' else 0.62
     if kind == 'kestrel':
-        for k in range(2): P(armL, 0.02, 0.05, 0.22, -0.36, 0.3 - k * 0.08, 0, 0xd8662a, bevel=0)
-        for k in range(3): P(armR, 0.02, 0.04, 0.035, 0.36, 0.32, -0.08 + k * 0.06, 0x24272e, bevel=0)
+        for k in range(2): P(armL, 0.02, 0.05, 0.26, -0.4, 0.26 - k * 0.08, 0, 0xd8662a, bevel=0)
+        # "07" painted on the top of the right shoulder pad, read from the chase camera (x right, -z up)
+        D, th, y = 0x1e2128, 0.03, 0.318
+        def bar(x, z, w, d, r=0): P(armR, w, 0.012, d, x, y, z, D, bevel=0, rot=(0, r, 0))
+        # the chase camera sits behind the frame, so screen-right is the frame's -x and screen-up its +z
+        x0, x1 = 0.2, 0.05   # digit centres: "0" on the left of the screen, "7" on the right
+        bar(x0 - 0.045, 0, th, 0.17); bar(x0 + 0.045, 0, th, 0.17); bar(x0, -0.07, 0.12, th); bar(x0, 0.07, 0.12, th)   # 0
+        bar(x1, 0.07, 0.12, th); bar(x1 + 0.01, -0.005, th, 0.16, r=-0.49)                                              # 7
+        # Halcyon chevron crest on the chest and soot round the backpack nozzles
+        P(torso, 0.1, 0.03, 0.03, -0.05, 0.74, 0.31, 0xd8662a, bevel=0, rot=(0, 0, 0.6))
+        P(torso, 0.1, 0.03, 0.03, 0.05, 0.74, 0.31, 0xd8662a, bevel=0, rot=(0, 0, -0.6))
+        P(torso, 0.62, 0.3, 0.02, 0, 0.36, -0.61, 0x16171a, bevel=0, taper=(1.2, 1))
         return
     P(armL, 0.02, 0.2, 0.2, -sh * 0.69, 0.3, 0, 0x141214, bevel=0.01)
     P(armL, 0.025, 0.08, 0.06, -sh * 0.69 - 0.005, 0.32, 0, 0xd02a20, bevel=0, rot=(0, 0, 0.6))
@@ -61,13 +71,18 @@ def frame(kind):
     for i in range(3): P(torso, 0.5 - i * 0.02, 0.05, 0.36, 0, 0.04 + i * 0.08, 0, K, bevel=0.015)
     if kind == 'kestrel':
         P(torso, 0.9, 0.52, 0.56, 0, 0.56, 0, M, taper=(0.86, 0.92))
-        P(torso, 0.4, 0.4, 0.1, 0, 0.54, 0.27, S2, taper=(0.8, 1))
+        P(torso, 0.62, 0.42, 0.1, 0, 0.56, 0.27, S2, taper=(0.82, 1))
         P(torso, 0.24, 0.16, 0.08, 0, 0.36, 0.3, T, taper=(0.7, 1))
         for s in (-1, 1):
-            P(torso, 0.2, 0.14, 0.1, s * 0.3, 0.66, 0.26, S2)
-            for k in range(3): P(torso, 0.16, 0.015, 0.02, s * 0.3, 0.62 + k * 0.04, 0.31, K, bevel=0)
+            # layered vent: housing, an angled louvre plate and four grill bars
+            P(torso, 0.22, 0.17, 0.1, s * 0.2, 0.64, 0.3, M, taper=(0.9, 1))
+            P(torso, 0.18, 0.13, 0.04, s * 0.2, 0.64, 0.35, K, rot=(0.25, 0, 0))
+            for k in range(4): P(torso, 0.16, 0.014, 0.03, s * 0.2, 0.595 + k * 0.03, 0.37, 0x8a8f98, bevel=0)
             P(torso, 0.12, 0.3, 0.3, s * 0.42, 0.5, 0, M, taper=(0.8, 0.9))
         P(torso, 0.36, 0.1, 0.4, 0, 0.86, 0, M, taper=(0.8, 0.85))
+        # orange collar ring round the neck
+        P(torso, 0.5, 0.07, 0.36, 0, 0.84, 0.02, T, taper=(0.86, 0.86))
+        for s in (-1, 1): P(torso, 0.1, 0.1, 0.12, s * 0.22, 0.84, 0.16, T, taper=(0.8, 0.8))
     elif kind == 'boss':
         P(torso, 1.1, 0.64, 0.74, 0, 0.56, 0, M, taper=(0.82, 0.9))
         P(torso, 0.5, 0.36, 0.1, 0, 0.6, 0.36, S2)
@@ -88,6 +103,13 @@ def frame(kind):
         CY(noz, 0.12, 0.17, 0.26, 0, 0, 0, K, rot=(-1.93, 0, 0), seg=14)
         CY(noz, 0.105, 0.105, 0.02, 0, -0.045, -0.125, 0x60c8ff if kind == 'kestrel' else 0xff8040, rot=(-1.93, 0, 0), seg=14)
         E('flame' + ('L' if s < 0 else 'R'), noz, 0, -0.08, -0.12, rot=(-1.1 + math.pi, 0, 0))
+        if kind == 'kestrel':
+            CY(noz, 0.19, 0.19, 0.05, 0, 0.06, 0.03, 0x1a1a1c, rot=(-1.93, 0, 0), seg=14)
+            wg = J('wing' + ('L' if s < 0 else 'R'), torso, s * 0.34, 0.8, -0.56)
+            P(wg, 0.46, 0.06, 0.26, s * 0.22, 0, -0.06, M, taper=(0.55, 0.7), top=(s * 0.08, -0.05))
+            P(wg, 0.36, 0.08, 0.08, s * 0.2, 0.02, 0.05, S2)
+            P(wg, 0.12, 0.07, 0.2, s * 0.44, 0, -0.1, T, taper=(0.6, 0.8))
+            glow(wg, KIND[0] + '_wingtip' + ('L' if s < 0 else 'R'), S(0.05, 0.03, 0.05), B(s * 0.49, 0.04, -0.18), 0x60c8ff)
     # head
     head = J('head', torso, 0, 0.92, 0.02)
     if kind == 'kestrel':
@@ -98,7 +120,9 @@ def frame(kind):
             g = glow(head, KIND[0] + '_eye' + ('L' if s < 0 else 'R'), S(0.08, 0.03, 0.02), B(s * 0.06, 0.155, 0.185), c['eye'], rot=(0, 0, s * -0.2))
             P(head, 0.06, 0.16, 0.2, s * 0.16, 0.12, 0, M, taper=(0.8, 0.8))
         P(head, 0.08, 0.06, 0.28, 0, 0.27, -0.02, M)
-        ant = P(head, 0.04, 0.52, 0.08, -0.1, 0.46, -0.06, M, taper=(0.25, 0.4), rot=(-0.55, 0, 0.32))
+        ant = P(head, 0.04, 0.62, 0.09, -0.1, 0.5, -0.1, T, taper=(0.2, 0.35), rot=(-0.75, 0, 0.36))
+        P(head, 0.04, 0.3, 0.07, 0.1, 0.34, -0.12, M, taper=(0.3, 0.4), rot=(-0.95, 0, -0.3))
+        P(head, 0.1, 0.06, 0.05, 0, 0.27, 0.15, T, taper=(0.5, 1))
     else:
         bs = 0.24 if kind != 'boss' else 0.26
         ico(head, bs, B(0, 0.14, 0), M, scale=(1.08, 1.02, 0.95), sub=2)
@@ -113,9 +137,10 @@ def frame(kind):
     for s, nm in ((-1, 'L'), (1, 'R')):
         arm = J('arm' + nm, torso, s * (0.66 if heavy else 0.6), 0.7, 0)
         if kind == 'kestrel':
-            P(arm, 0.44, 0.38, 0.5, s * 0.1, 0.1, 0, M, taper=(0.78, 0.86))
-            P(arm, 0.05, 0.26, 0.36, s * 0.33, 0.06, 0, T, taper=(1, 0.8))
-            P(arm, 0.46, 0.06, 0.22, s * 0.1, -0.1, 0.2, T)
+            P(arm, 0.5, 0.42, 0.58, s * 0.12, 0.1, 0, M, taper=(0.72, 0.78), bevel=0.06)
+            P(arm, 0.05, 0.3, 0.4, s * 0.38, 0.06, 0, S2, taper=(1, 0.75))
+            for zz in (-1, 1): P(arm, 0.14, 0.16, 0.12, s * 0.3, 0.2, zz * 0.24, T, taper=(0.7, 0.7))
+            P(arm, 0.5, 0.06, 0.22, s * 0.12, -0.12, 0.22, T)
         elif kind == 'boss':
             # censer bowl: a wide open dish with an ember glow and a spire
             CY(arm, 0.34, 0.22, 0.26, s * 0.12, 0.16, 0, M, seg=16)
@@ -141,12 +166,15 @@ def frame(kind):
     gun = J('gun', fR, 0, -0.56, 0.05)
     gun.rotation_euler = (math.pi / 2, 0, 0)
     if kind == 'kestrel':
-        P(gun, 0.12, 0.18, 1.0, 0, 0.02, 0.32, S2)
-        P(gun, 0.1, 0.26, 0.14, 0, -0.17, 0.06, K)
-        CY(gun, 0.04, 0.04, 0.56, 0, 0.04, 1.06, K, rot=(math.pi / 2, 0, 0), seg=8)
-        P(gun, 0.08, 0.08, 0.34, 0, 0.16, 0.36, K)
-        glow(gun, KIND[0] + '_scope', S(0.04, 0.04, 0.02), B(0, 0.16, 0.54), c['eye'])
-        mz = 1.36
+        P(gun, 0.14, 0.2, 1.12, 0, 0.02, 0.36, S2)
+        P(gun, 0.1, 0.28, 0.14, 0, -0.18, 0.06, K)
+        P(gun, 0.09, 0.22, 0.12, 0, -0.16, 0.4, K, rot=(0.2, 0, 0))   # magazine
+        P(gun, 0.15, 0.06, 0.5, 0, 0.0, 0.6, T)                       # orange stripe
+        CY(gun, 0.045, 0.045, 0.74, 0, 0.04, 1.28, K, rot=(math.pi / 2, 0, 0), seg=8)
+        CY(gun, 0.07, 0.07, 0.12, 0, 0.04, 1.62, K, rot=(math.pi / 2, 0, 0), seg=8)   # muzzle brake
+        P(gun, 0.08, 0.08, 0.34, 0, 0.17, 0.38, K)
+        glow(gun, KIND[0] + '_scope', S(0.04, 0.04, 0.02), B(0, 0.17, 0.56), c['eye'])
+        mz = 1.7
     elif kind == 'boss':
         P(gun, 0.5, 0.4, 0.9, 0, 0.0, 0.3, S2)
         for s in (-1, 1): CY(gun, 0.11, 0.11, 1.3, s * 0.12, 0.0, 1.1, K, rot=(math.pi / 2, 0, 0), seg=12); CY(gun, 0.13, 0.13, 0.12, s * 0.12, 0.0, 1.7, T, rot=(math.pi / 2, 0, 0), seg=12)
@@ -184,6 +212,8 @@ def frame(kind):
         P(sh, 0.26, 0.22, 0.12, 0, -0.1, 0.25, T if kind == 'kestrel' else S2, rot=(0.15, 0, 0))
         if kind == 'kestrel':
             P(sh, 0.12, 0.3, 0.06, s * 0.1, -0.36, 0.25, T, taper=(0.5, 1))
+            P(sh, 0.34, 0.26, 0.16, 0, 0.02, 0.2, M, taper=(0.8, 0.8), bevel=0.05)
+            P(sh, 0.09, 0.09, 0.03, 0, 0.03, 0.29, T, bevel=0, rot=(0, 0, 0.785))
         P(sh, 0.3, 0.22, 0.26, 0, -0.5, -0.22, S2, taper=(0.7, 0.8))
         P(sh, 0.4, 0.06, 0.46, 0, -0.62, 0.02, K)
         ft = J('foot' + nm, sh, 0, -0.68, 0)
@@ -249,16 +279,16 @@ def crawler():
     finalize(root)
     return root
 
-def render(roots, path):
+def render(roots, path, cam=None, rot=-25, res=(1400, 600)):
     # quick look render: three-quarter view from above, moonlight
     scn = bpy.context.scene
     scn.render.engine = 'CYCLES'; scn.cycles.device = 'CPU'
     if scn.render.engine == 'CYCLES': scn.cycles.samples = 24
-    scn.render.resolution_x, scn.render.resolution_y = 1400, 600
-    xs = [-7.5, -4.6, -1.4, 2.6, 6.2, 9.4]
-    for i, r in enumerate(roots): r.location.x = xs[i]; r.rotation_euler.z = math.radians(-25)
-    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); scn.collection.objects.link(cam); scn.camera = cam
-    cam.location = (1, -24, 11); cam.rotation_euler = (math.radians(68), 0, 0); cam.data.lens = 50
+    scn.render.resolution_x, scn.render.resolution_y = res
+    xs = [-7.5, -4.6, -1.4, 2.6, 6.2, 9.4] if cam is None else [0]
+    for i, r in enumerate(roots): r.location.x = xs[i]; r.rotation_euler.z = math.radians(rot)
+    cm = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); scn.collection.objects.link(cm); scn.camera = cm
+    cm.location = (1, -24, 11) if cam is None else cam[0]; cm.rotation_euler = (math.radians(68), 0, 0) if cam is None else tuple(math.radians(a) for a in cam[1]); cm.data.lens = 50
     sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); scn.collection.objects.link(sun)
     sun.data.energy = 4; sun.rotation_euler = (math.radians(50), math.radians(-30), math.radians(-40))
     w = bpy.data.worlds.new('w'); scn.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (0.08, 0.09, 0.12, 1); w.node_tree.nodes['Background'].inputs[1].default_value = 1.0
@@ -273,6 +303,15 @@ if __name__ == '__main__':
     if '--render' in sys.argv:
         roots[3].scale = (1.75, 1.75, 1.75); roots[2].scale = (1.25,) * 3
         render(roots, '/tmp/ns/renders/units.png')
+    if '--hero' in sys.argv:
+        # Kestrel close-ups: front three-quarter and the game's high chase view
+        for r in roots[1:]: r.hide_render = True
+        for o in roots[1:]:
+            for ch in o.children_recursive: ch.hide_render = True
+        render(roots[:1], '/tmp/ns/renders/hero_front.png', cam=((3.2, -6.5, 3.4), (72, 0, 22)), rot=-25, res=(900, 900))
+        bpy.data.objects['kestrel'].rotation_euler.z = math.radians(180)
+        scn = bpy.context.scene; scn.camera.location = (0, -5.5, 8.5); scn.camera.rotation_euler = (math.radians(38), 0, 0)
+        scn.render.filepath = '/tmp/ns/renders/hero_chase.png'; bpy.ops.render.render(write_still=True)
     if '--inspect' in sys.argv:
         import numpy as np
         o = bpy.data.objects['graul_torso']

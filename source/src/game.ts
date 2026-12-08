@@ -4,11 +4,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { World, rng, AREAS, CLOUD_T } from './world';
 import { prop } from './render/models';
-import { Mech, Drone, Crawler } from './render/mechs';
+import { Mech, Drone, Crawler, stampGhost, type Ghost } from './render/mechs';
 import { Fx } from './render/fx';
 import { toon, part, glowMat } from './render/toon';
 import { audio } from './audio/audio';
 import type { PlayerInput } from './input';
+/** The player's frame is drawn 1.3x so it reads as the hero from the high camera. */
+export const HERO = 1.3;
 import { type Part, type Slot, type Stat, type Grade, type Mod, rollPart, eliteName, MODS, MOD_TEXT, GRADE_HEX } from './loot';
 
 export type Kind = 'grunt' | 'drone' | 'crawler' | 'elite' | 'boss' | 'crate' | 'gen';
@@ -35,12 +37,12 @@ const v3 = new THREE.Vector3();
 
 export class Player {
   x = 0; z = 0; vx = 0; vz = 0; yaw = Math.PI; aimYaw = Math.PI; turnRate = 0;
-  mech = new Mech('kestrel', 1);
+  mech = new Mech('kestrel', HERO);
   ap = 1000; maxAp = 1000; boost = 100; boostCap = 100; overheat = 0; boostIdle = 0; boosting = false; boostPrev = false;
   mag = 90; magMax = 90; reserve = 1080; reloadT = 0; fireCd = 0;
   missiles = 45; misCd = 0; volley: { t: number; n: number }[] = [];
   sabCd = 0; lungeT = 0; lungeTarget: Enemy | null = null; combo = 0; comboT = 0; sabPrev = false; misPrev = false; repPrev = false;
-  repairs = 3; repairPts = 0; repairT = 0;
+  repairs = 3; repairPts = 0; repairT = 0; skidT = 0; repairGlow = false;
   level = 1; xp = 0;
   parts: Record<Slot, Part | null> = { RIFLE: null, MISSILES: null, SABER: null, ARMOUR: null, THRUSTERS: null };
   st: Record<Stat, number> = { ...STAT0 };
@@ -65,6 +67,15 @@ export class Game {
   scene = new THREE.Scene();
   world: World; fx: Fx; p = new Player();
   foes: Enemy[] = []; bullets: Bullet[] = []; missiles: Missile[] = []; shells: Shell[] = []; loot: Loot[] = [];
+  ghosts: Ghost[] = []; ghostT = 0;
+  /** Boost afterimages: four see-through copies of the hero, reused in turn. */
+  private nextGhost(): Ghost | null {
+    if (this.quality === 'low') return null;
+    if (!this.ghosts.length) for (let i = 0; i < 4; i++) { const g = this.p.mech.ghost(); this.scene.add(g.root); this.ghosts.push(g); }
+    let best = this.ghosts[0]; for (const g of this.ghosts) if (g.t < best.t) best = g; return best;
+  }
+  private dropGhosts() { for (const g of this.ghosts) this.scene.remove(g.root); this.ghosts = []; }
+  private fadeGhosts(dt: number) { for (const g of this.ghosts) if (g.t > 0) { g.t -= dt * 4.5; g.mat.opacity = Math.max(0, g.t) * 0.38; if (g.t <= 0) g.root.visible = false; } }
   t = 0; shake = 0; kills = 0; found = 0; scrap = 0; timeTaken = 0;
   boss: Enemy | null = null; bossSeen = false; bossDead = false; checkpoint = false; cleared = false;
   sun: THREE.DirectionalLight;
@@ -192,7 +203,7 @@ export class Game {
     this.updateLoot(dt);
     this.updateWorld(dt);
     this.updateDebris(dt);
-    this.fx.update(dt);
+    this.fx.update(dt); this.fadeGhosts(dt);
     this.fx.end(dt);
     this.shake = Math.max(0, this.shake - dt * 2.2);
     // keep the shadow camera on the player
@@ -235,6 +246,7 @@ export class Game {
       // quick dash on the press
       const ml = Math.hypot(inp.mx, inp.mz); const dx = ml > 0.2 ? inp.mx / ml : Math.sin(p.yaw), dz = ml > 0.2 ? inp.mz / ml : Math.cos(p.yaw);
       const sp = 32 * (1 + st.boostSpd / 100); p.vx = dx * sp; p.vz = dz * sp; p.boost -= 14; audio.play('dash'); this.shake = Math.max(this.shake, 0.25);
+      p.mech.flare = 1; this.fx.flashLight(p.x - dx * 1.5, 2.5, p.z - dz * 1.5, 0x70c0ff, 7, 0.25);
       for (let i = 0; i < 6; i++) this.fx.dust(p.x, p.z, -dx * 6, -dz * 6, 1.2);
     }
     p.boostPrev = inp.boost;
@@ -272,7 +284,32 @@ export class Game {
       const drift = Math.abs(angDiff(Math.atan2(p.vx, p.vz), p.yaw));
       if (Math.random() < 0.5 + drift) this.fx.dust(p.x - p.vx * 0.05, p.z - p.vz * 0.05, -p.vx * 0.15, -p.vz * 0.15, 0.8 + drift * 0.6);
       [m.footL, m.footR].forEach((f, i) => { f.getWorldPosition(v3); const lf = p.lastFoot[i]; if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) > 0.7) { if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) < 3) W.marks.add(lf[0], lf[1], v3.x, v3.z, 0.34, 0.55); p.lastFoot[i] = [v3.x, v3.z]; } });
-    } else { m.footL.getWorldPosition(v3); p.lastFoot[0] = [v3.x, v3.z]; m.footR.getWorldPosition(v3); p.lastFoot[1] = [v3.x, v3.z]; }
+      // skates throw sparks off the grit; afterimages trail behind at full speed
+      if (Math.random() < 0.35) { const f = Math.random() < 0.5 ? m.footL : m.footR; f.getWorldPosition(v3); this.fx.glow.emit(v3.x, 0.2, v3.z, -p.vx * 0.25 + (Math.random() - 0.5) * 4, 1.5 + Math.random() * 3, -p.vz * 0.25 + (Math.random() - 0.5) * 4, 0.25 + Math.random() * 0.2, 0.32, 0.1, 0xffd080, 0xff6010, 1, 2, -14); }
+      if (sp > 17) { this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.055; const g = this.nextGhost(); if (g) { stampGhost(g, HERO); g.root.position.copy(m.root.position); g.root.quaternion.copy(m.root.quaternion); } } }
+      p.skidT = 0.45;
+    } else {
+      // skid to a stop after a boost: heels dig in, dust and sparks fan out, marks keep drawing
+      if (p.skidT > 0 && sp > 5) {
+        if (p.skidT >= 0.45) { m.crouch = Math.max(m.crouch, 0.6); audio.play('thud', 0.35, 0.9); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; this.fx.dust(p.x + Math.sin(a), p.z + Math.cos(a), Math.sin(a) * 7 + p.vx * 0.3, Math.cos(a) * 7 + p.vz * 0.3, 0.9); } }
+        p.skidT -= dt;
+        if (Math.random() < 0.8) this.fx.dust(p.x + p.vx * 0.04, p.z + p.vz * 0.04, p.vx * 0.3, p.vz * 0.3, 0.9);
+        [m.footL, m.footR].forEach((f, i) => { f.getWorldPosition(v3); const lf = p.lastFoot[i]; if (Math.random() < 0.5) this.fx.glow.emit(v3.x, 0.2, v3.z, p.vx * 0.4 + (Math.random() - 0.5) * 5, 2 + Math.random() * 3, p.vz * 0.4 + (Math.random() - 0.5) * 5, 0.3, 0.35, 0.1, 0xffd080, 0xff6010, 1, 2, -14); if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) > 0.5) { if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) < 3) W.marks.add(lf[0], lf[1], v3.x, v3.z, 0.4, 0.7); p.lastFoot[i] = [v3.x, v3.z]; } });
+        m.lean = Math.min(m.lean, -0.18); // sit back against the skid
+      } else { p.skidT = 0; m.footL.getWorldPosition(v3); p.lastFoot[0] = [v3.x, v3.z]; m.footR.getWorldPosition(v3); p.lastFoot[1] = [v3.x, v3.z]; }
+    }
+    // idle: heat shimmer at the nozzles and a puff of steam from the vents now and then
+    if (sp < 1 && !p.boosting) { m.root.updateMatrixWorld(true); for (const f of m.flames) if (Math.random() < dt * 6) { f.getWorldPosition(v3); this.fx.glow.emit(v3.x, v3.y, v3.z, (Math.random() - 0.5) * 0.4, 0.6, (Math.random() - 0.5) * 0.4, 0.35, 0.25, 0.05, 0x7ac8ff, 0x2040a0, 0.5); } }
+    if (m.puff) { m.puff = false; m.root.updateMatrixWorld(true); m.torso.getWorldPosition(v3); for (let i = 0; i < 5; i++) { const sd = i % 2 ? 1 : -1, c = Math.cos(p.yaw), s2 = Math.sin(p.yaw); this.fx.smoke.emit(v3.x + c * sd * 0.6 - s2 * 0.6, v3.y + 0.6, v3.z - s2 * sd * 0.6 - c * 0.6, (c * sd - s2) * 1.2, 1.6 + Math.random(), (-s2 * sd - c) * 1.2, 1.2 + Math.random() * 0.6, 0.4, 1.8, 0xf0f4f8, 0xa0a8b0, 0.5, 1.5, 0.2); } audio.play('zap', 0.12, 0.5); }
+    // battle damage: scorch with lost armour, sparking plates under half, shoulder smoke under 30%; repair = blue shimmer
+    { const lost = 1 - p.ap / p.maxAp, sc = 1 - lost * 0.5; if (!p.dead) { m.mat.color.setRGB(sc, sc * 0.97, sc * 0.94); m.mat.roughness = 0.42 + lost * 0.35; }
+      if (!p.dead) {
+        if (lost > 0.5 && Math.random() < (lost - 0.5) * 0.9) { m.root.updateMatrixWorld(true); (Math.random() < 0.5 ? m.armL : m.torso).getWorldPosition(v3); this.fx.sparks(v3.x + (Math.random() - 0.5), v3.y + Math.random() * 0.6, v3.z + (Math.random() - 0.5), 2, 0xffd070); }
+        if (lost > 0.7 && Math.random() < 0.5) { m.root.updateMatrixWorld(true); m.armR.getWorldPosition(v3); this.fx.smoke.emit(v3.x, v3.y + 0.5, v3.z, 0.3, 2.4, -0.3, 1.8 + Math.random(), 0.6, 2.6, 0x3a3438, 0x1c1a1e, 0.55, 0.6, 0.3); }
+      }
+      if (p.repairT > 0) { const k = 0.5 + Math.sin(this.t * 22) * 0.5; if (m.flash <= 0) m.mat.emissive.setRGB(0.012 * k, 0.05 * k, 0.12 * k); p.repairGlow = true;
+        if (Math.random() < 0.6) { const a = Math.random() * 6.28; this.fx.glow.emit(p.x + Math.sin(a) * 1.6, 0.3, p.z + Math.cos(a) * 1.6, 0, 3.5 + Math.random() * 2, 0, 0.6, 0.5, 0.15, 0xa0e8ff, 0x3080ff, 0.9, 0.5); } }
+      else if (p.repairGlow) { p.repairGlow = false; if (m.flash <= 0) m.mat.emissive.setHex(0); this.fx.flashLight(p.x, 3, p.z, 0x80c8ff, 6, 0.4); for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28; this.fx.glow.emit(p.x, 1.5, p.z, Math.sin(a) * 6, 1, Math.cos(a) * 6, 0.4, 0.6, 0.2, 0xc0f0ff, 0x4090ff, 1, 3); } } }
     if (!p.boosting && sp > 3 && Math.sin(m.phase) * Math.sin(m.phase - dt * 8) < 0) audio.play('thud', 0.25, 1.2);
     void ox; void oz;
     // ---- rifle
@@ -290,7 +327,10 @@ export class Game {
         // start the round from the muzzle, but along the aim line from the frame's chest so close shots still land
         this.bullets.push({ x: p.x + sx * 1.2, y: 1.9, z: p.z + sz * 1.2, vx: sx * 95, vz: sz * 95, life: 0.6, dmg: 25 * (1 + st.rifleDmg / 100) * p.dmgLv, mine: true, col: 0xffb050, len: 3.6, w: 0.5 });
         this.fx.muzzle(v3.x, v3.y, v3.z, sx, sz);
-        if (Math.random() < 0.3) this.fx.flashLight(v3.x, v3.y, v3.z, 0xffb060, 5, 0.06);
+        this.fx.glow.emit(v3.x + sx * 0.4, v3.y, v3.z + sz * 0.4, sx * 3, 0, sz * 3, 0.05, 3.4, 1.6, 0xfff0c0, 0xff9030, 1, 6);
+        if (shots === 1) this.fx.flashLight(v3.x - sx * 0.8, v3.y + 0.4, v3.z - sz * 0.8, 0xffb060, 7, 0.07);
+        // a hot brass casing flicks out to the right of the rifle
+        { const rx = sz, rz = -sx; this.fx.stars.emit(v3.x - sx * 1.2, v3.y + 0.1, v3.z - sz * 1.2, rx * (4 + Math.random() * 2) - sx * 1.5, 3 + Math.random() * 2, rz * (4 + Math.random() * 2) - sz * 1.5, 0.55, 0.32, 0.26, 0xffd070, 0xa06020, 1, 0.8, -22, 14); }
         m.recoil = 1; audio.play('shot', 0.8);
       } else { if (p.reserve > 0) p.reloadT = 1.7 * (1 - st.reload / 100); break; }
     }
@@ -324,6 +364,12 @@ export class Game {
       else this.slash();
     }
     p.sabPrev = inp.saber;
+    if (m.slash > 0 && m.blade.visible) {
+      m.root.updateMatrixWorld(true);
+      m.bladeTip.getWorldPosition(v3); const tx2 = v3.x, ty2 = v3.y, tz2 = v3.z;
+      m.blade.parent!.getWorldPosition(v3);
+      for (let i = 1; i <= 4; i++) { const k = 0.25 + i * 0.1875; this.fx.glow.emit(v3.x + (tx2 - v3.x) * k, v3.y + (ty2 - v3.y) * k, v3.z + (tz2 - v3.z) * k, 0, 0, 0, 0.16, 0.9 - i * 0.05 + k * 0.4, 0.3, i === 4 ? 0xffffff : 0xb8f4ff, 0x3090ff, 0.85); }
+    }
     // ---- repair charges (they refill from wrecks you make)
     if (inp.repair && !p.repPrev && p.repairs >= 1 && p.repairT <= 0 && p.ap < p.maxAp) { p.repairs--; p.repairT = 2; audio.play('pickup', 0.6, 0.8); this.ev.pickup('REPAIR', 'armour restoring', '#7dff9a'); }
     p.repPrev = inp.repair;
@@ -335,6 +381,7 @@ export class Game {
     const p = this.p, m = p.mech, st = p.st;
     p.combo = (p.combo % 3) + 1; p.comboT = 0.9;
     m.slash = 0.32; m.slashDir = p.combo % 2 ? 1 : -1;
+    this.fx.flashLight(p.x + Math.sin(p.aimYaw) * 2, 2.5, p.z + Math.cos(p.aimYaw) * 2, 0x90e8ff, 5, 0.25);
     audio.play('slash', 1, p.combo === 3 ? 0.8 : 1);
     const reach = 4.2 * (p.combo === 3 ? 1.3 : 1);
     const dmg = (p.combo === 3 ? 260 : 160) * (1 + st.sabDmg / 100) * p.dmgLv;
@@ -348,6 +395,8 @@ export class Game {
       hitAny = true;
       if (!e.dead && e.kind !== 'boss' && !inert(e)) { e.stun = 0.5; const kb = p.combo === 3 ? 18 : 9; e.vx += (dx / (d || 1)) * kb; e.vz += (dz / (d || 1)) * kb; }
       this.fx.hitStars(e.x, 2, e.z, 6); this.fx.sparks(e.x, 2, e.z, 10, 0x9ff0ff);
+      // a burst of light where the blade bites
+      this.fx.glow.emit(e.x, 2.2, e.z, 0, 0, 0, 0.12, 3.5, 6, 0xffffff, 0x60c0ff, 1); this.fx.flashLight(e.x, 3, e.z, 0x9ff0ff, 10, 0.22);
     }
     // the cut's arc of light
     for (let i = 0; i < 9; i++) { const a = p.aimYaw + m.slashDir * (-1 + i / 4) * 0.9; this.fx.glow.emit(p.x + Math.sin(a) * 3, 2, p.z + Math.cos(a) * 3, 0, 0, 0, 0.14 + i * 0.008, 1.4, 0.5, 0xc0f8ff, 0x40a0ff, 0.9); }
@@ -859,7 +908,7 @@ export class Game {
   respawn() {
     const p = this.p, W = this.world;
     this.scene.remove(p.mech.root);
-    p.mech = new Mech('kestrel', 1); this.scene.add(p.mech.root);
+    p.mech = new Mech('kestrel', HERO); this.scene.add(p.mech.root); this.dropGhosts();
     const at = this.checkpoint ? W.waypoint : W.start;
     p.x = at.x; p.z = at.z + 2; p.vx = p.vz = 0; p.dead = false; p.ap = p.maxAp; p.repairs = 3; p.boost = p.boostCap; p.overheat = 0; p.inv = 2;
     p.mag = p.magMax; p.reserve = Math.max(p.reserve, 540); p.missiles = Math.max(p.missiles, 24); p.lock = null; p.lungeT = 0; p.reloadT = 0;

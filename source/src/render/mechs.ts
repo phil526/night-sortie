@@ -31,6 +31,8 @@ export class Mech {
   blade!: THREE.Mesh; flames: THREE.Mesh[] = []; eyes: THREE.Mesh[] = []; halos: THREE.Sprite[] = [];
   meshes: THREE.Mesh[] = [];
   phase = 0; recoil = 0; slash = 0; slashDir = 1; flash = 0; lean = 0; bank = 0; boost = 0; dead = false;
+  // hero extras: backpack wings, idle life (head scan, rifle down, visor blink, vent steam), dash flare
+  wings: THREE.Object3D[] = []; still = 0; idle = 0; blinkT = 2.5; ventT = 3; puff = false; flare = 0; t = 0; crouch = 0;
   constructor(public kind: MechKind, scale = 1) {
     if (this.fromModel(kind, scale)) return;
     const P = PAL[kind];
@@ -136,7 +138,8 @@ export class Mech {
     this.muzzle = n('muzzle'); this.pod = n('pod'); this.bladeTip = n('bladeTip');
     // one material per frame (hit flash, burnt wrecks); glows keep their own
     const frame = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, emissive: new THREE.Color(0) });
-    addRim(frame, kind === 'kestrel' ? 0x8fb8ff : 0xffa070, kind === 'kestrel' ? 0.9 : 1.05);
+    addRim(frame, kind === 'kestrel' ? 0xa8d0ff : 0xffa070, kind === 'kestrel' ? 1.1 : 1.05);
+    for (const w of ['wingL', 'wingR']) { const o = n(w); if (o) this.wings.push(o); }
     m.traverse(o => {
       const me = o as THREE.Mesh; if (!me.isMesh) return;
       const mats = Array.isArray(me.material) ? me.material : [me.material];
@@ -152,7 +155,7 @@ export class Mech {
       if (/_scope/.test(e.name)) continue;
       const col = em.emissive ? em.emissive.getHex() : 0xff6030;
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85 }));
-      halo.scale.setScalar(kind === 'boss' ? 0.9 : 0.6); e.add(halo); this.halos.push(halo);
+      halo.scale.setScalar(kind === 'boss' ? 0.9 : kind === 'kestrel' ? 0.75 : 0.6); e.add(halo); this.halos.push(halo);
     }
     // thruster flames out of the backpack nozzles (pointing back and down)
     const dir = new THREE.Vector3(0, -0.35, -0.94).normalize();
@@ -164,11 +167,12 @@ export class Mech {
       noz.add(fl); this.flames.push(fl);
     }
     const hilt = n('hilt');
-    const bladeCol = kind === 'kestrel' ? 0xb8f4ff : 0xff7090;
-    this.blade = new THREE.Mesh(cyl(0.06, 0.09, 1.9, 8), glowMat(bladeCol, 0.95));
-    this.blade.geometry.rotateX(Math.PI / 2); this.blade.geometry.translate(0, 0, 1.1);
-    const core = new THREE.Mesh(cyl(0.025, 0.04, 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    core.geometry.rotateX(Math.PI / 2); core.geometry.translate(0, 0, 1.08); this.blade.add(core);
+    const bladeCol = kind === 'kestrel' ? 0x9ce8ff : 0xff7090, hero = kind === 'kestrel';
+    this.blade = new THREE.Mesh(cyl(hero ? 0.09 : 0.06, hero ? 0.13 : 0.09, hero ? 2.2 : 1.9, 8), glowMat(bladeCol, hero ? 1 : 0.95));
+    this.blade.geometry.rotateX(Math.PI / 2); this.blade.geometry.translate(0, 0, hero ? 1.25 : 1.1);
+    const core = new THREE.Mesh(cyl(hero ? 0.04 : 0.025, hero ? 0.06 : 0.04, hero ? 2.1 : 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    core.geometry.rotateX(Math.PI / 2); core.geometry.translate(0, 0, hero ? 1.22 : 1.08); this.blade.add(core);
+    if (hero) { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0x80d8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.7 })); h.scale.set(1.6, 1.6, 1); h.position.set(0, 0, 1.2); this.blade.add(h); this.bladeTip.position.set(0, 0, 2.35); }
     this.blade.visible = false; hilt.add(this.blade);
     if (kind === 'boss') { this.blade.scale.setScalar(0.001); }
     this.root.scale.setScalar(scale);
@@ -184,19 +188,42 @@ export class Mech {
     const s = Math.sin(this.phase), c = Math.cos(this.phase);
     // lean into the boost and bank into turns, like a skater
     this.lean += ((b * 0.42 + w * 0.08) - this.lean) * Math.min(1, dt * 6);
-    this.bank += (Math.max(-0.5, Math.min(0.5, -turn * 0.12)) * b - this.bank) * Math.min(1, dt * 6);
+    this.bank += (Math.max(-0.62, Math.min(0.62, -turn * 0.17)) * b - this.bank) * Math.min(1, dt * 6);
+    this.t += dt;
+    // idle: after a moment standing still the frame relaxes and looks around
+    this.still = speed < 0.6 && this.recoil <= 0 && this.slash <= 0 && !boosting ? this.still + dt : 0;
+    this.idle += ((this.still > 1.5 ? 1 : 0) - this.idle) * Math.min(1, dt * 3);
     this.hips.rotation.set(this.lean, 0, this.bank);
     this.hips.position.y = 1.38 - b * 0.22 - Math.abs(c) * 0.06 * w;
     this.legL.rotation.x = s * 0.62 * w - b * 0.75; this.legR.rotation.x = -s * 0.62 * w - b * 0.5;
     this.shinL.rotation.x = Math.max(0, -c) * 0.9 * w + b * 1.05; this.shinR.rotation.x = Math.max(0, c) * 0.9 * w + b * 0.8;
     this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.lean; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.lean;
     this.legL.rotation.z = -0.05 - b * 0.12; this.legR.rotation.z = 0.05 + b * 0.12;
+    // landing crouch: knees take the weight, then stand back up
+    if (this.crouch > 0) {
+      this.crouch = Math.max(0, this.crouch - dt * 2.2); const c2 = Math.sin(Math.min(1, this.crouch) * Math.PI * 0.5);
+      this.hips.position.y -= c2 * 0.5; this.legL.rotation.x -= c2 * 0.7; this.legR.rotation.x -= c2 * 0.55; this.shinL.rotation.x += c2 * 1.2; this.shinR.rotation.x += c2 * 1.0;
+      this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.lean; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.lean;
+      this.lean += c2 * 0.05;
+    }
     // torso aims; the right arm holds the rifle out
     const yr = Math.max(-1.7, Math.min(1.7, yawRel));
     this.torso.rotation.y = yr; this.torso.rotation.x = -this.lean * 0.6;
-    this.head.rotation.y = Math.max(-0.4, Math.min(0.4, yawRel - yr));
+    const id = this.idle, scan = Math.sin(this.t * 0.8) * 0.55 + Math.sin(this.t * 2.3) * 0.08;
+    this.head.rotation.y = Math.max(-0.4, Math.min(0.4, yawRel - yr)) * (1 - id) + scan * id;
+    this.head.rotation.x = id * 0.12;
     this.recoil = Math.max(0, this.recoil - dt * 9);
-    this.armR.rotation.set(-1.45 + this.recoil * 0.25, 0, 0.12); this.foreR.rotation.set(-0.12 - this.recoil * 0.3, 0, 0);
+    const kick = this.kind === 'kestrel' ? 1.6 : 1;
+    this.armR.rotation.set(-1.45 + this.recoil * 0.25 * kick + id * 1.0, 0, 0.12 + id * 0.08); this.foreR.rotation.set(-0.12 - this.recoil * 0.3 * kick - id * 0.35, 0, 0);
+    if (this.kind === 'kestrel') { this.torso.rotation.x += this.recoil * 0.06; this.hips.position.y -= id * 0.05; }
+    // visor blink and vent steam while idle (game.ts reads puff)
+    if (id > 0.5) {
+      this.blinkT -= dt; if (this.blinkT <= 0) this.blinkT = 2.5 + Math.random() * 3;
+      this.ventT -= dt; if (this.ventT <= 0) { this.ventT = 3 + Math.random() * 3; this.puff = true; }
+    }
+    if (!this.dead) { const on = !(id > 0.5 && this.blinkT < 0.12); for (const e of this.eyes) if (!/_scope/.test(e.name)) e.visible = on; }
+    // backpack wings: spread at rest, folded up and back when boosting
+    for (let i = 0; i < this.wings.length; i++) { const sd = i ? 1 : -1, w2 = this.wings[i]; w2.rotation.z = sd * (0.55 + b * 0.6); w2.rotation.y = sd * (0.4 + b * 0.5); }
     // left arm: swings with the walk, or the saber cut
     if (this.slash > 0) {
       this.slash = Math.max(0, this.slash - dt);
@@ -210,11 +237,24 @@ export class Mech {
       this.armL.rotation.set(s * 0.4 * w - b * 0.5, 0, -0.18 - b * 0.25); this.foreL.rotation.set(-0.3 - b * 0.4, 0, 0);
       this.blade.visible = false;
     }
-    const fl = b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0;
+    // living thrusters: a low shimmer at rest, full flame on boost, a big flare on the dash
+    this.flare = Math.max(0, this.flare - dt * 4);
+    const pilot = this.kind === 'kestrel' && !this.dead ? 0.16 + Math.random() * 0.06 : 0;
+    const fl = Math.max(pilot, b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0) + this.flare * 1.1;
     for (const f of this.flames) f.scale.set(0.7 + fl * 0.5, fl * 1.3 + 0.001, 0.7 + fl * 0.5);
     if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.setFlash(false); }
   }
   hit() { if (this.flash <= 0) this.setFlash(true); this.flash = 0.06; }
+  /** A see-through copy of the frame for boost afterimages: same joints, one additive material. */
+  ghost(): Ghost {
+    const g = this.root.clone(true);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x5aa8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    g.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) me.material = mat; if ((o as THREE.Sprite).isSprite) o.visible = false; });
+    const src: THREE.Object3D[] = [], dst: THREE.Object3D[] = [];
+    this.root.traverse(o => src.push(o)); g.traverse(o => dst.push(o));
+    g.visible = false;
+    return { root: g, mat, src, dst, t: 0 };
+  }
   private setFlash(on: boolean) { this.mat.emissive.setHex(on ? 0xc8c0b0 : 0); }
   /** A burnt-out pose for wrecks: knelt over and dark. */
   wreck() {
@@ -228,6 +268,13 @@ export class Mech {
     this.legL.rotation.x = -1.4; this.shinL.rotation.x = 2.2; this.legR.rotation.x = -0.4; this.shinR.rotation.x = 1.6;
     this.armL.rotation.set(0.3, 0, -0.5); this.armR.rotation.set(-0.2, 0, 0.6); this.head.rotation.set(0.6, 0.4, 0);
   }
+}
+
+export interface Ghost { root: THREE.Object3D; mat: THREE.MeshBasicMaterial; src: THREE.Object3D[]; dst: THREE.Object3D[]; t: number }
+/** Copy the frame's current pose into a ghost and start its fade. */
+export function stampGhost(g: Ghost, scale = 1) {
+  for (let i = 0; i < g.src.length && i < g.dst.length; i++) { const a = g.src[i], b = g.dst[i]; b.position.copy(a.position); b.quaternion.copy(a.quaternion); b.scale.copy(a.scale); if (!(b as THREE.Sprite).isSprite) b.visible = a.visible; }
+  g.root.scale.setScalar(scale); g.root.visible = true; g.t = 1;
 }
 
 /** A Directorate hover drone: a disc body on four rotor arms with glowing rotor rings. */
