@@ -42,11 +42,19 @@ function makeSfx(): Record<string, Buf> {
     catapult: done(drive(mix([amp(osc(1.6, slide(90, 1100, 1.3), 'saw'), (t: number) => Math.min(1, t * 3) * (t < 1.3 ? 1 : Math.exp(-(t - 1.3) / 0.08))), 0.45], [amp(filt(noise(1.6, r, 'pink'), 'bp', slide(300, 5000, 1.3), 1.2), (t: number) => Math.min(1, t * 2) * (t < 1.3 ? 1 : Math.exp(-(t - 1.3) / 0.1))), 0.6], [amp(filt(noise(1.6, r, 'brown'), 'lp', 900), (t: number) => (t > 1.3 ? Math.exp(-(t - 1.3) / 0.2) : 0)), 1.2]), 1.4), 0.8),
     sting: done(drive(mix([amp(osc(2.2, 220, 'saw'), pluck(0.004, 1.1)), 0.35], [amp(osc(2.2, 277.2, 'saw'), pluck(0.004, 1.0)), 0.3], [amp(osc(2.2, 329.6, 'saw'), pluck(0.004, 1.0)), 0.3], [amp(osc(2.2, 440, 'sq'), pluck(0.004, 0.8)), 0.18], [amp(osc(2.2, 110, 'tri'), pluck(0.004, 1.4)), 0.5], [amp(filt(noise(2.2, r), 'hp', 4000), pluck(0.002, 0.6)), 0.12]), 1.3), 0.7),
     boot: done(mix([amp(osc(0.6, slide(220, 880, 0.5), 'sq'), pluck(0.01, 0.4)), 0.18], [amp(osc(0.6, 60), pluck(0.01, 0.5)), 0.4]), 0.4),
+    // 0.9.0: the zone's ambience one-shots
+    creak: done(comb(amp(mix([clang(2.2, 95, [1, 1.47, 2.31, 3.9], 0.9, r), 0.8], [filt(noise(2.2, r, 'brown'), 'lp', 400), 0.4]), (t: number) => Math.min(1, t * 2.5) * Math.exp(-t / 0.9) * (0.7 + 0.3 * Math.sin(t * 23))), 0.012, 0.5), 0.5),
+    pa: done(mix([amp(osc(1.6, 784, 'tri'), (t: number) => (t < 0.45 ? Math.exp(-t / 0.3) : 0)), 0.5], [amp(osc(1.6, 622, 'tri'), (t: number) => (t > 0.4 && t < 1 ? Math.exp(-(t - 0.4) / 0.35) : 0)), 0.5], [amp(filt(noise(1.6, r), 'bp', (t: number) => 700 + Math.sin(t * 37) * 300 + Math.sin(t * 11) * 200, 4), (t: number) => (t > 0.9 ? Math.min(1, (t - 0.9) * 8) * (0.5 + 0.5 * Math.sin(t * 19)) * Math.max(0, 1 - (t - 0.9) / 0.7) : 0)), 0.6]), 0.4),
+    bubble: done(mix([amp(osc(0.35, slide(180, 50, 0.1)), pluck(0.005, 0.12)), 0.8], [amp(filt(noise(0.35, r, 'brown'), 'lp', 600), pluck(0.01, 0.15)), 0.6]), 0.5),
+    flap: done(amp(filt(noise(0.9, r, 'pink'), 'bp', 1400, 1.2), (t: number) => Math.max(0, Math.sin(t * 60)) * Math.exp(-t / 0.35)), 0.4),
+    thunder: done(drive(mix([amp(filt(noise(4, r, 'brown'), 'lp', slide(900, 90, 0.8)), (t: number) => Math.min(1, t * 6) * Math.exp(-t / 1.4) * (0.6 + 0.4 * Math.sin(t * 9))), 1], [amp(osc(4, slide(60, 30, 1.5)), pluck(0.1, 1.2)), 0.5]), 1.4), 0.85),
+    crunch: done(amp(mix([filt(noise(0.18, r), 'hp', 2500), 0.8], [grains(0.18, 18, r, { f0: 1500, f1: 5000 }), 0.6]), decay(0.05)), 0.4),
+    flyby: done(mix([amp(filt(noise(6, r, 'pink'), 'lp', (t: number) => 300 + 900 * Math.exp(-Math.pow((t - 2.6) / 1.2, 2))), (t: number) => Math.exp(-Math.pow((t - 2.6) / 1.6, 2))), 1], [amp(osc(6, (t: number) => 55 * (1.06 - 0.12 / (1 + Math.exp(-(t - 2.6) * 2))), 'saw'), (t: number) => Math.exp(-Math.pow((t - 2.6) / 1.5, 2))), 0.35]), 0.8),
     tick: menuTick(), chime: menuChime(),
   };
 }
 
-const VOL: Record<string, number> = { missile: 0.35, saber: 0.45, slash: 0.5, reload: 0.4, dash: 0.35, rare: 0.5, levelup: 0.45, thud: 0.6, shot: 0.22, shotBig: 0.3, foeShot: 0.22, foeRing: 0.3, hit: 0.2, clank: 0.25, boom: 0.7, pop: 0.45, roll: 0.3, hurt: 0.55, pulse: 0.6, surge: 0.75, zap: 0.35, pickup: 0.45, door: 0.4, alarm: 0.35, lift: 0.5, bite: 0.4, charge: 0.35, spawn: 0.18, tick: CHIME_LEVEL.tick, chime: CHIME_LEVEL.chime };
+const VOL: Record<string, number> = { creak: 0.35, pa: 0.3, bubble: 0.25, flap: 0.3, thunder: 0.55, crunch: 0.18, flyby: 0.6, missile: 0.35, saber: 0.45, slash: 0.5, reload: 0.4, dash: 0.35, rare: 0.5, levelup: 0.45, thud: 0.6, shot: 0.22, shotBig: 0.3, foeShot: 0.22, foeRing: 0.3, hit: 0.2, clank: 0.25, boom: 0.7, pop: 0.45, roll: 0.3, hurt: 0.55, pulse: 0.6, surge: 0.75, zap: 0.35, pickup: 0.45, door: 0.4, alarm: 0.35, lift: 0.5, bite: 0.4, charge: 0.35, spawn: 0.18, tick: CHIME_LEVEL.tick, chime: CHIME_LEVEL.chime };
 
 export class Audio {
   ctx: AudioContext | null = null;
@@ -83,18 +91,65 @@ export class Audio {
     if (pan && this.ctx.createStereoPanner) { const p = this.ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p); node = p; }
     s.connect(g); node.connect(this.sfxGain); s.start();
   }
-  song(name: SongName | null) { this.music?.play(name); }
+  /** 'zone' plays the current area's tune; area changes swap tunes on the next bar. */
+  private areaSong: SongName = 'zone'; private songName: SongName | null = null;
+  song(name: SongName | null) { this.songName = name; this.music?.play(name === 'zone' ? this.areaSong : name); }
+  setArea(i: number) {
+    const s = (['zone', 'ridge', 'wreck', 'outpost', 'kiln'] as SongName[])[Math.max(0, Math.min(4, i))];
+    if (s === this.areaSong) return; this.areaSong = s;
+    if (this.songName === 'zone') this.music?.play(s, true);
+    this.ambArea = i; this.ambLevels();
+  }
+  // ---- ambience: looping beds per area (wind, ridge whistle, generator hum, lava rumble) and one-shots
+  private amb: Record<string, GainNode> = {}; private ambArea = 0; private ambOn = false; storm = 0;
+  private ambStart() {
+    const c = this.ctx!; const r = rng(91), L = (b: Buf) => { const ab = c.createBuffer(1, b.length, SR); ab.copyToChannel(b as Float32Array<ArrayBuffer>, 0); return ab; };
+    const loopify = (x: Buf, xf: number) => { const n = Math.floor(xf * SR), o = x.slice(0, x.length - n); for (let i = 0; i < n; i++) { const k = i / n; o[i] = x[i] * k + x[x.length - n + i] * (1 - k); } return o; };
+    const beds: Record<string, Buf> = {
+      wind: loopify(norm(amp(filt(noise(8, r, 'pink'), 'bp', (t: number) => 380 + 140 * Math.sin(t * 0.785), 0.8), (t: number) => 0.6 + 0.4 * Math.sin(t * 0.785 * 2)), 0.8), 0.5),
+      whistle: loopify(norm(amp(filt(noise(8, r), 'bp', (t: number) => 1500 + 300 * Math.sin(t * 1.57), 9), (t: number) => 0.4 + 0.6 * Math.pow(Math.sin(t * 0.785), 2)), 0.6), 0.5),
+      hum: norm(mix([osc(2, 50), 0.6], [osc(2, 100), 0.35], [osc(2, 150, 'tri'), 0.2], [filt(noise(2, r), 'bp', 2400, 3), 0.05]), 0.5),
+      rumble: loopify(norm(drive(filt(noise(6, r, 'brown'), 'lp', 130), 1.5), 0.8), 0.6),
+    };
+    for (const [k, b] of Object.entries(beds)) { const src = c.createBufferSource(); src.buffer = L(b); src.loop = true; const g = c.createGain(); g.gain.value = 0; src.connect(g); g.connect(this.sfxGain); src.start(); this.amb[k] = g; }
+    this.ambOn = true; this.ambLevels();
+  }
+  ambience(on: boolean) { if (!this.ctx) return; if (on && !this.ambOn) this.ambStart(); this.ambPlaying = on; this.ambLevels(); }
+  private ambPlaying = false;
+  private ambLevels() {
+    if (!this.ambOn || !this.ctx) return;
+    const a = this.ambArea, on = this.ambPlaying ? 1 : 0, st = this.storm;
+    const lv: Record<string, number> = { wind: [0.5, 0.42, 0.35, 0.22, 0.12][a] + st * 0.6, whistle: a === 1 ? 0.22 : 0, hum: a === 3 ? 0.3 : 0, rumble: a === 4 ? 0.6 : 0 };
+    for (const [k, g] of Object.entries(this.amb)) g.gain.setTargetAtTime((lv[k] ?? 0) * on * 0.35, this.ctx.currentTime, 0.8);
+  }
+  private ambT = 3;
+  /** Random one-shots for the area (creaking wrecks, the outpost PA, lava pops). */
+  ambTick(dt: number, storm: number) {
+    if (!this.ambPlaying) return;
+    if (Math.abs(storm - this.storm) > 0.05) { this.storm = storm; this.ambLevels(); }
+    this.ambT -= dt; if (this.ambT > 0) return;
+    const a = this.ambArea;
+    if (a === 2) { this.play('creak', 0.6 + Math.random() * 0.4, 0.8 + Math.random() * 0.4, (Math.random() - 0.5) * 1.4); this.ambT = 3 + Math.random() * 5; }
+    else if (a === 3) { this.play('pa', 0.8, 1, (Math.random() - 0.5) * 0.8); this.ambT = 16 + Math.random() * 10; }
+    else if (a === 4) { this.play('bubble', 0.5 + Math.random() * 0.5, 0.7 + Math.random() * 0.6, (Math.random() - 0.5) * 1.6); this.ambT = 0.6 + Math.random() * 1.6; }
+    else this.ambT = 4;
+  }
   duck(on: boolean) { if (this.ctx) this.musGain.gain.setTargetAtTime(on ? this.musVol * 0.2 : this.musVol * 0.5, this.ctx.currentTime, 0.2); }
   update() { this.music?.schedule(); }
 }
 
 // --------------------------------------------------------------------- music
-export type SongName = 'title' | 'zone' | 'boss' | 'end';
+export type SongName = 'title' | 'zone' | 'ridge' | 'wreck' | 'outpost' | 'kiln' | 'boss' | 'end';
 interface Song { bpm: number; root: number; prog: number[][]; bass: number[]; arp: number[]; drums: string; lead?: number[]; pad: number }
 const SONGS: Record<SongName, Song> = {
   // root in MIDI; prog = chord tones (semitones over root) per bar; bass and arp = 16-step patterns (index into chord, -1 rest)
   title: { bpm: 84, root: 45, prog: [[0, 3, 7, 10], [-4, 0, 3, 7], [-7, -3, 0, 5], [-2, 2, 5, 9]], bass: [0, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, 1, -1, -1, -1], arp: [0, 2, 1, 3, 2, 1, 3, 2, 0, 2, 1, 3, 2, 3, 1, 2], drums: 'k...............k.......s.......', pad: 0.5 },
   zone: { bpm: 112, root: 40, prog: [[0, 3, 7, 10], [0, 3, 7, 10], [-4, 0, 3, 7], [-2, 2, 5, 10]], bass: [0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 1, -1, 0], arp: [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 3, 2, 1, 0], drums: 'k...h.s.k.k.h.s.k...h.s.k..kh.ss', lead: [12, -1, -1, 10, -1, 7, -1, -1, 10, -1, 12, -1, 15, -1, 14, -1], pad: 0.35 },
+  // one tune per area of the zone: brisker on the ridge, hollow in the wrecks, tense at the outpost, heavy in the Kiln
+  ridge: { bpm: 118, root: 42, prog: [[0, 3, 7, 10], [-2, 2, 5, 9], [-4, 0, 3, 7], [-5, -1, 2, 7]], bass: [0, 0, -1, 0, 0, -1, 0, 1, 0, 0, -1, 0, 1, -1, 2, 1], arp: [0, 2, 1, 3, 0, 2, 1, 3, 1, 3, 2, 0, 1, 3, 2, 0], drums: 'k.h.s.h.k.hks.h.k.h.s.h.kkh.s.hs', lead: [7, -1, 10, -1, 12, -1, -1, 10, 7, -1, 5, -1, 3, -1, 5, -1], pad: 0.32 },
+  wreck: { bpm: 96, root: 40, prog: [[0, 3, 7, 10], [1, 5, 8, 12], [-2, 2, 5, 9], [0, 3, 7, 10]], bass: [0, -1, -1, -1, -1, -1, 0, -1, -1, -1, 1, -1, -1, -1, -1, -1], arp: [0, -1, 2, -1, 1, -1, 3, -1, 2, -1, 1, -1, 0, -1, -1, -1], drums: 'k.......s.......k.....k.s.......', pad: 0.55 },
+  outpost: { bpm: 124, root: 41, prog: [[0, 3, 6, 10], [0, 3, 6, 10], [-1, 3, 6, 9], [1, 4, 8, 11]], bass: [0, -1, 0, -1, 0, -1, 0, 0, 0, -1, 0, -1, 1, -1, 1, 1], arp: [0, 3, 0, 3, 1, 3, 1, 3, 2, 3, 2, 3, 1, 3, 1, 3], drums: 'k.h.k.h.s.h.k.h.k.h.k.h.s.h.s.hh', pad: 0.3 },
+  kiln: { bpm: 128, root: 38, prog: [[0, 3, 7, 10], [1, 4, 8, 13], [0, 3, 7, 10], [-2, 1, 5, 8]], bass: [0, 0, -1, 0, 1, -1, 0, 0, -1, 0, 2, -1, 1, 0, -1, 0], arp: [0, 1, 2, 1, 3, 1, 2, 1, 0, 1, 2, 1, 3, 2, 1, 2], drums: 'k..hs..hk.khs..hk..hs..hk.khs.ss', lead: [12, -1, -1, 13, -1, 12, -1, 10, -1, -1, 8, -1, 7, -1, -1, -1], pad: 0.3 },
   boss: { bpm: 140, root: 38, prog: [[0, 3, 6, 10], [0, 3, 6, 10], [1, 4, 8, 11], [-1, 3, 6, 9]], bass: [0, 0, 1, 0, 0, 1, 0, 2, 0, 0, 1, 0, 3, 2, 1, 0], arp: [0, 3, 1, 3, 2, 3, 1, 3, 0, 3, 1, 3, 2, 3, 2, 1], drums: 'k.hsk.hsk.hsk.ssk.hsk.hsk.hskkss', lead: [12, -1, 15, -1, 13, -1, 12, -1, 10, -1, 12, -1, 6, -1, 7, -1], pad: 0.25 },
   end: { bpm: 76, root: 45, prog: [[0, 4, 7, 11], [-3, 0, 4, 9], [-5, -1, 2, 7], [-7, -3, 0, 5]], bass: [0, -1, -1, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1], arp: [0, 1, 2, 3, 2, 1, 2, 3, 0, 1, 2, 3, 2, 3, 2, 1], drums: '................................', pad: 0.6 },
 };
@@ -111,14 +166,18 @@ class Music {
     this.bus.connect(out); this.bus.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(wet); wet.connect(out);
     const n = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate); const d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.noiseBuf = n;
   }
-  play(name: SongName | null) {
-    if (name === this.name) return;
+  private pending: SongName | null = null;
+  play(name: SongName | null, atBar = false) {
+    if (name === this.name) { this.pending = null; return; }
+    if (atBar && this.song && name) { this.pending = name; return; }
+    this.pending = null;
     this.name = name; this.song = name ? SONGS[name] : null; this.step = 0; this.next = this.ctx.currentTime + 0.1;
   }
-  schedule() {
+  schedule(): void {
     const s = this.song; if (!s) return;
     const spb = 60 / s.bpm / 4;
     while (this.next < this.ctx.currentTime + 0.2) {
+      if (this.pending && this.step % 16 === 0) { const n = this.pending; this.pending = null; this.name = n; this.song = SONGS[n]; this.step = 0; return this.schedule(); }
       this.tick(s, this.step, this.next, spb);
       this.next += spb; this.step++;
     }

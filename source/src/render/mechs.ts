@@ -138,7 +138,7 @@ export class Mech {
     this.muzzle = n('muzzle'); this.pod = n('pod'); this.bladeTip = n('bladeTip');
     // one material per frame (hit flash, burnt wrecks); glows keep their own
     const frame = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, emissive: new THREE.Color(0) });
-    addRim(frame, kind === 'kestrel' ? 0xa8d0ff : 0xffa070, kind === 'kestrel' ? 1.1 : 1.05);
+    celFrame(frame, kind === 'kestrel' ? 0xa8d0ff : 0xffa070, kind === 'kestrel' ? 1.1 : 1.05);
     for (const w of ['wingL', 'wingR']) { const o = n(w); if (o) this.wings.push(o); }
     m.traverse(o => {
       const me = o as THREE.Mesh; if (!me.isMesh) return;
@@ -175,10 +175,65 @@ export class Mech {
     if (hero) { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0x80d8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.7 })); h.scale.set(1.6, 1.6, 1); h.position.set(0, 0, 1.2); this.blade.add(h); this.bladeTip.position.set(0, 0, 2.35); }
     this.blade.visible = false; hilt.add(this.blade);
     if (kind === 'boss') { this.blade.scale.setScalar(0.001); }
+    this.dress(kind, frame);
     this.root.scale.setScalar(scale);
     return true;
   }
 
+  /** Pistons, hoses and verniers that follow the joints (updated in animate). */
+  rods: { a: THREE.Object3D; b: THREE.Object3D; m: THREE.Object3D; sleeve: number }[] = []; verniers: THREE.Mesh[] = [];
+  /** The OVA look: heroic proportions, ink outlines, and the exposed mechanics. */
+  private dress(kind: MechKind, frame: THREE.Material) {
+    // proportions: geometry once (shared), joint spacing per copy
+    proportion(this.hips, 0.84, 1, 0.94); proportion(this.torso, 1.12, 1.02, 1.06);
+    for (const a of [this.armL, this.armR]) { proportion(a, 1.16, 1.04, 1.12); a.position.x *= 1.1; }
+    for (const f of [this.foreL, this.foreR]) proportion(f, 1.1, 1, 1.1);
+    for (const s of [this.shinL, this.shinR]) proportion(s, 1.14, 1, 1.12);
+    this.head.scale.setScalar(0.82);
+    this.footL.scale.setScalar(1.28); this.footR.scale.setScalar(1.28);
+    // ink outlines (an inflated back-facing hull with a fixed width in pixels)
+    if (OVA.ink) {
+      const list: THREE.Mesh[] = [];
+      this.root.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh && (me.material === frame || (Array.isArray(me.material) && me.material.includes(frame)))) list.push(me); });
+      for (const me of list) { outNormals(me.geometry); const ol = new THREE.Mesh(me.geometry, outlineMat); ol.userData.ink = true; ol.castShadow = false; ol.raycast = () => {}; me.add(ol); }
+    }
+    // exposed mechanics: knee and elbow pistons, hoses at the neck and waist, verniers on the calves
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xb8c0cc, roughness: 0.25, metalness: 0.9 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.6, metalness: 0.5 });
+    const hose = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85, metalness: 0.1 });
+    const anchor = (p: THREE.Object3D, x: number, y: number, z: number) => { const o = new THREE.Object3D(); o.position.set(x, y, z); p.add(o); return o; };
+    const cylY = (r: number, mat: THREE.Material) => { const g = new THREE.CylinderGeometry(r, r, 1, 6); g.translate(0, 0.5, 0); const m = new THREE.Mesh(g, mat); m.castShadow = false; return m; };
+    const rod = (a: THREE.Object3D, b: THREE.Object3D, r: number, mat: THREE.Material, sleeve = 0) => {
+      const g = new THREE.Group(); g.add(cylY(r, mat));
+      if (sleeve) { const sl = cylY(r * 2, dark); sl.scale.y = sleeve; sl.userData.sleeve = true; g.add(sl); }
+      this.root.add(g); this.rods.push({ a, b, m: g, sleeve });
+    };
+    const big = kind === 'boss' ? 1.25 : 1;
+    for (const s of [-1, 1]) {
+      const leg = s < 0 ? this.legL : this.legR, shin = s < 0 ? this.shinL : this.shinR, arm = s < 0 ? this.armL : this.armR, fore = s < 0 ? this.foreL : this.foreR;
+      rod(anchor(leg, s * 0.06, -0.12, -0.2), anchor(shin, s * 0.04, -0.3, -0.2), 0.035 * big, chrome, 0.28);
+      rod(anchor(arm, 0, -0.12, -0.16), anchor(fore, 0, -0.26, -0.15), 0.03 * big, chrome, 0.2);
+      rod(anchor(this.torso, s * 0.14, 0.86, -0.12), anchor(this.head, s * 0.1, 0.06, -0.1), 0.035, hose);
+      rod(anchor(this.torso, s * 0.2, 0.08, -0.22), anchor(this.hips, s * 0.24, -0.04, -0.2), 0.04, hose);
+      const vn = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.14, 8), dark); vn.position.set(s * 0.12, -0.45, -0.24); vn.rotation.x = 0.5; shin.add(vn);
+      const vf = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.5, 8, 1, true), glowMat(kind === 'kestrel' ? 0x6cc4ff : 0xff9a50, 0.85)); vf.geometry.translate(0, -0.25, 0); vf.position.y = -0.07; vf.scale.setScalar(0.001); vn.add(vf); this.verniers.push(vf);
+    }
+    this.updateRods();
+  }
+  private static tmpA = new THREE.Vector3(); private static tmpB = new THREE.Vector3(); private static inv = new THREE.Matrix4(); private static up = new THREE.Vector3(0, 1, 0);
+  /** Stretch each piston and hose between its two anchors (in the root's own space). */
+  private updateRods() {
+    if (!this.rods.length) return;
+    this.root.updateMatrixWorld(true);
+    const inv = Mech.inv.copy(this.root.matrixWorld).invert(), A = Mech.tmpA, B = Mech.tmpB;
+    for (const r of this.rods) {
+      r.a.getWorldPosition(A).applyMatrix4(inv); r.b.getWorldPosition(B).applyMatrix4(inv);
+      B.sub(A); const L = B.length() || 1e-3;
+      r.m.position.copy(A); r.m.quaternion.setFromUnitVectors(Mech.up, B.divideScalar(L));
+      r.m.children[0].scale.y = L;
+      if (r.sleeve) r.m.children[1].scale.y = Math.min(L * 0.6, r.sleeve);
+    }
+  }
   /** Pose for this frame. speed in units/s, yawRel = aim relative to body facing, turn = body turn rate. */
   animate(dt: number, speed: number, boosting: boolean, yawRel: number, turn: number) {
     const walk = Math.min(1, speed / 6);
@@ -242,6 +297,8 @@ export class Mech {
     const pilot = this.kind === 'kestrel' && !this.dead ? 0.16 + Math.random() * 0.06 : 0;
     const fl = Math.max(pilot, b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0) + this.flare * 1.1;
     for (const f of this.flames) f.scale.set(0.7 + fl * 0.5, fl * 1.3 + 0.001, 0.7 + fl * 0.5);
+    { const v = this.dead ? 0 : Math.max(b * (0.6 + Math.random() * 0.4), this.flare * 0.9, this.crouch > 0 ? 0.5 : 0); for (const f of this.verniers) f.scale.set(1, v + 0.001, 1); }
+    this.updateRods();
     if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.setFlash(false); }
   }
   hit() { if (this.flash <= 0) this.setFlash(true); this.flash = 0.06; }
@@ -249,7 +306,7 @@ export class Mech {
   ghost(): Ghost {
     const g = this.root.clone(true);
     const mat = new THREE.MeshBasicMaterial({ color: 0x5aa8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-    g.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) me.material = mat; if ((o as THREE.Sprite).isSprite) o.visible = false; });
+    g.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) me.material = mat; if ((o as THREE.Sprite).isSprite || o.userData.ink) o.visible = false; });
     const src: THREE.Object3D[] = [], dst: THREE.Object3D[] = [];
     this.root.traverse(o => src.push(o)); g.traverse(o => dst.push(o));
     g.visible = false;
@@ -267,6 +324,8 @@ export class Mech {
     this.hips.position.y = 0.7; this.hips.rotation.set(0.5, 0, (Math.random() - 0.5) * 0.6);
     this.legL.rotation.x = -1.4; this.shinL.rotation.x = 2.2; this.legR.rotation.x = -0.4; this.shinR.rotation.x = 1.6;
     this.armL.rotation.set(0.3, 0, -0.5); this.armR.rotation.set(-0.2, 0, 0.6); this.head.rotation.set(0.6, 0.4, 0);
+    for (const f of this.verniers) f.scale.set(1, 0.001, 1);
+    this.updateRods();
   }
 }
 
@@ -353,4 +412,62 @@ export class Crawler {
   animate(dt: number) { if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.mat.emissive.setHex(0); } this.recoil = Math.max(0, this.recoil - dt * 2.5); this.barrel.position.z = this.barrelZ - Math.sin(Math.min(1, this.recoil) * Math.PI * 0.5) * 0.6; }
   hit() { this.mat.emissive.setHex(0xc8c0b0); this.flash = 0.06; }
   burnt() { this.mat.color.setHex(0x2a2428); }
+}
+
+// ------------------------------------------------------------------ 0.9.0: the OVA look
+/** Ink outlines on (High picture) or off (Low); the outline width in pixels and the screen height. */
+export const OVA = { ink: true, width: { value: 1.7 }, res: { value: new THREE.Vector2(1280, 720) } };
+const outlineMat = new THREE.ShaderMaterial({
+  uniforms: { uW: OVA.width, uRes: OVA.res }, side: THREE.BackSide,
+  vertexShader: `attribute vec3 aOut; uniform float uW; uniform vec2 uRes;
+    void main() { vec4 c = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      vec3 n = normalize(normalMatrix * aOut); vec2 d = (projectionMatrix * vec4(n, 0.0)).xy; float l = length(d);
+      if (l > 1e-5) c.xy += d / l * uW * c.w / uRes * 2.0; c.z += 0.0004 * c.w; gl_Position = c; }`,
+  fragmentShader: 'void main() { gl_FragColor = vec4(0.012, 0.012, 0.02, 1.0); }',
+});
+/** Smoothed normals (averaged over vertices at the same place) so the inflated hull has no cracks at hard edges. */
+function outNormals(g: THREE.BufferGeometry) {
+  if (g.getAttribute('aOut')) return;
+  const pos = g.getAttribute('position') as THREE.BufferAttribute, nor = g.getAttribute('normal') as THREE.BufferAttribute;
+  const acc = new Map<string, THREE.Vector3>(), key = (i: number) => `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+  for (let i = 0; i < pos.count; i++) { const k = key(i); const v = acc.get(k) || new THREE.Vector3(); v.x += nor.getX(i); v.y += nor.getY(i); v.z += nor.getZ(i); acc.set(k, v); }
+  const out = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) { const v = acc.get(key(i))!.clone().normalize(); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
+  g.setAttribute('aOut', new THREE.BufferAttribute(out, 3));
+}
+/**
+ * Hard cel shading on the frame material: light falls into three flat bands with a crisp terminator,
+ * the metal shine becomes one painted highlight, inked panel lines (the darkest vertex colour) stay ink,
+ * and the cool/warm rim is kept.
+ */
+export function celFrame(m: THREE.MeshStandardMaterial, rimHex: number, k = 1.1) {
+  const rc = new THREE.Color(rimHex).multiplyScalar(k);
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uRim = { value: rc };
+    sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 2.6); totalEmissiveRadiance += uRim * smoothstep(0.32, 0.4, fr) * 0.7; }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        {
+          vec3 dd = reflectedLight.directDiffuse; float dc = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+          float l = max(max(dd.r, dd.g), dd.b) / max(dc, 0.02);
+          vec3 hue = diffuseColor.rgb * mix(vec3(0.8, 0.85, 0.96), dd / max(l * dc, 1e-4) * 0.9, step(0.02, l));
+          float n = l / 0.62;
+          float band = mix(0.44, 0.68, smoothstep(0.05, 0.08, n)); band = mix(band, max(1.0, n * 0.9), smoothstep(0.3, 0.34, n));
+          reflectedLight.directDiffuse = hue * band * 0.85;
+          vec3 ds = reflectedLight.directSpecular; float sp = max(max(ds.r, ds.g), ds.b);
+          reflectedLight.directSpecular = vec3(0.85, 0.88, 0.95) * smoothstep(0.26, 0.3, sp) * 0.9;
+          reflectedLight.indirectSpecular *= 0.4;
+          #ifdef USE_COLOR
+          float ink = 1.0 - smoothstep(0.006, 0.009, max(max(vColor.r, vColor.g), vColor.b));
+          reflectedLight.directDiffuse *= 1.0 - ink; reflectedLight.directSpecular *= 1.0 - ink; reflectedLight.indirectSpecular *= 1.0 - ink; reflectedLight.indirectDiffuse *= 1.0 - ink * 0.8;
+          #endif
+        }`);
+  };
+  m.customProgramCacheKey = () => 'cel' + rimHex;
+}
+/** Heroic OVA proportions, once per shared geometry: narrow waist, broad chest, big shoulders, thick shins. */
+function proportion(o: THREE.Object3D, sx: number, sy: number, sz: number) {
+  const m = o as THREE.Mesh; if (!m.isMesh || m.geometry.userData.ova) return;
+  m.geometry.scale(sx, sy, sz); m.geometry.userData.ova = true; m.geometry.computeBoundingSphere();
 }

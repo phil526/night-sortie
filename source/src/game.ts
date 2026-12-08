@@ -12,6 +12,7 @@ import type { PlayerInput } from './input';
 import { Level } from './level';
 /** The player's frame is drawn 1.3x so it reads as the hero from the high camera. */
 export const HERO = 1.3;
+import { Immerse } from './immerse';
 import { type Part, type Slot, type Stat, type Grade, type Mod, rollPart, eliteName, MODS, MOD_TEXT, GRADE_HEX } from './loot';
 
 export type Kind = 'grunt' | 'drone' | 'crawler' | 'elite' | 'boss' | 'crate' | 'gen';
@@ -24,6 +25,7 @@ export interface Enemy {
   mech?: Mech; drone?: Drone; crawler?: Crawler; crate?: THREE.Object3D; ring?: THREE.Mesh; shieldMesh?: THREE.Mesh;
   phase: number; summoned: boolean; lastFoot: [number, number] | null; radius: number; xp: number;
   sniper?: boolean; duel?: boolean; post?: boolean; escort?: boolean; misOnly?: boolean; ping?: number;
+  job?: 'weld' | 'fuel' | 'scan'; jx?: number; jz?: number;
 }
 interface Bullet { x: number; y: number; z: number; vx: number; vz: number; life: number; dmg: number; mine: boolean; col: number; len: number; w: number }
 interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean }
@@ -31,14 +33,14 @@ interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: 
 export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair' | 'flare'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string }
 const inert = (e: { kind: Kind }) => e.kind === 'crate' || e.kind === 'gen';
 export interface Events { radio: (who: Who, lines: string[]) => void; banner: (t: string, s?: string) => void; pickup: (text: string, sub: string, col: string) => void; dead: () => void; clear: () => void; boss: (on: boolean) => void; levelUp: (lv: number) => void }
-export type Who = 'okafor' | 'mira' | 'kroll';
+export type Who = 'okafor' | 'mira' | 'kroll' | 'box' | 'sable';
 
 const STAT0: Record<Stat, number> = { rifleDmg: 0, rifleRate: 0, mag: 0, reload: 0, misDmg: 0, misCount: 0, misCd: 0, sabDmg: 0, sabRange: 0, sabCd: 0, ap: 0, armour: 0, repair: 0, boostSpd: 0, boostCap: 0, boostRegen: 0 };
 const angDiff = (a: number, b: number) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 const v3 = new THREE.Vector3();
 
 export class Player {
-  x = 0; z = 0; vx = 0; vz = 0; yaw = Math.PI; aimYaw = Math.PI; turnRate = 0;
+  x = 0; y = 0; z = 0; vx = 0; vz = 0; yaw = Math.PI; aimYaw = Math.PI; turnRate = 0;
   mech = new Mech('kestrel', HERO);
   ap = 1000; maxAp = 1000; boost = 100; boostCap = 100; overheat = 0; boostIdle = 0; boosting = false; boostPrev = false;
   mag = 90; magMax = 90; reserve = 1080; reloadT = 0; fireCd = 0;
@@ -87,7 +89,7 @@ export class Game {
   onHurt = (_dmg: number) => {};
   r = rng(1234); private nextId = 1; flags = new Set<string>();
   private wrecks: THREE.Object3D[] = [];
-  level!: Level;
+  level!: Level; imm!: Immerse;
   constructor(public ev: Events, public quality: 'high' | 'low', public hard = false) {
     const sc = this.scene;
     sc.background = nightSky();
@@ -111,6 +113,7 @@ export class Game {
     sc.add(p.mech.root);
     this.populate();
     this.level = new Level(this); this.level.build();
+    this.imm = new Immerse(this);
   }
 
   // ------------------------------------------------------------------ enemies
@@ -189,7 +192,7 @@ export class Game {
       for (let i = 0; i < 4; i++) this.spawn(i < 3 ? 'grunt' : 'crawler', cx + (i - 1.5) * 5, gz + 16 + (i % 2) * 3, 1, pack).post = true;
       this.spawn('crawler', cx - 8, gz + 6, 1, pack).post = true; this.spawn('crawler', cx + 8, gz + 6, 1, pack).post = true; }
     // supply caches in side clearings
-    for (const pk of W.pockets) if (r() < 0.8) this.spawn('crate', pk.x, pk.z, 0, -1);
+    for (const pk of W.pockets) if (r() < 0.8 && !pk.use) this.spawn('crate', pk.x, pk.z, 0, -1);
     // the commander in the last basin
     pack++;
     const b = this.spawn('boss', W.bossPos.x, W.bossPos.z, 3, pack, ['SHIELDED']); b.name = "VASHTI KROLL · 'CENSER'"; b.shield = 1200; this.boss = b;
@@ -209,6 +212,7 @@ export class Game {
     this.updateLoot(dt);
     this.updateWorld(dt);
     this.level.update(dt, inp);
+    this.imm.update(dt);
     this.updateDebris(dt);
     this.fx.update(dt); this.fadeGhosts(dt);
     this.fx.end(dt);
@@ -225,7 +229,7 @@ export class Game {
     p.inv = Math.max(0, p.inv - dt);
     // ---- aim and lock-on
     p.lockT -= dt;
-    if (p.lock && (p.lock.dead || Math.hypot(p.lock.x - p.x, p.lock.z - p.z) > 52)) p.lock = null;
+    if (p.lock && (p.lock.dead || Math.hypot(p.lock.x - p.x, p.lock.z - p.z) > (this.imm?.overwatch ? 70 : 52))) p.lock = null;
     const aimGiven = inp.aimed && Math.hypot(inp.ax, inp.az) > 0.3;
     let aim = aimGiven ? Math.atan2(inp.ax, inp.az) : (p.lock ? Math.atan2(p.lock.x - p.x, p.lock.z - p.z) : p.yaw);
     if (p.lockT <= 0) {
@@ -233,7 +237,7 @@ export class Game {
       let best: Enemy | null = null, bs = 1e9;
       for (const e of this.foes) {
         if (e.dead || e.kind === 'crate') continue;
-        const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz); if (d > 48) continue;
+        const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz); if (d > (this.imm?.overwatch ? 66 : 48)) continue;
         const da = Math.abs(angDiff(Math.atan2(dx, dz), aim));
         const s = d * (1 + da * 1.6) * (e === p.lock ? 0.7 : 1) * (e.rank >= 2 ? 0.8 : 1);
         if (s < bs && (d < 14 || W.lineClear(p.x, p.z, e.x, e.z))) { bs = s; best = e; }
@@ -283,7 +287,8 @@ export class Game {
     p.yaw += turn; p.turnRate = turn / Math.max(dt, 1e-3);
     // ---- the frame's look: skate pose, flames, dust, skid marks
     const m = p.mech;
-    m.root.position.set(p.x, 0, p.z); m.root.rotation.y = p.yaw;
+    p.y += (W.groundY(p.x, p.z) - p.y) * Math.min(1, dt * 10);
+    m.root.position.set(p.x, p.y, p.z); m.root.rotation.y = p.yaw;
     m.animate(dt, sp, p.boosting || p.lungeT > 0, angDiff(p.aimYaw, p.yaw), p.turnRate);
     if ((p.boosting || p.lungeT > 0) && sp > 6) {
       m.root.updateMatrixWorld(true);
@@ -334,7 +339,7 @@ export class Game {
         const a = p.aimYaw + (Math.random() - 0.5) * 0.035;
         const sx = Math.sin(a), sz = Math.cos(a);
         // start the round from the muzzle, but along the aim line from the frame's chest so close shots still land
-        this.bullets.push({ x: p.x + sx * 1.2, y: 1.9, z: p.z + sz * 1.2, vx: sx * 95, vz: sz * 95, life: 0.6, dmg: 25 * (1 + st.rifleDmg / 100) * p.dmgLv, mine: true, col: 0xffb050, len: 3.6, w: 0.5 });
+        this.bullets.push({ x: p.x + sx * 1.2, y: 1.9, z: p.z + sz * 1.2, vx: sx * 95, vz: sz * 95, life: 0.6, dmg: 25 * (1 + st.rifleDmg / 100) * p.dmgLv * (this.imm.overwatch ? 1.5 : 1), mine: true, col: 0xffb050, len: 3.6, w: 0.5 });
         this.fx.muzzle(v3.x, v3.y, v3.z, sx, sz);
         this.fx.glow.emit(v3.x + sx * 0.4, v3.y, v3.z + sz * 0.4, sx * 3, 0, sz * 3, 0.05, 3.4, 1.6, 0xfff0c0, 0xff9030, 1, 6);
         if (shots === 1) this.fx.flashLight(v3.x - sx * 0.8, v3.y + 0.4, v3.z - sz * 0.8, 0xffb060, 7, 0.07);
@@ -499,10 +504,16 @@ export class Game {
     let tx = 0, tz = 0, boosting = false;
     if (p !== this.p) dist = Math.hypot(p.x - e.x, p.z - e.z);
     if (!e.aggro || p.dead) {
+      if (e.job === 'weld') {
+        // at work: stand at the job, facing it
+        const hx = e.hx - e.x, hz = e.hz - e.z, hl = Math.hypot(hx, hz);
+        if (hl > 0.8) { tx = (hx / hl) * 3; tz = (hz / hl) * 3; } else e.yaw += angDiff(Math.atan2(e.jx! - e.x, e.jz! - e.z), e.yaw) * Math.min(1, dt * 3);
+      } else {
       // idle: amble around the post
       e.strafeT -= dt; if (e.strafeT <= 0) { e.strafeT = 2 + this.r() * 3; e.orbit = this.r() * 6.28; }
       const hx = e.hx + Math.sin(e.orbit) * 4 - e.x, hz = e.hz + Math.cos(e.orbit) * 4 - e.z, hl = Math.hypot(hx, hz);
       if (hl > 1) { tx = (hx / hl) * 3; tz = (hz / hl) * 3; }
+      }
     } else if (e.lunge > 0) {
       // ace and commander saber lunge
       e.lunge -= dt; boosting = true;
@@ -759,7 +770,7 @@ export class Game {
     for (const b of this.bullets) {
       const ox = b.x, oz = b.z;
       b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt;
-      if (W.solid(b.x, b.y, b.z)) { b.life = 0; const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, b.y, b.z, b.vx / bl, b.vz / bl); continue; }
+      if (W.solid(b.x, b.y, b.z)) { b.life = 0; this.imm.hit(b.x, b.z, b.mine ? b.dmg : b.dmg * 0.5); const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, b.y, b.z, b.vx / bl, b.vz / bl); continue; }
       if (b.life <= 0 && b.mine && Math.random() < 0.5) { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, 0.3, b.z, b.vx / bl, b.vz / bl); }
       if (b.mine) {
         for (const e of this.foes) {
@@ -804,7 +815,7 @@ export class Game {
       if (boom) {
         m.life = 0;
         if (m.big) continue;
-        this.fx.explode(m.x, Math.max(0.5, m.y), m.z, 0.55, false);
+        this.fx.explode(m.x, Math.max(0.5, m.y), m.z, 0.55, false); this.imm.blast(m.x, m.z, 2.5, m.dmg);
         audio.play('pop', 0.7);
         if (m.mine) { for (const e of this.foes) { if (e.dead) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < 2.8 + e.radius) { this.damage(e, m.dmg * (d < e.radius + 0.8 ? 1 : 0.5), false, true); this.fx.hitStars(e.x, 2, e.z, 3); } } }
         else if (Math.hypot(p.x - m.x, p.z - m.z) < 3) this.hurtPlayer(m.dmg, m.x - m.vx, m.z - m.vz);
@@ -824,7 +835,7 @@ export class Game {
       if (Math.random() < 0.5) this.fx.glow.emit(s.x, 0.2, s.z, 0, 0, 0, 0.1, 2 + k * 2, 1, sc, s.mine ? 0x2060ff : 0xff1000, 0.5 + k * 0.4);
       if (s.mine && s.max - s.t < 0.45) this.fx.incoming(s.x, 2 + (s.max - s.t) * 60, s.z);
       if (s.t >= s.max) {
-        if (s.mine) this.fx.column(s.x, s.z); else this.fx.explode(s.x, 0.6, s.z, 1.2); this.world.scorch.add(s.x, s.z, 6, this.r() * 6); audio.play('boom', 0.8);
+        this.imm.blast(s.x, s.z, s.r, s.dmg); if (s.mine) this.fx.column(s.x, s.z); else this.fx.explode(s.x, 0.6, s.z, 1.2); this.world.scorch.add(s.x, s.z, 6, this.r() * 6); audio.play('boom', 0.8);
         if (s.mine) { for (const e of this.foes) if (!e.dead && e.kind !== 'crate' && Math.hypot(e.x - s.x, e.z - s.z) < s.r + e.radius) this.damage(e, e.kind === 'boss' ? s.dmg * 0.4 : s.dmg, false, true); }
         else {
           if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) this.hurtPlayer(s.dmg, s.x, s.z);
@@ -902,7 +913,8 @@ export class Game {
     for (const f of W.fires) if (Math.abs(f.z - p.z) < 30 && Math.abs(f.x - p.x) < 40 && Math.random() < 0.15) this.fx.smoke.emit(f.x + (Math.random() - 0.5), f.y + 1.5, f.z, 0, 2.2, 0, 1.4, 0.8, 2.6, 0xfff0e0, 0x8a8a90, 0.06, 0.3, 0.05);
     // area moods: pale cool salt basin, rust canyon at the wreck field and outpost, ember Kiln
     const prog = W.progress(p.x, p.z), kiln = Math.max(0, Math.min(1, (prog - 0.84) / 0.05)), rust = Math.max(0, Math.min(1, (prog - 0.5) / 0.06)) * (1 - kiln);
-    const tx = 1 + rust * 0.05 + kiln * 0.12, ty = 1 - rust * 0.01 - kiln * 0.02, tz = 1 - rust * 0.06 - kiln * 0.14;
+    const dawn = this.imm?.dawn ?? 0, cov = this.imm?.cover ?? 0;
+    const tx = 1 + rust * 0.05 + kiln * 0.12 + dawn * 0.04 - cov * 0.04, ty = 1 - rust * 0.01 - kiln * 0.02 - cov * 0.02, tz = 1 - rust * 0.06 - kiln * 0.14 - dawn * 0.05 + cov * 0.03;
     this.mood.x += (tx - this.mood.x) * Math.min(1, dt); this.mood.y += (ty - this.mood.y) * Math.min(1, dt); this.mood.z += (tz - this.mood.z) * Math.min(1, dt);
     (this.scene.fog as THREE.Fog).color.setRGB(0.063 + rust * 0.02 + kiln * 0.05, 0.078, 0.122 - rust * 0.02 - kiln * 0.04);
     if (kiln > 0.2 && Math.random() < dt * 30) { const x = p.x + (Math.random() - 0.5) * 60, z = p.z + (Math.random() - 0.5) * 40; this.fx.stars.emit(x, 10 + Math.random() * 6, z, 1.5, -1.6, 0.3, 4, 0.12, 0.08, Math.random() < 0.3 ? 0xff8040 : 0x8a8480, 0x3a3436, 0.8, 2, -0.5, 1); }
@@ -943,7 +955,7 @@ export class Game {
     this.scene.remove(p.mech.root);
     p.mech = new Mech('kestrel', HERO); this.scene.add(p.mech.root); this.dropGhosts();
     const at = this.checkpoint ? W.waypoint : W.start;
-    p.x = at.x; p.z = at.z + 2; p.vx = p.vz = 0; p.dead = false; p.ap = p.maxAp; p.repairs = 3; p.boost = p.boostCap; p.overheat = 0; p.inv = 2;
+    p.x = at.x; p.z = at.z + 2; p.y = 0; p.vx = p.vz = 0; p.dead = false; p.ap = p.maxAp; p.repairs = 3; p.boost = p.boostCap; p.overheat = 0; p.inv = 2;
     p.mag = p.magMax; p.reserve = Math.max(p.reserve, 540); p.missiles = Math.max(p.missiles, 24); p.lock = null; p.lungeT = 0; p.reloadT = 0;
     this.bullets = []; this.missiles = []; this.shells = [];
     for (const e of this.foes) if (!e.dead && !inert(e)) { e.aggro = false; e.hp = e.maxHp; e.lunge = 0; e.x = e.hx; e.z = e.hz; e.vx = e.vz = 0; }

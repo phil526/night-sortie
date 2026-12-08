@@ -73,7 +73,7 @@ export class Level {
       for (let i = 0; i < 3; i++) g.spawn(i === 2 ? 'drone' : 'grunt', end.x + (i - 1) * 5, end.z - 4 - r() * 4, 0, pk);
     }
     // 5: duel arenas in two side clearings: one ace each, saber to saber
-    const pockets = [...W.pockets].filter(pk => { const t = W.progress(pk.x, pk.z); return t > 0.2 && t < 0.72 && Math.abs(t - 0.476) > 0.05 && Math.abs(t - 0.6) > 0.06; });
+    const pockets = [...W.pockets].filter(pk => { if (pk.use) return false; const t = W.progress(pk.x, pk.z); return t > 0.2 && t < 0.72 && Math.abs(t - 0.476) > 0.05 && Math.abs(t - 0.6) > 0.06; });
     for (const pk of [pockets[Math.floor(pockets.length * 0.25)], pockets[Math.floor(pockets.length * 0.75)]]) {
       if (!pk) continue;
       for (const o of g.foes) if (o.kind === 'crate' && Math.hypot(o.x - pk.x, o.z - pk.z) < 3) { o.dead = true; o.hp = 0; }
@@ -292,7 +292,8 @@ export class Level {
     if (!this.alarm) { this.silent = true; g.scrap += 150; g.ev.pickup('SILENT ENTRY', '+150 scrap · no alarm raised', '#9dffb4'); }
   }
   /** Before the alarm the garrison is half asleep. */
-  alertRange(e: Enemy): number {
+  alertRange(e: Enemy): number { return this.alertBase(e) * (this.g.imm?.hide ?? 1); }
+  private alertBase(e: Enemy): number {
     if (e.sniper) return 62;
     if (e.duel) return 14;
     if (e.post && !this.alarm) return 9;
