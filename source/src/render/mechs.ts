@@ -40,6 +40,9 @@ export class Mech {
   private glintS: THREE.Sprite | null = null; private glintT = 0; private glintNext = 3; private monoX = 0; private yawPrev = 0; private eyeV = 0;
   private killCv: HTMLCanvasElement | null = null; private killTex: THREE.CanvasTexture | null = null; private killN = -1;
   // hero extras: backpack wings, idle life (head scan, rifle down, visor blink, vent steam), dash flare
+  /** 0.12 power-up weapons: the mount (rail cannon / bazooka on the shoulder, harpoon on the left forearm). */
+  sub: THREE.Object3D | null = null; subArm: THREE.Object3D | null = null; subMz: THREE.Object3D | null = null; anchor: THREE.Object3D | null = null;
+  subReady = 0; subKick = 0; aimL = 0; private subK = 0; private subStow = 0; private aimLK = 0;
   wings: THREE.Object3D[] = []; still = 0; idle = 0; blinkT = 2.5; ventT = 3; puff = false; flare = 0; t = 0; crouch = 0;
   constructor(public kind: MechKind, scale = 1) {
     if (this.fromModel(kind, scale)) return;
@@ -358,6 +361,9 @@ export class Mech {
       this.blade.visible = true;
     } else {
       this.armL.rotation.set(s * 0.4 * w - b * 0.5, 0, -0.18 - b * 0.25); this.foreL.rotation.set(-0.3 - b * 0.4, 0, 0);
+      // harpoon: the left arm comes up level to shoot the anchor, then drops back
+      this.aimL = Math.max(0, this.aimL - dt); this.aimLK += ((this.aimL > 0 ? 1 : 0) - this.aimLK) * Math.min(1, dt * 14);
+      if (this.aimLK > 0.01) { const k = this.aimLK; this.armL.rotation.x += (-1.5 - this.armL.rotation.x) * k; this.armL.rotation.z += (0.12 - this.armL.rotation.z) * k; this.foreL.rotation.x += (-0.08 - this.foreL.rotation.x) * k; }
       this.blade.visible = false;
     }
     // living thrusters: a low shimmer at rest, full flame on boost, a big flare on the dash
@@ -402,11 +408,32 @@ export class Mech {
       const fl = 1 + this.recoil * 0.9; e.scale.set(fl, fl, 1);
       for (const h of this.halos) h.material.opacity = 0.85 + this.recoil * 0.15;
     }
+    // power-up weapon: the barrel swings from stowed to level when readied; a kick on each shot
+    this.subK += (this.subReady - this.subK) * Math.min(1, dt * 11); this.subKick = Math.max(0, this.subKick - dt * 5);
+    if (this.subArm) { this.subArm.rotation.x = this.subStow * (1 - this.subK) - this.torso.rotation.x * this.subK - this.subKick * 0.35; this.subArm.position.z = -this.subKick * 0.25; }
     this.updateRods();
     if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.setFlash(false); }
     { const wu = this.mat?.userData.wear; if (wu) wu.base.value = this.root.position.y; }
   }
   hit() { if (this.flash <= 0) this.setFlash(true); this.flash = 0.06; }
+  /** Fit (or take off) a power-up weapon. Bits fly free, so they have no mount here (the game docks them on the pack). */
+  setSub(kind: string | null) {
+    if (this.sub) { this.sub.parent?.remove(this.sub); this.sub = this.subArm = this.subMz = this.anchor = null; }
+    this.subK = 0;
+    if (!kind || kind === 'bits') return;
+    const name = kind === 'rail' ? 'wpn_rail' : kind === 'harpoon' ? 'wpn_harpoon' : 'wpn_bazooka';
+    const o = weaponModel(name, this.mat); if (!o) return;
+    if (kind === 'harpoon') { o.position.set(-0.2, -0.18, 0.02); this.foreL.add(o); this.anchor = o.getObjectByName('wpn_anchor') ?? null; }
+    else {
+      if (kind === 'rail') o.position.set(0.64, 1.08, -0.2); else o.position.set(0.34, 0.95, -0.84);
+      this.torso.add(o);
+      this.subArm = o.getObjectByName(kind === 'rail' ? 'wpn_railArm' : 'wpn_bazArm') ?? null;
+      this.subMz = o.getObjectByName(kind === 'rail' ? 'wpn_railMz' : 'wpn_bazMz') ?? null;
+      this.subStow = kind === 'rail' ? -2.85 : 1.35;   // rail folds back over the shoulder; the bazooka hangs muzzle-down on the back
+      if (this.subArm) this.subArm.rotation.x = this.subStow;
+    }
+    this.sub = o;
+  }
   /** A see-through copy of the frame for boost afterimages: same joints, one additive material. */
   ghost(): Ghost {
     const g = this.root.clone(true);
@@ -644,4 +671,22 @@ function decalTex(key: string) {
     g.beginPath(); g.moveTo(0, 20); g.lineTo(0, 80); g.stroke();
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; _decals.set(key, t); return t;
+}
+
+/** A copy of one power-up weapon from the units file, painted with the given frame material (or a shared one), inked. */
+let _wpnMat: THREE.MeshStandardMaterial | null = null;
+export function weaponModel(name: string, frame?: THREE.Material): THREE.Object3D | null {
+  const o = unit(name); if (!o) return null;
+  if (!frame) { if (!_wpnMat) { _wpnMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45 }); celFrame(_wpnMat, 0xa8d0ff, 1.1); } frame = _wpnMat; }
+  const list: THREE.Mesh[] = [];
+  o.traverse(c => {
+    const me = c as THREE.Mesh; if (!me.isMesh) return;
+    const mats = Array.isArray(me.material) ? me.material : [me.material];
+    const out = mats.map(x => (x as THREE.MeshStandardMaterial).name === 'frame' ? frame! : x);
+    me.material = Array.isArray(me.material) ? out : out[0];
+    me.castShadow = true;
+    if (out.includes(frame!)) list.push(me); else { const em = me.material as THREE.MeshStandardMaterial; if (em.emissive) em.emissiveIntensity = /railGlow/.test(me.name) ? 1.2 : 3; }
+  });
+  if (OVA.ink) for (const me of list) { outNormals(me.geometry); const ol = new THREE.Mesh(me.geometry, outlineMat); ol.userData.ink = true; ol.castShadow = false; ol.raycast = () => {}; me.add(ol); }
+  return o;
 }
