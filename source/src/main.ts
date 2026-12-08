@@ -13,7 +13,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons } from './buttons';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -59,7 +59,7 @@ const menu = new Menu();
 let game: Game;
 type Screen = 'title' | 'intro' | 'play' | 'pause' | 'dead' | 'clear';
 let screen: Screen = 'title';
-let introT = 0, dropT = -1;
+let introT = 0, dropT = -1, dropBrake = false;
 
 const events = {
   radio: (who: 'okafor' | 'mira' | 'kroll', l: string[]) => hud.radio(who, l),
@@ -241,12 +241,23 @@ function frame(now: number) {
     dropT += dt;
     const k = Math.min(1, dropT / 1.1), y = (1 - k) * (1 - k) * 36;
     p.mech.root.position.y = y;
-    p.mech.boost = 1; for (const f of p.mech.flames) f.scale.set(1.2, 1.6, 1.2);
+    // last stretch: the thrusters fire hard to brake, flaring and blowing the sand out from under it
+    const brake = k > 0.62 ? 1 : 0;
+    p.mech.boost = 1; p.mech.flare = Math.max(p.mech.flare, brake);
+    for (const f of p.mech.flames) f.scale.set(1.2 + brake * 0.5, 1.6 + brake * 1.4, 1.2 + brake * 0.5);
     if (Math.random() < 0.8) game.fx.thrust(p.x, y + 1.5, p.z + 0.5, 0, 0);
+    if (brake) {
+      if (Math.random() < 0.6) game.fx.flashLight(p.x, y + 1, p.z - 1, 0x70c0ff, 6, 0.1);
+      if (y < 12) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28; game.fx.dust(p.x + Math.sin(a) * 2, p.z + Math.cos(a) * 2, Math.sin(a) * 10, Math.cos(a) * 10, 1.1); }
+      if (!dropBrake) { dropBrake = true; audio.play('dash', 0.9, 0.7); }
+    }
     if (k >= 1) {
-      dropT = -1; p.mech.root.position.y = 0; audio.play('thud'); audio.play('boom', 0.5, 1.4); game.shake = 0.7; post.flash = 0.6;
-      for (let i = 0; i < 18; i++) { const a = (i / 18) * 6.28; game.fx.dust(p.x + Math.sin(a), p.z + Math.cos(a), Math.sin(a) * 14, Math.cos(a) * 14, 1.6); }
-      game.fx.shock.push({ x: p.x, z: p.z, t: 0, max: 0.5, r: 10 });
+      dropT = -1; dropBrake = false; p.mech.root.position.y = 0; audio.play('thud'); audio.play('boom', 0.6, 1.3); game.shake = 0.85; post.flash = 0.6;
+      p.mech.crouch = 1.4;
+      for (let i = 0; i < 28; i++) { const a = (i / 28) * 6.28; game.fx.dust(p.x + Math.sin(a) * 1.5, p.z + Math.cos(a) * 1.5, Math.sin(a) * 18, Math.cos(a) * 18, 2); }
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.28; game.fx.glow.emit(p.x + Math.sin(a) * 1.2, 0.3, p.z + Math.cos(a) * 1.2, Math.sin(a) * 9, 2.5, Math.cos(a) * 9, 0.35, 0.5, 0.12, 0xffd080, 0xff6010, 1, 2, -14); }
+      game.fx.shock.push({ x: p.x, z: p.z, t: 0, max: 0.6, r: 14 });
+      game.fx.flashLight(p.x, 2, p.z, 0x9fd8ff, 9, 0.35);
     }
   }
   // camera: follows with a lead towards the aim, and shakes
