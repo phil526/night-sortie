@@ -19,6 +19,7 @@ const scriptLast = (): Plugin => ({
 
 export default defineConfig({
   base: './',
+  assetsInclude: ['**/*.glb'],
   plugins: [viteSingleFile(), scriptLast()],
   build: { target: 'es2020', assetsInlineLimit: 100000000, chunkSizeWarningLimit: 4000 },
 });

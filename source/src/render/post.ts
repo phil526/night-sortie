@@ -1,5 +1,4 @@
-// The OVA film look: ink lines found from depth (hand-inked edges on rock and cliff), a cool night grade,
-// a soft halation on bright lights, vignette, chromatic fringe and film grain.
+// The night look: bloom on bright lights, filmic tone map, a cool moonlit grade, vignette, a light grain.
 import * as THREE from 'three';
 
 const VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -7,7 +6,7 @@ const FS = `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tScene; uniform sampler2D tDepth;
-uniform float uTime, uGrain, uHurt, uFlash, uNear, uFar, uInk;
+uniform float uTime, uGrain, uHurt, uFlash, uNear, uFar, uInk, uExpo;
 uniform vec2 uRes;
 float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float lin(vec2 uv){ float z = texture2D(tDepth, uv).x * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
@@ -19,26 +18,25 @@ void main(){
   vec3 c;
   c.r = texture2D(tScene, uv + off).r; c.g = texture2D(tScene, uv).g; c.b = texture2D(tScene, uv - off).b;
   c = max(c, 0.0);
-  // halation: a wide soft bloom of whatever is very bright (beams, fire, thrusters)
+  // bloom: wide soft glow of whatever is very bright (thrusters, muzzle flashes, fire, beams)
   vec3 bl = vec3(0.0); vec2 px = 1.0 / uRes;
-  for (int i = 0; i < 8; i++) { float a = float(i) * 0.785; vec2 o = vec2(cos(a), sin(a)) * px * 9.0; vec3 s = texture2D(tScene, uv + o).rgb; bl += max(s - 0.85, 0.0); vec3 s2 = texture2D(tScene, uv + o * 2.4).rgb; bl += max(s2 - 0.85, 0.0) * 0.6; }
-  c += bl * vec3(0.16, 0.13, 0.11);
-  // ink: depth discontinuities become dark lines
-  if (uInk > 0.5) {
-    float dc = lin(uv);
-    float e = 0.0;
-    e = max(e, abs(lin(uv + vec2(px.x, 0.0)) - dc)); e = max(e, abs(lin(uv - vec2(px.x, 0.0)) - dc));
-    e = max(e, abs(lin(uv + vec2(0.0, px.y)) - dc)); e = max(e, abs(lin(uv - vec2(0.0, px.y)) - dc));
-    float ink = smoothstep(0.035, 0.07, e / dc);
-    c = mix(c, c * 0.12 + vec3(0.01, 0.01, 0.02), ink * 0.85);
-  }
-  c = c * (1.0 + c / 5.0) / (1.0 + c);
+  for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236 + 0.2; vec2 o = vec2(cos(a), sin(a)) * px;
+    bl += max(texture2D(tScene, uv + o * 4.0).rgb - 1.0, 0.0) * 0.5;
+    bl += max(texture2D(tScene, uv + o * 10.0).rgb - 1.0, 0.0) * 0.35;
+    bl += max(texture2D(tScene, uv + o * 22.0).rgb - 1.0, 0.0) * 0.2; }
+  c += bl * 0.09;
+  if (uInk > 0.5) { float dc = lin(uv); float e = abs(lin(uv + vec2(px.x, 0.0)) - dc) + abs(lin(uv + vec2(0.0, px.y)) - dc); c *= 1.0 - smoothstep(0.05, 0.12, e / dc) * 0.3; }
+  // filmic tone map (ACES fit), then a cool moonlit grade
+  c *= uExpo;
+  c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
   c = pow(c, vec3(1.0 / 2.2));
-  // late-80s cel grade: lift shadows to violet, warm the highs a touch, ease saturation
-  c = vec3(0.012, 0.016, 0.04) + c * vec3(0.98, 1.0, 1.06);
   float l = dot(c, vec3(0.299, 0.587, 0.114));
-  c = mix(vec3(l), c, 0.92);
-  c *= 1.0 - smoothstep(0.2, 0.8, r2 * 1.6) * 0.5;
+  c = mix(vec3(l), c, 1.0);
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.7);
+  // moonlit split tone: blue-teal shadows, neutral highs
+  float sh = 1.0 - smoothstep(0.0, 0.45, l);
+  c = c * vec3(0.96, 0.99, 1.04) + vec3(-0.014, -0.002, 0.024) * sh + vec3(0.03, 0.012, -0.015) * smoothstep(0.45, 0.9, l);
+  c *= 1.0 - smoothstep(0.25, 0.9, r2 * 1.5) * 0.45;
   c = mix(c, vec3(0.7, 0.0, 0.05), uHurt * smoothstep(0.1, 0.5, r2) * 0.8);
   c = mix(c, vec3(1.0, 0.95, 0.85), uFlash * 0.35);
   float g = hash(uv * uRes + fract(uTime * 7.13) * 431.0) - 0.5;
@@ -48,7 +46,7 @@ void main(){
 
 export class Post {
   target: THREE.WebGLRenderTarget;
-  private mat: THREE.ShaderMaterial;
+  mat: THREE.ShaderMaterial;
   private sc = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   enabled = true; hurt = 0; flash = 0;
@@ -58,7 +56,7 @@ export class Post {
     this.target.texture.colorSpace = THREE.LinearSRGBColorSpace;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uTime: { value: 0 }, uGrain: { value: 0.05 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 1 }, uFar: { value: 200 }, uInk: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) } },
+      uniforms: { tScene: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uTime: { value: 0 }, uGrain: { value: 0.022 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 1 }, uFar: { value: 200 }, uInk: { value: 0 }, uExpo: { value: 0.95 }, uRes: { value: new THREE.Vector2(1, 1) } },
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); quad.frustumCulled = false; this.sc.add(quad);
   }

@@ -1,6 +1,6 @@
 // Effects: painted smoke and dust, fireballs, thruster glow, gold hit stars, tracers, rings and flash lights.
 import * as THREE from 'three';
-import { glow, puff, star, ring } from './textures';
+import { glow, softPuff, star, ring } from './textures';
 
 const VS = `
 attribute float aSize; attribute vec4 aCol; attribute float aRot;
@@ -13,14 +13,14 @@ void main(){
   gl_Position = projectionMatrix * mv;
 }`;
 const FS = `
-uniform sampler2D tMap;
+uniform sampler2D tMap; uniform vec3 uTint;
 varying vec4 vCol; varying float vRot;
 void main(){
   vec2 uv = gl_PointCoord - 0.5;
   float c = cos(vRot), s = sin(vRot);
   uv = vec2(c * uv.x - s * uv.y, s * uv.x + c * uv.y) + 0.5;
   vec4 t = texture2D(tMap, uv);
-  gl_FragColor = vec4(t.rgb * vCol.rgb, t.a * vCol.a);
+  gl_FragColor = vec4(pow(t.rgb * vCol.rgb, vec3(2.2)) * uTint, t.a * vCol.a);
   if (gl_FragColor.a < 0.01) discard;
 }`;
 
@@ -34,7 +34,7 @@ export class Particles {
     this.pos = new Float32Array(max * 3); this.size = new Float32Array(max); this.col = new Float32Array(max * 4); this.rot = new Float32Array(max);
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
     g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4)); g.setAttribute('aRot', new THREE.BufferAttribute(this.rot, 1));
-    this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { tMap: { value: tex }, uScale: { value: 400 } }, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+    this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { tMap: { value: tex }, uScale: { value: 400 }, uTint: { value: new THREE.Vector3(1, 1, 1) } }, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
     this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = order;
     scene.add(this.points);
   }
@@ -94,10 +94,14 @@ export class Fx {
   streaks: QuadPool; rings: QuadPool; marks: QuadPool;
   lights: { l: THREE.PointLight; t: number; max: number; i: number }[] = [];
   constructor(scene: THREE.Scene, quality: 'high' | 'low') {
-    this.smoke = new Particles(scene, puff(), quality === 'high' ? 2600 : 1400, false, 4);
-    this.fire = new Particles(scene, puff(), 900, false, 5);
+    this.smoke = new Particles(scene, softPuff(), quality === 'high' ? 3200 : 1600, false, 4);
+    this.smoke.mat.uniforms.uTint.value.set(0.78, 0.84, 1.0);
+    this.fire = new Particles(scene, softPuff(), 900, true, 5);
+    this.fire.mat.uniforms.uTint.value.set(2.4, 2.0, 1.6);
     this.glow = new Particles(scene, glow(), 1600, true, 7);
+    this.glow.mat.uniforms.uTint.value.set(3, 3, 3);
     this.stars = new Particles(scene, star(), 300, true, 8);
+    this.stars.mat.uniforms.uTint.value.set(2.5, 2.5, 2.5);
     this.streaks = new QuadPool(scene, glow(), 600, true, true);
     this.rings = new QuadPool(scene, ring(), 80, true, true);
     this.marks = new QuadPool(scene, ring(), 40, false, true);
@@ -118,20 +122,22 @@ export class Fx {
   hitStars(x: number, y: number, z: number, n = 3) {
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, sp = 3 + Math.random() * 5; this.stars.emit(x, y, z, Math.cos(a) * sp, 2 + Math.random() * 3, Math.sin(a) * sp, 0.22 + Math.random() * 0.12, 0.9, 0.3, 0xffe080, 0xffa020, 1, 4, -10, 8); }
     this.glow.emit(x, y, z, 0, 0, 0, 0.08, 1.4, 0.6, 0xffc060, 0xff8020, 0.8);
+    if (Math.random() < 0.4) this.flashLight(x, y + 0.8, z, 0xffa050, 6, 0.09);
   }
   muzzle(x: number, y: number, z: number, dx: number, dz: number, col = 0xffc060) {
-    this.glow.emit(x, y, z, dx * 4, 0, dz * 4, 0.06, 1.6, 0.8, col, 0xff6020, 0.9, 6);
+    if (Math.random() < 0.6) this.flashLight(x + dx, y + 0.6, z + dz, col, 9, 0.07);
+    this.glow.emit(x, y, z, dx * 4, 0, dz * 4, 0.07, 2.6, 1.2, col, 0xff6020, 1, 6);
   }
   /** Grey-brown cel puffs, the trail a boosting frame kicks up. */
   dust(x: number, z: number, vx: number, vz: number, s = 1) {
-    this.smoke.emit(x + (Math.random() - 0.5), 0.4, z + (Math.random() - 0.5), vx + (Math.random() - 0.5) * 2, 0.6 + Math.random(), vz + (Math.random() - 0.5) * 2, 0.9 + Math.random() * 0.6, 1.2 * s, 3.2 * s, 0x9a8a80, 0x6a6070, 0.55, 2.2, 0.2);
+    const k = 0.6 + Math.random() * 0.8; this.smoke.emit(x + (Math.random() - 0.5) * 1.4, 0.3 + Math.random() * 0.5, z + (Math.random() - 0.5) * 1.4, vx + (Math.random() - 0.5) * 3, 0.4 + Math.random() * 1.4, vz + (Math.random() - 0.5) * 3, 0.8 + Math.random() * 1.2, 0.7 * s * k, 2.4 * s * k, 0xa89c90, 0x5e5650, 0.18 + Math.random() * 0.3, 2.2, 0.2, (Math.random() - 0.5) * 2);
   }
   thrust(x: number, y: number, z: number, vx: number, vz: number) {
     this.glow.emit(x, y, z, vx, 0, vz, 0.09, 0.9, 0.3, 0x80d0ff, 0x3060ff, 0.9, 3);
   }
   /** Missile exhaust: a long white smoke ribbon. */
   trail(x: number, y: number, z: number, big = false) {
-    this.smoke.emit(x, y, z, (Math.random() - 0.5) * 0.4, 0.15, (Math.random() - 0.5) * 0.4, big ? 2.2 : 1.5, big ? 0.6 : 0.32, big ? 2.4 : 1.3, 0xf4f2ee, 0xa0a4b8, 0.6, 0.8, 0.1);
+    { const k = 0.8 + Math.random() * 0.5; this.smoke.emit(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.6, 0.2 + Math.random() * 0.3, (Math.random() - 0.5) * 0.6, (big ? 3 : 2.2) * k, (big ? 1.3 : 0.95) * k, (big ? 3.6 : 2.4) * k, 0xeeeef0, 0x8a8e9c, 0.32 + Math.random() * 0.2, 0.8, 0.1, (Math.random() - 0.5) * 2); }
     this.glow.emit(x, y, z, 0, 0, 0, 0.05, 0.7, 0.4, 0xffd080, 0xff8020, 0.9);
   }
   sparks(x: number, y: number, z: number, n: number, col = 0xffb040) {
@@ -150,7 +156,7 @@ export class Fx {
     }
     if (dust) for (let i = 0; i < 9 * size; i++) {
       const a = Math.random() * 6.28, sp = (4 + Math.random() * 5) * size;
-      this.smoke.emit(x + Math.cos(a), 0.6, z + Math.sin(a), Math.cos(a) * sp, 0.4 + Math.random(), Math.sin(a) * sp, 2.8 + Math.random() * 2, 3 * size, 8 * size, 0xa08470, 0x6c5a58, 0.7, 1.4, 0.15);
+      { const o = Math.random() * 2.5 * size; this.smoke.emit(x + Math.cos(a) * o, 0.4 + Math.random() * 1.2, z + Math.sin(a) * o, Math.cos(a) * sp * (0.3 + Math.random()), 0.3 + Math.random() * 1.6, Math.sin(a) * sp * (0.3 + Math.random()), 2.5 + Math.random() * 3.5, (2 + Math.random() * 2.5) * size, (6 + Math.random() * 6) * size, 0xb89878, 0x6a5a52, 0.4 + Math.random() * 0.45, 1.3, 0.15, (Math.random() - 0.5) * 1.5); }
     }
     this.sparks(x, y + 0.5, z, Math.round(8 * size));
     this.flashLight(x, y + 2, z, 0xffa040, 14 * size, 0.5);
