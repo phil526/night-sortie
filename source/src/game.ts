@@ -14,7 +14,8 @@ import { Level } from './level';
 export const HERO = 1.3;
 import { Immerse } from './immerse';
 import { Arms, SUB_INFO, type Sub } from './arms';
-import { type Part, type Slot, type Stat, type Grade, type Mod, rollPart, eliteName, MODS, MOD_TEXT, GRADE_HEX } from './loot';
+import { type Part, type Slot, type Stat, type Grade, type Mod, rollPart, eliteName, MODS, MOD_TEXT, GRADE_HEX, GRADE_COL } from './loot';
+import { type Profile, keep, scrapValue, LEVEL_MAX } from './profile';
 
 export type Kind = 'grunt' | 'drone' | 'crawler' | 'elite' | 'boss' | 'crate' | 'gen';
 export interface Enemy {
@@ -33,7 +34,7 @@ interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz:
 interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: number; mine?: boolean }
 export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair' | 'flare' | 'weapon'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string; sub?: Sub; obj?: THREE.Object3D | null }
 const inert = (e: { kind: Kind }) => e.kind === 'crate' || e.kind === 'gen';
-export interface Events { radio: (who: Who, lines: string[]) => void; banner: (t: string, s?: string) => void; pickup: (text: string, sub: string, col: string) => void; dead: () => void; clear: () => void; boss: (on: boolean) => void; levelUp: (lv: number) => void }
+export interface Events { radio: (who: Who, lines: string[]) => void; banner: (t: string, s?: string) => void; pickup: (text: string, sub: string, col: string) => void; dead: () => void; clear: () => void; boss: (on: boolean) => void; levelUp: (lv: number) => void; persist?: () => void }
 export type Who = 'okafor' | 'mira' | 'kroll' | 'box' | 'sable';
 
 const STAT0: Record<Stat, number> = { rifleDmg: 0, rifleRate: 0, mag: 0, reload: 0, misDmg: 0, misCount: 0, misCd: 0, sabDmg: 0, sabRange: 0, sabCd: 0, ap: 0, armour: 0, repair: 0, boostSpd: 0, boostCap: 0, boostRegen: 0 };
@@ -96,7 +97,9 @@ export class Game {
   r = rng(1234); private nextId = 1; flags = new Set<string>();
   private wrecks: THREE.Object3D[] = [];
   level!: Level; imm!: Immerse; arms!: Arms;
-  constructor(public ev: Events, public quality: 'high' | 'low', public hard = false) {
+  /** 0.15.0: the pilot's lasting profile (level, scrap, hangar). Parts found go into its stash. */
+  prof: Profile | null = null;
+  constructor(public ev: Events, public quality: 'high' | 'low', public hard = false, public pilotLv = 1) {
     const sc = this.scene;
     sc.background = nightSky();
     sc.fog = new THREE.Fog(0x10141f, 110, 230);
@@ -129,7 +132,9 @@ export class Game {
   spawn(kind: Kind, x: number, z: number, rank: 0 | 1 | 2 | 3, pack: number, mods: Mod[] = []): Enemy {
     const base: Record<Kind, [number, number]> = { grunt: [250, 14], drone: [80, 7], crawler: [420, 22], elite: [1600, 120], boss: [7000, 600], crate: [60, 0], gen: [900, 40] };
     const [hp0, xp] = base[kind];
-    let hp = hp0 * (this.hard ? 1.4 : 1), dmgMul = this.hard ? 1.25 : 1, spdMul = this.hard ? 1.08 : 1;
+    // the Directorate sends harder frames as the pilot's level climbs (slower than the pilot grows)
+    const lvK = Math.max(0, this.pilotLv - 1);
+    let hp = hp0 * (this.hard ? 1.4 : 1) * (1 + lvK * 0.045), dmgMul = (this.hard ? 1.25 : 1) * (1 + lvK * 0.025), spdMul = this.hard ? 1.08 : 1;
     if (rank === 1) { hp *= 1.5; dmgMul = 1.2; }
     if (mods.includes('HARDENED')) hp *= 1.4;
     if (mods.includes('HASTY')) spdMul = 1.35;
@@ -787,11 +792,13 @@ export class Game {
   }
   private gainXp(x: number) {
     const p = this.p; p.xp += x;
-    while (p.xp >= p.xpNext) {
+    if (p.level >= LEVEL_MAX) { p.xp = 0; return; }
+    while (p.xp >= p.xpNext && p.level < LEVEL_MAX) {
       p.xp -= p.xpNext; p.level++; p.recalc(); p.ap = Math.min(p.maxAp, p.ap + p.maxAp * 0.3);
       this.ev.levelUp(p.level); audio.play('levelup');
       for (let i = 0; i < 24; i++) { const a = (i / 24) * 6.28; this.fx.stars.emit(p.x + Math.sin(a) * 2, 0.5, p.z + Math.cos(a) * 2, Math.sin(a) * 2, 6, Math.cos(a) * 2, 0.9, 1, 0.4, 0xffe080, 0xffa020, 1, 1.5, -4); }
     }
+    this.ev.persist?.();
   }
   private bossDown(e: Enemy) {
     this.bossDead = true; this.ev.boss(false);
@@ -858,6 +865,24 @@ export class Game {
     if (l.kind === 'repair') { if (p.repairs < 3) p.repairs++; else p.ap = Math.min(p.maxAp, p.ap + p.maxAp * 0.25); audio.play('pickup'); this.ev.pickup('REPAIR CELL', p.repairs < 3 ? '+1 repair charge' : 'armour patched', '#7dff9a'); return; }
     const part = l.part!, cur = p.parts[part.slot];
     this.found++;
+    const col = GRADE_COL[part.grade];
+    if (this.prof) {
+      // 0.15.0: parts worth keeping go to the hangar for good; a better one is fitted at once as well
+      const pr = this.prof, better = !cur || part.power > cur.power;
+      if (better || part.grade >= 1) {
+        const before = pr.scrap, k = keep(pr, part); this.scrap += pr.scrap - before; pr.scrap = before;
+        if (k) {
+          if (better) { pr.fit[part.slot] = k.id; p.parts[part.slot] = part; p.recalc(); }
+          audio.play(part.grade >= 2 ? 'rare' : better ? 'pickup' : 'clank', better ? 1 : 0.6);
+          this.ev.pickup(part.name.toUpperCase(), better ? `${part.slot} FITTED · KEPT IN THE HANGAR` : 'SENT TO THE HANGAR', col);
+          this.ev.persist?.(); return;
+        }
+      }
+      this.scrap += scrapValue(part);
+      audio.play('clank', 0.6);
+      this.ev.pickup(part.name.toUpperCase(), `stripped for ${scrapValue(part)} scrap (yours is better)`, '#9a9aa8');
+      this.ev.persist?.(); return;
+    }
     if (!cur || part.power > cur.power) {
       p.parts[part.slot] = part; p.recalc();
       audio.play(part.grade >= 2 ? 'rare' : 'pickup');

@@ -39,6 +39,8 @@ export class Arms {
   private beams: Beam[] = []; private bits: Bit[] = []; private dock: THREE.Group | null = null;
   private hook: Hook | null = null; private wire: THREE.Mesh;
   private shells: Shell[] = []; private seen = new Set<Sub>();
+  /** 0.15.0: every special weapon picked up this sortie, so the hangar can unlock it. */
+  found = new Set<Sub>();
   private beamGeo: THREE.CylinderGeometry;
   constructor(private g: Game) {
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true); this.beamGeo.rotateX(Math.PI / 2); this.beamGeo.translate(0, 0, 0.5);
@@ -55,6 +57,7 @@ export class Arms {
       audio.play('reload'); g.ev.pickup(I.name, this.ammo > before ? `+${this.ammo - before} · ${this.ammo} / ${I.cap}` : 'FULL', '#60d8ff'); return;
     }
     const old = this.kind;
+    this.found.add(s); g.ev.persist?.();
     this.cancel();
     this.kind = s; this.ammo = I.give; this.charge = 0; this.cd = 0;
     g.p.mech.setSub(s); g.dropGhosts();
@@ -63,6 +66,11 @@ export class Arms {
     g.ev.pickup(I.name, old ? `REPLACES ${SUB_INFO[old].name}` : I.how, '#60d8ff');
     if (!this.seen.has(s)) { this.seen.add(s); g.ev.banner(I.name, I.how); }
     if (!g.flags.has('wpnRadio')) { g.flags.add('wpnRadio'); g.ev.radio('okafor', ['Halcyon hardware, Kestrel. It fits your special hardpoint.', 'Limited rounds. Caches and aces carry more.']); }
+  }
+  /** 0.15.0: launch with a special weapon chosen in the hangar (no pick-up fanfare). */
+  equip(s: Sub) {
+    this.cancel(); this.kind = s; this.ammo = SUB_INFO[s].give; this.charge = 0; this.cd = 0; this.seen.add(s);
+    this.g.p.mech.setSub(s); this.g.dropGhosts(); this.setDock(s === 'bits');
   }
   /** Ammunition crates top up the special weapon by one (bits come only from new pods). */
   topUp() { if (this.kind && this.kind !== 'bits' && this.ammo < SUB_INFO[this.kind].cap) { this.ammo++; return true; } return false; }
