@@ -1,0 +1,50 @@
+{
+ "title": {
+  "loopStart": 9.2763,
+  "loopEnd": 56.3403,
+  "bpm": 91.79,
+  "bars": 18
+ },
+ "zone": {
+  "loopStart": 0.535,
+  "loopEnd": 67.0289,
+  "bpm": 111.89,
+  "bars": 31
+ },
+ "ridge": {
+  "loopStart": 1.0423,
+  "loopEnd": 55.9762,
+  "bpm": 117.96,
+  "bars": 27
+ },
+ "wreck": {
+  "loopStart": 0.035,
+  "loopEnd": 57.523,
+  "bpm": 96.02,
+  "bars": 23
+ },
+ "outpost": {
+  "loopStart": 0.02,
+  "loopEnd": 54.3318,
+  "bpm": 123.73,
+  "bars": 28
+ },
+ "kiln": {
+  "loopStart": 0.045,
+  "loopEnd": 58.1655,
+  "bpm": 128.01,
+  "bars": 31
+ },
+ "boss": {
+  "loopStart": 1.2962,
+  "loopEnd": 73.3219,
+  "bpm": 139.95,
+  "bars": 42
+ },
+ "end": {
+  "loopStart": 0.02,
+  "loopEnd": 38.461,
+  "bpm": 74.92,
+  "bars": 12
+ }
+}
