@@ -348,6 +348,73 @@ def crawler():
     finalize(root)
     return root
 
+
+def weapons():
+    """Power-up weapons the Kestrel picks up (0.12): shoulder rail cannon, gun bits, harpoon wire, hyper bazooka.
+    Each is its own root under 'wpn'; moving parts are joints. +Z is the firing direction (three.js)."""
+    M, S2, T, K, BL = 0xd6d1c2, 0x4b5361, 0xd8662a, 0x24272e, 0x60d8ff
+    KIND[0] = 'wpn'; WEAR[0] = 0.5
+    root = J('wpn', None, 0, 0, 0)
+    # --- rail cannon: a mount block on the shoulder, a barrel arm that swings from stowed (up) to level
+    rail = J('rail', root, 0, 0, 0)
+    P(rail, 0.3, 0.24, 0.42, 0, 0, 0, S2, taper=(0.85, 0.9))
+    P(rail, 0.32, 0.05, 0.2, 0, 0.12, -0.1, T, bevel=0.01)
+    ra = J('railArm', rail, 0, 0.16, 0)
+    P(ra, 0.34, 0.28, 0.6, 0, 0.0, 0.05, M, taper=(0.9, 0.9))                   # breech housing
+    P(ra, 0.36, 0.06, 0.24, 0, 0.16, -0.05, T, bevel=0.01)
+    for s in (-1, 1):
+        P(ra, 0.06, 0.13, 1.75, s * 0.075, 0.0, 1.15, S2, taper=(1, 0.9))       # the twin rails
+        P(ra, 0.02, 0.05, 1.6, s * 0.11, 0.02, 1.15, K, bevel=0)
+    glow(ra, 'wpn_railGlow', S(0.05, 0.04, 1.62), B(0, 0.0, 1.15), BL)
+    for zz in (0.55, 0.95, 1.35):
+        CY(ra, 0.17, 0.17, 0.07, 0, 0, zz, K, rot=(math.pi / 2, 0, 0), seg=10)   # capacitor rings
+    P(ra, 0.3, 0.22, 0.16, 0, 0, 2.04, K, taper=(0.8, 0.8))                       # muzzle block
+    P(ra, 0.08, 0.08, 0.3, 0, 0.17, 0.25, K); glow(ra, 'wpn_railSight', S(0.04, 0.04, 0.02), B(0, 0.17, 0.41), 0x7dff9a)
+    E('railMz', ra, 0, 0, 2.15)
+    # --- gun bit: a small finned dart with a beam muzzle at the nose and a glowing drive at the tail
+    bit = J('bit', root, 0, 0, 0)
+    CY(bit, 0.12, 0.05, 0.42, 0, 0, 0.06, M, rot=(math.pi / 2, 0, 0), seg=6)
+    CY(bit, 0.1, 0.12, 0.16, 0, 0, -0.2, S2, rot=(math.pi / 2, 0, 0), seg=6)
+    for k in range(3):
+        a = k * 2.094
+        P(bit, 0.02, 0.2, 0.18, math.sin(a) * 0.12, math.cos(a) * 0.12, -0.18, T, rot=(0, 0, -a), taper=(1, 0.4), bevel=0.005)
+    glow(bit, 'wpn_bitEye', S(0.05, 0.05, 0.03), B(0, 0, 0.3), BL)
+    glow(bit, 'wpn_bitDrive', S(0.12, 0.12, 0.02), B(0, 0, -0.29), BL)
+    # --- harpoon wire: a launcher strapped to the left forearm (along -Y), a spool, and the anchor
+    hp = J('harpoon', root, 0, 0, 0)
+    P(hp, 0.16, 0.56, 0.2, 0, -0.1, 0, S2, taper=(0.9, 0.9))
+    P(hp, 0.18, 0.06, 0.22, 0, 0.1, 0, T, bevel=0.01)
+    CY(hp, 0.11, 0.11, 0.12, -0.06, 0.02, 0, K, rot=(0, 0, math.pi / 2), seg=12)     # wire spool
+    CY(hp, 0.06, 0.06, 0.13, -0.06, 0.02, 0, 0x8a8f98, rot=(0, 0, math.pi / 2), seg=8)
+    an = J('anchor', hp, 0, -0.42, 0)
+    CY(an, 0.05, 0.05, 0.22, 0, 0.02, 0, K, seg=8)
+    CY(an, 0.07, 0.004, 0.18, 0, -0.18, 0, M, rot=(math.pi, 0, 0), seg=8)             # the point
+    for k in range(3):
+        a = k * 2.094
+        P(an, 0.03, 0.16, 0.03, math.sin(a) * 0.07, -0.06, math.cos(a) * 0.07, T, rot=(math.cos(a) * 0.6, 0, -math.sin(a) * 0.6), bevel=0.005)   # claws
+    # --- hyper bazooka: slung on the back, swings over the right shoulder to fire
+    bz = J('bazooka', root, 0, 0, 0)
+    P(bz, 0.22, 0.2, 0.26, 0, 0, 0, K)
+    ba = J('bazArm', bz, 0, 0.12, 0)
+    CY(ba, 0.2, 0.2, 2.0, 0, 0, 0.45, M, rot=(math.pi / 2, 0, 0), seg=14)
+    CY(ba, 0.22, 0.3, 0.3, 0, 0, -0.66, S2, rot=(math.pi / 2, 0, 0), seg=14)        # flared rear
+    CY(ba, 0.23, 0.23, 0.14, 0, 0, 1.42, S2, rot=(math.pi / 2, 0, 0), seg=14)       # front lip
+    CY(ba, 0.15, 0.15, 0.02, 0, 0, 1.5, 0x050506, rot=(math.pi / 2, 0, 0), seg=14)
+    for zz in (0.0, 0.9): CY(ba, 0.21, 0.21, 0.08, 0, 0, zz, T, rot=(math.pi / 2, 0, 0), seg=14)
+    P(ba, 0.12, 0.2, 0.3, 0, -0.26, 0.25, K)                                         # grip
+    P(ba, 0.1, 0.12, 0.36, 0.2, 0.12, 0.35, S2); glow(ba, 'wpn_bazSight', S(0.04, 0.04, 0.02), B(0.2, 0.12, 0.54), 0x7dff9a)
+    P(ba, 0.24, 0.05, 0.5, 0, 0.21, -0.2, S2, bevel=0.01)
+    E('bazMz', ba, 0, 0, 1.55)
+    # --- the bazooka round
+    sh = J('shell', root, 0, 0, 0)
+    CY(sh, 0.15, 0.15, 0.5, 0, 0, 0, 0x5a5f48, rot=(math.pi / 2, 0, 0), seg=12)
+    CY(sh, 0.15, 0.02, 0.32, 0, 0, 0.41, T, rot=(math.pi / 2, 0, 0), seg=12)
+    for k in range(4):
+        a = k * 1.571
+        P(sh, 0.02, 0.18, 0.2, math.sin(a) * 0.17, math.cos(a) * 0.17, -0.26, K, rot=(0, 0, -a), bevel=0.005)
+    finalize(root)
+    return root
+
 def render(roots, path, cam=None, rot=-25, res=(1400, 600)):
     # quick look render: three-quarter view from above, moonlight
     scn = bpy.context.scene
@@ -367,9 +434,20 @@ def render(roots, path, cam=None, rot=-25, res=(1400, 600)):
 if __name__ == '__main__':
     PANEL[0] = 0.85
     reset()
-    roots = [frame('kestrel'), frame('graul'), frame('elite'), frame('boss'), drone(), crawler()]
+    roots = [frame('kestrel'), frame('graul'), frame('elite'), frame('boss'), drone(), crawler(), weapons()]
     for r in roots: print(r.name, 'tris', tri_count(r))
     export(os.path.join(ROOT, 'assets/models/ns_units.glb'), roots)
+    if '--weapons' in sys.argv:
+        for r in roots[:6]:
+            r.hide_render = True
+            for ch in r.children_recursive: ch.hide_render = True
+        w = roots[6]
+        for nm, x in (('wpn_rail', -3.2), ('wpn_bit', -1.4), ('wpn_harpoon', -0.4), ('wpn_bazooka', 1.0), ('wpn_shell', 3.0)):
+            bpy.data.objects[nm].location = (x, 0, 1.2)
+        bpy.data.objects['wpn_harpoon'].rotation_euler = (math.radians(90), 0, 0)
+        bpy.data.objects['wpn_bit'].scale = (2.5, 2.5, 2.5); bpy.data.objects['wpn_shell'].scale = (2, 2, 2)
+        render([w], '/tmp/ns/renders/weapons.png', cam=((0, -9, 5), (62, 0, 0)), rot=-35, res=(1400, 700))
+        sys.exit(0)
     if '--render' in sys.argv:
         roots[3].scale = (1.75, 1.75, 1.75); roots[2].scale = (1.25,) * 3
         render(roots, '/tmp/ns/renders/units.png')

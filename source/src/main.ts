@@ -11,12 +11,13 @@ import { audio } from './audio/audio';
 import { loadModels } from './render/models';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ARCADE, XBOX, claimController, goToArcade } from './platform';
-import { skinButtons } from './buttons';
+import { skinButtons, iconSvg } from './buttons';
+import { SUB_INFO } from './arms';
 import { Opening } from './opening';
 import { OVA } from './render/mechs';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.11.0';
+const VERSION = '0.12.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -205,8 +206,8 @@ function showHelp() {
   const pad = input.padUsed || XBOX, touch = input.touchDevice;
   const lines = touch
     ? 'LEFT THUMB moves · RIGHT THUMB aims and fires the rifle<br>BOOST: tap to dodge (twice in a row), hold to skate and carve, pull back hard to skid-turn · HOP jumps, hold it to hover<br>MISSILE fires a homing volley at your lock<br>SABER lunges at a locked frame nearby · REPAIR uses a charge · MAP shows the zone'
-    : pad ? `LEFT STICK moves · RIGHT STICK aims and fires (or ${P('fire')})<br>${P('boost')} boost (tap to dodge, hold to skate, pull back hard to skid-turn) · ${P('hop')} hop (hold to hover)<br>${P('missile')} missiles · ${P('saber')} beam saber · ${P('repair')} repair · ${P('reload')} reload · ${P('map')} map · MENU pause<br>Remap buttons in OPTIONS › CONTROLS`
-      : `${K('up')} ${K('left')} ${K('down')} ${K('right')} moves · MOUSE aims · ${K('fire')} fires the rifle<br>${K('boost')} boost (tap to dodge, hold to skate, pull back hard to skid-turn) · ${K('hop')} hop (hold to hover) · ${K('missile')} missiles · ${K('saber')} beam saber<br>${K('repair')} repair · ${K('reload')} reload · ${K('map')} map · ESC pause<br>Remap keys in OPTIONS › CONTROLS`;
+    : pad ? `LEFT STICK moves · RIGHT STICK aims and fires (or ${P('fire')})<br>${P('boost')} boost (tap to dodge, hold to skate, pull back hard to skid-turn) · ${P('hop')} hop (hold to hover)<br>${P('missile')} missiles · ${P('saber')} beam saber · ${P('special')} special weapon · ${P('repair')} repair · ${P('reload')} reload · ${P('map')} map · MENU pause<br>Remap buttons in OPTIONS › CONTROLS`
+      : `${K('up')} ${K('left')} ${K('down')} ${K('right')} moves · MOUSE aims · ${K('fire')} fires the rifle<br>${K('boost')} boost (tap to dodge, hold to skate, pull back hard to skid-turn) · ${K('hop')} hop (hold to hover) · ${K('missile')} missiles · ${K('saber')} beam saber · ${K('special')} special weapon<br>${K('repair')} repair · ${K('reload')} reload · ${K('map')} map · ESC pause<br>Remap keys in OPTIONS › CONTROLS`;
   menu.show('HOW TO PLAY', `${lines}<br><br>Your lock jumps to the enemy nearest your aim. Gold-marked aces carry better parts.<br>Link the relay beacon (your checkpoint), beat the commander, and reach the extraction beacon.`, [{ label: 'BACK', act: showTitle }], 'title help');
 }
 function pause() {
@@ -326,6 +327,9 @@ function frame(now: number) {
   camera.lookAt(camTarget.x, 0, camTarget.z - 1);
   const co = (window as any).__camOverride; if (co) { camera.position.set(co[0], co[1], co[2]); camera.lookAt(co[3], co[4], co[5]); }
   $('touch').classList.toggle('strike', !!game.level?.strikeReady);
+  { const sk = game.arms?.kind ?? null, tb = document.querySelector('.tb-special') as HTMLElement | null;
+    $('touch').classList.toggle('sub', !!sk);
+    if (tb && sk && tb.dataset.sub !== sk) { tb.dataset.sub = sk; tb.innerHTML = `${iconSvg(sk)}<span>${SUB_INFO[sk].short}</span>`; } }
   game.fx.cam.copy(camera.position); post.fx = game.fx; if (screen === 'play') game.imm.screen(camera);
   post.mat.uniforms.uMood.value.copy(game.mood); post.hurt = Math.max(0, post.hurt - dt * 2.5); post.flash = Math.max(0, post.flash - dt * 3);
   post.render(game.scene, camera, now / 1000);

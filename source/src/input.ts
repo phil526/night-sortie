@@ -3,7 +3,7 @@ import { XBOX } from './platform';
 import { iconSvg } from './buttons';
 import { defaultKeys, defaultPad, RESERVED_KEYS, RESERVED_PAD, type KeyBinds, type PadBinds } from './controls';
 
-export interface PlayerInput { mx: number; mz: number; ax: number; az: number; fire: boolean; boost: boolean; missile: boolean; saber: boolean; repair: boolean; reload: boolean; map: boolean; aimed: boolean; strike: boolean; hop: boolean }
+export interface PlayerInput { mx: number; mz: number; ax: number; az: number; fire: boolean; boost: boolean; missile: boolean; saber: boolean; repair: boolean; reload: boolean; map: boolean; aimed: boolean; strike: boolean; hop: boolean; special: boolean }
 export interface MenuInput { dx: number; dy: number; confirm: boolean; back: boolean; pause: boolean }
 
 const DEAD = 0.22;
@@ -13,8 +13,8 @@ const stick = (x: number, y: number): [number, number] => {
   const k = Math.min(1, (l - DEAD) / (0.92 - DEAD)) / l;
   return [x * k, y * k];
 };
-const blank = (): PlayerInput => ({ mx: 0, mz: 0, ax: 0, az: 0, fire: false, boost: false, missile: false, saber: false, repair: false, reload: false, map: false, aimed: false, strike: false, hop: false });
-const ACTS = ['boost', 'missile', 'saber', 'repair', 'strike', 'hop'] as const;
+const blank = (): PlayerInput => ({ mx: 0, mz: 0, ax: 0, az: 0, fire: false, boost: false, missile: false, saber: false, repair: false, reload: false, map: false, aimed: false, strike: false, hop: false, special: false });
+const ACTS = ['boost', 'missile', 'saber', 'repair', 'strike', 'hop', 'special'] as const;
 type Act = typeof ACTS[number];
 
 interface TouchStick { id: number; ox: number; oy: number; x: number; y: number; el: HTMLElement; knob: HTMLElement }
@@ -26,7 +26,7 @@ export class Input {
   private padPrev: Record<number, { x: number; y: number; a: boolean; b: boolean; start: boolean; t: number }> = {};
   private moveStick: TouchStick | null = null;
   private aimStick: TouchStick | null = null;
-  private tBtn: Record<Act, boolean> = { boost: false, missile: false, saber: false, repair: false, strike: false, hop: false };
+  private tBtn: Record<Act, boolean> = { boost: false, missile: false, saber: false, repair: false, strike: false, hop: false, special: false };
   touchUsed = false;
   private mapTap = false;
   touchDevice = false;
@@ -134,7 +134,7 @@ export class Input {
     this.touchDevice = !XBOX && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0);
     if (this.touchDevice) layer.classList.add('used');
     const btns: Record<string, HTMLElement> = {};
-    for (const [k, label, col] of [['boost', 'BOOST', '#8fe0ff'], ['missile', 'MISSILE', '#ffa050'], ['saber', 'SABER', '#c8f4ff'], ['repair', 'REPAIR', '#8dffb0'], ['strike', 'STRIKE', '#ff9a3c'], ['hop', 'HOP', '#b8f0ff']] as const) {
+    for (const [k, label, col] of [['boost', 'BOOST', '#8fe0ff'], ['missile', 'MISSILE', '#ffa050'], ['saber', 'SABER', '#c8f4ff'], ['repair', 'REPAIR', '#8dffb0'], ['strike', 'STRIKE', '#ff9a3c'], ['hop', 'HOP', '#b8f0ff'], ['special', 'SPECIAL', '#60d8ff']] as const) {
       const b = document.createElement('div'); b.className = `tbtn tb-${k}`; b.dataset.k = k; b.style.setProperty('--ic', col);
       b.innerHTML = `${iconSvg(k)}<span>${label}</span>`; layer.appendChild(b); btns[k] = b;
     }
@@ -208,7 +208,7 @@ export class Input {
     const B = this.padBinds, any = (a: keyof PadBinds) => !!B[a]?.some(btn);
     inp.fire = Math.hypot(rx, ry) > 0.55 || any('fire');
     inp.boost = any('boost'); inp.missile = any('missile'); inp.saber = any('saber'); inp.repair = any('repair');
-    inp.reload = any('reload'); inp.hop = any('hop'); inp.strike = any('strike');
+    inp.reload = any('reload'); inp.hop = any('hop'); inp.strike = any('strike'); inp.special = any('special');
     const view = any('map'); if (view && !this.viewPrev[p.index]) this.mapTap = true; this.viewPrev[p.index] = view;
     if (aiming || inp.fire || inp.boost || inp.hop || inp.missile || inp.saber || Math.hypot(lx, ly) > 0.3) { this.padUsed = true; this.mouseActive = false; }
     return inp;
@@ -257,7 +257,7 @@ export class Input {
     inp.mx = (k('right') ? 1 : 0) - (k('left') ? 1 : 0);
     inp.mz = (k('down') ? 1 : 0) - (k('up') ? 1 : 0);
     inp.boost = k('boost'); inp.hop = k('hop'); inp.missile = k('missile'); inp.saber = k('saber');
-    inp.repair = k('repair'); inp.reload = k('reload'); inp.strike = k('strike');
+    inp.repair = k('repair'); inp.reload = k('reload'); inp.strike = k('strike'); inp.special = k('special');
     const ax = (k('aimRight') ? 1 : 0) - (k('aimLeft') ? 1 : 0);
     const az = (k('aimDown') ? 1 : 0) - (k('aimUp') ? 1 : 0);
     if (ax || az) { const l = Math.hypot(ax, az); inp.ax = ax / l; inp.az = az / l; inp.fire = true; inp.aimed = true; this.mouseActive = false; return inp; }
@@ -273,7 +273,7 @@ export class Input {
     const [mx, mz] = this.touchVec(this.moveStick), [ax, az] = this.touchVec(this.aimStick);
     inp.mx = mx; inp.mz = mz; inp.ax = ax; inp.az = az; inp.aimed = Math.hypot(ax, az) > 0.2;
     inp.fire = !!this.aimStick;
-    inp.boost = this.tBtn.boost; inp.missile = this.tBtn.missile; inp.saber = this.tBtn.saber; inp.repair = this.tBtn.repair; inp.strike = this.tBtn.strike; inp.hop = this.tBtn.hop;
+    inp.boost = this.tBtn.boost; inp.missile = this.tBtn.missile; inp.saber = this.tBtn.saber; inp.repair = this.tBtn.repair; inp.strike = this.tBtn.strike; inp.hop = this.tBtn.hop; inp.special = this.tBtn.special;
     return inp;
   }
   private merge(a: PlayerInput, b: PlayerInput): PlayerInput {
@@ -281,7 +281,7 @@ export class Input {
     if (Math.hypot(a.mx, a.mz) >= Math.hypot(b.mx, b.mz)) { out.mx = a.mx; out.mz = a.mz; } else { out.mx = b.mx; out.mz = b.mz; }
     const pick = b.aimed && !a.aimed ? b : a.aimed && !b.aimed ? a : b.fire && !a.fire ? b : a;
     out.ax = pick.ax; out.az = pick.az; out.aimed = a.aimed || b.aimed;
-    out.fire = a.fire || b.fire; out.boost = a.boost || b.boost; out.missile = a.missile || b.missile; out.saber = a.saber || b.saber; out.repair = a.repair || b.repair; out.reload = a.reload || b.reload; out.strike = a.strike || b.strike; out.hop = a.hop || b.hop;
+    out.fire = a.fire || b.fire; out.boost = a.boost || b.boost; out.missile = a.missile || b.missile; out.saber = a.saber || b.saber; out.repair = a.repair || b.repair; out.reload = a.reload || b.reload; out.strike = a.strike || b.strike; out.hop = a.hop || b.hop; out.special = a.special || b.special;
     return out;
   }
   poll(): PlayerInput {

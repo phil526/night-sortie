@@ -9,6 +9,7 @@ import type { Game, Who, Enemy } from './game';
 import { sweepAt } from './level';
 import { CELL } from './world';
 import { GRADE_COL, MOD_TEXT, describe, type Slot } from './loot';
+import { SUB_INFO } from './arms';
 import type { MenuInput } from './input';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -88,6 +89,11 @@ export class Hud {
     $('repairs').innerHTML = [0, 1, 2].map(i => `<i class="${i < p.repairs ? 'on' : ''}${p.repairT > 0 && i === p.repairs ? ' use' : ''}"></i>`).join('') + `<span>REPAIR</span>`;
     { const L = g.level, el = $('strike'), key = L.strikeReady ? 'R' : String(L.flares);
       if (el.dataset.k !== key) { el.dataset.k = key; el.className = L.strikeReady ? 'ready' : ''; el.innerHTML = L.strikeReady ? '<i class="on"></i><i class="on"></i><i class="on"></i><span>STRIKE READY</span>' : [0, 1, 2].map(i => `<i class="${i < L.flares ? 'on' : ''}"></i>`).join('') + '<span>FLARES</span>'; } }
+    // special weapon: ammo pips, name, and a bar for the rail charge / bits time / bazooka reload
+    { const A = g.arms, el = $('special'), key = A.kind ? `${A.kind}:${A.ammo}` : '';
+      if (el.dataset.k !== key) { el.dataset.k = key; el.className = A.kind ? 'on' : '';
+        el.innerHTML = A.kind ? Array.from({ length: SUB_INFO[A.kind].cap }, (_, i) => `<i class="${i < A.ammo ? 'on' : ''}"></i>`).join('') + `<span>${SUB_INFO[A.kind].short}</span><u><s></s></u>` : ''; }
+      if (A.kind) { const f = A.kind === 'rail' ? A.charge : A.kind === 'bits' ? A.bitsT / 14 : A.kind === 'bazooka' ? 1 - A.cd / 1.1 : 1; const s = el.querySelector('s') as HTMLElement | null; if (s) s.style.width = `${Math.max(0, Math.min(1, f)) * 100}%`; el.classList.toggle('full', A.kind === 'rail' && A.charge >= 1); } }
     // radio typing
     if (this.radioText) {
       this.radioShown = Math.min(this.radioText.length, this.radioShown + dt * 55);

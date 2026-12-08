@@ -391,7 +391,7 @@ export class Immerse {
     if (d.y <= 0) {
       d.landed = true; d.t = 0; d.o.position.set(d.x, 0, d.z); d.o.rotation.set(0, d.o.rotation.y, 0); if (d.chute) d.chute.visible = false;
       audio.play('thud', 0.7); for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.28; g.fx.dust(d.x + Math.sin(a), d.z + Math.cos(a), Math.sin(a) * 9, Math.cos(a) * 9, 1.2); }
-      g.addLoot(d.x + 1.6, d.z, 'repair', 0); g.addLoot(d.x - 1.6, d.z, 'ammo', 0); if (d.good) g.drop(d.x, d.z + 1.5, 1, 2, true);
+      g.addLoot(d.x + 1.6, d.z, 'repair', 0); g.addLoot(d.x - 1.6, d.z, 'ammo', 0); if (d.good) { g.drop(d.x, d.z + 1.5, 1, 2, true); g.addLoot(d.x, d.z - 1.8, 'weapon', 2, undefined, g.arms.roll()); }
       g.ev.pickup('SUPPLY DROP', 'FROM THE HALCYON', '#60ffb0');
     }
   }
