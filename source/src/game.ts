@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { World, rng, AREAS, CLOUD_T } from './world';
 import { prop } from './render/models';
 import { Mech, Drone, Crawler, stampGhost, type Ghost } from './render/mechs';
-import { Fx } from './render/fx';
+import { Fx, shieldMat, shieldHit } from './render/fx';
 import { toon, part, glowMat } from './render/toon';
 import { audio } from './audio/audio';
 import type { PlayerInput } from './input';
@@ -153,7 +153,7 @@ export class Game {
       const col = e.rank === 1 ? 0x5a8cff : e.rank === 2 ? 0xffc840 : 0xff7030;
       e.ring = new THREE.Mesh(arcs(e.radius * 1.35, e.radius * 1.47), glowMat(col, 0.7)); e.ring.rotation.x = -Math.PI / 2; e.ring.position.y = 0.07; root.add(e.ring);
     }
-    if (e.shield > 0) { e.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(e.radius * 2.1, 16, 12), glowMat(0x60a0ff, 0.16)); e.shieldMesh.position.y = 2; root.add(e.shieldMesh); }
+    if (e.shield > 0) { e.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(e.radius * 2.1, 32, 20), shieldMat(0x60a0ff)); e.shieldMesh.position.y = 2; root.add(e.shieldMesh); }
   }
   private rootOf(e: Enemy) { return e.mech?.root ?? e.drone?.root ?? e.crawler?.root ?? e.crate; }
 
@@ -287,7 +287,9 @@ export class Game {
     m.animate(dt, sp, p.boosting || p.lungeT > 0, angDiff(p.aimYaw, p.yaw), p.turnRate);
     if ((p.boosting || p.lungeT > 0) && sp > 6) {
       m.root.updateMatrixWorld(true);
-      for (const f of m.flames) { f.getWorldPosition(v3); this.fx.thrust(v3.x, v3.y, v3.z, -p.vx * 0.2, -p.vz * 0.2); }
+      { const vl = Math.hypot(p.vx, p.vz) || 1; for (const f of m.flames) { f.getWorldPosition(v3); this.fx.thrust(v3.x, v3.y, v3.z, -p.vx * 0.2, -p.vz * 0.2, -p.vx / vl, -p.vz / vl, p.boosting ? 1 : 0.6); } }
+      // the jets blow the sand flat under the frame
+      if (p.boosting && Math.random() < 0.45) { const a = Math.random() * 6.28; this.fx.cel.emit(p.x + Math.sin(a) * 1.2, 0.3, p.z + Math.cos(a) * 1.2, Math.sin(a) * 9 - p.vx * 0.1, 0.5, Math.cos(a) * 9 - p.vz * 0.1, 0.5 + Math.random() * 0.3, 0.6, 1.8, 0xc4b09a, 0x7a6a5e, 0.55, 3, 0.1); }
       const drift = Math.abs(angDiff(Math.atan2(p.vx, p.vz), p.yaw));
       if (Math.random() < 0.5 + drift) this.fx.dust(p.x - p.vx * 0.05, p.z - p.vz * 0.05, -p.vx * 0.15, -p.vz * 0.15, 0.8 + drift * 0.6);
       [m.footL, m.footR].forEach((f, i) => { f.getWorldPosition(v3); const lf = p.lastFoot[i]; if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) > 0.7) { if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) < 3) W.marks.add(lf[0], lf[1], v3.x, v3.z, 0.34, 0.55); p.lastFoot[i] = [v3.x, v3.z]; } });
@@ -355,6 +357,7 @@ export class Game {
       if (v.t <= 0) {
         m.root.updateMatrixWorld(true); m.pod.getWorldPosition(v3);
         const side = (v.n % 2 ? 1 : -1) * (0.6 + v.n * 0.25), a = p.aimYaw + side * 0.9;
+        this.fx.launch(v3.x, v3.y, v3.z, Math.sin(a), Math.cos(a));
         this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 10, vy: 7 + Math.random() * 3, vz: Math.cos(a) * 10, life: 3.6, dmg: 60 * (1 + st.misDmg / 100) * p.dmgLv, mine: true, target: p.lock, arm: 0.22, speed: 10, turn: 4.2, trailT: 0, big: false });
         audio.play('missile', 0.7);
       }
@@ -375,7 +378,7 @@ export class Game {
       m.root.updateMatrixWorld(true);
       m.bladeTip.getWorldPosition(v3); const tx2 = v3.x, ty2 = v3.y, tz2 = v3.z;
       m.blade.parent!.getWorldPosition(v3);
-      for (let i = 1; i <= 4; i++) { const k = 0.25 + i * 0.1875; this.fx.glow.emit(v3.x + (tx2 - v3.x) * k, v3.y + (ty2 - v3.y) * k, v3.z + (tz2 - v3.z) * k, 0, 0, 0, 0.16, 0.9 - i * 0.05 + k * 0.4, 0.3, i === 4 ? 0xffffff : 0xb8f4ff, 0x3090ff, 0.85); }
+      for (let i = 1; i <= 4; i++) { const k = 0.25 + i * 0.1875, x = v3.x + (tx2 - v3.x) * k, y = v3.y + (ty2 - v3.y) * k, z = v3.z + (tz2 - v3.z) * k; this.fx.glow.emit(x, y, z, 0, 0, 0, 0.16, 0.9 - i * 0.05 + k * 0.4, 0.3, i === 4 ? 0xffffff : 0xb8f4ff, 0x3090ff, 0.85); this.fx.glow.emit(x, y, z, 0, 0, 0, 0.05, 0.42, 0.2, 0xffffff, 0xd0f8ff, 1); }
     }
     // ---- repair charges (they refill from wrecks you make)
     if (inp.repair && !p.repPrev && p.repairs >= 1 && p.repairT <= 0 && p.ap < p.maxAp) { p.repairs--; p.repairT = 2; audio.play('pickup', 0.6, 0.8); this.ev.pickup('REPAIR', 'armour restoring', '#7dff9a'); }
@@ -402,12 +405,14 @@ export class Game {
       this.damage(e, dmg, true);
       hitAny = true;
       if (!e.dead && e.kind !== 'boss' && !inert(e)) { e.stun = 0.5; const kb = p.combo === 3 ? 18 : 9; e.vx += (dx / (d || 1)) * kb; e.vz += (dz / (d || 1)) * kb; }
-      this.fx.hitStars(e.x, 2, e.z, 6); this.fx.sparks(e.x, 2, e.z, 10, 0x9ff0ff);
+      this.fx.hitStars(e.x, 2, e.z, 6); this.fx.sparks(e.x, 2, e.z, 6, 0x9ff0ff);
+      { const ta = p.aimYaw + m.slashDir * Math.PI / 2; this.fx.spray(e.x, 2, e.z, Math.sin(ta), Math.cos(ta), 14, 0xc8f4ff, 0.5); }
       // a burst of light where the blade bites
       this.fx.glow.emit(e.x, 2.2, e.z, 0, 0, 0, 0.12, 3.5, 6, 0xffffff, 0x60c0ff, 1); this.fx.flashLight(e.x, 3, e.z, 0x9ff0ff, 10, 0.22);
     }
     // the cut's arc of light
-    for (let i = 0; i < 9; i++) { const a = p.aimYaw + m.slashDir * (-1 + i / 4) * 0.9; this.fx.glow.emit(p.x + Math.sin(a) * 3, 2, p.z + Math.cos(a) * 3, 0, 0, 0, 0.14 + i * 0.008, 1.4, 0.5, 0xc0f8ff, 0x40a0ff, 0.9); }
+    this.fx.arc(p.x, 2, p.z, p.aimYaw - m.slashDir * 1.0, p.aimYaw + m.slashDir * 1.0, reach * 0.8);
+    for (let i = 0; i < 9; i++) { const a = p.aimYaw + m.slashDir * (-1 + i / 4) * 0.9; this.fx.glow.emit(p.x + Math.sin(a) * 3, 2, p.z + Math.cos(a) * 3, 0, 0, 0, 0.12 + i * 0.008, 1.0, 0.4, 0xc0f8ff, 0x40a0ff, 0.6); }
     if (hitAny) { this.shake = Math.max(this.shake, p.combo === 3 ? 0.6 : 0.35); this.hitstop = p.combo === 3 ? 0.08 : 0.04; }
   }
   hitstop = 0;
@@ -465,7 +470,7 @@ export class Game {
       if (dist < e.radius + 1.3 && dist > 0.01) { e.x += ((e.x - p.x) / dist) * (e.radius + 1.3 - dist); e.z += ((e.z - p.z) / dist) * (e.radius + 1.3 - dist); }
       if (e.kind !== 'drone') W.collide(e, e.radius);
       const root = this.rootOf(e)!; root.position.set(e.x, 0, e.z);
-      if (e.shieldMesh) { e.shieldMesh.visible = e.shield > 0; (e.shieldMesh.material as THREE.MeshBasicMaterial).opacity = 0.1 + Math.sin(this.t * 6) * 0.04; }
+      if (e.shieldMesh) { e.shieldMesh.visible = e.shield > 0; const su = (e.shieldMesh.material as THREE.ShaderMaterial).uniforms; if (su) { su.uTime.value = this.t; su.uLow.value = e.shield < (e.kind === 'boss' ? 180 : 60) ? 1 : 0; } }
       if (e.ring) e.ring.rotation.z += dt;
     }
   }
@@ -535,7 +540,7 @@ export class Game {
         const n = boss ? (e.phase ? 8 : 6) : e.mods.includes('BARRAGE') ? 6 : 2;
         e.misCd = boss ? 6 : 6.5 + this.r() * 3;
         m.root.updateMatrixWorld(true); m.pod.getWorldPosition(v3);
-        for (let i = 0; i < n; i++) { const a = toP + (i - n / 2) * 0.35; this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a + Math.PI / 2 * (i % 2 ? 1 : -1)) * 7, vy: 8, vz: Math.cos(a + Math.PI / 2 * (i % 2 ? 1 : -1)) * 7, life: 3.6, dmg: (boss ? 55 : 40) * e.dmgMul, mine: false, target: null, arm: 0.35 + i * 0.05, speed: 8, turn: 2.2, trailT: 0, big: false }); }
+        this.fx.launch(v3.x, v3.y, v3.z, Math.sin(toP), Math.cos(toP)); for (let i = 0; i < n; i++) { const a = toP + (i - n / 2) * 0.35; this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a + Math.PI / 2 * (i % 2 ? 1 : -1)) * 7, vy: 8, vz: Math.cos(a + Math.PI / 2 * (i % 2 ? 1 : -1)) * 7, life: 3.6, dmg: (boss ? 55 : 40) * e.dmgMul, mine: false, target: null, arm: 0.35 + i * 0.05, speed: 8, turn: 2.2, trailT: 0, big: false }); }
         audio.play('missile', 0.6, 0.85);
       }
       // saber lunge
@@ -618,10 +623,12 @@ export class Game {
   damage(e: Enemy, dmg: number, melee = false, mis = false) {
     if (e.dead) return;
     if (!e.aggro) this.alert(e);
+    if (e.shield > 0 && e.shieldMesh) shieldHit(e.shieldMesh, this.p.x - e.x, 1.2, this.p.z - e.z, this.t);
     if (e.shield > 0 && e.misOnly && !mis) { if (Math.random() < 0.3) { this.fx.sparks(e.x, 3, e.z, 3, 0xff8060); audio.play('hit', 0.3, 1.6); } return; }
-    if (e.shield > 0) { const s = Math.min(e.shield, dmg * (melee ? 1.5 : 1)); e.shield -= s; dmg -= s; if (e.shield <= 0) { this.fx.sparks(e.x, 2, e.z, 16, 0x80c0ff); audio.play('zap'); } if (dmg <= 0) return; }
+    if (e.shield > 0) { const s = Math.min(e.shield, dmg * (melee ? 1.5 : 1)); e.shield -= s; dmg -= s; if (e.shield <= 0) { const sc = e.shieldMesh ? ((e.shieldMesh.material as THREE.ShaderMaterial).uniforms?.uCol?.value as THREE.Color | undefined)?.getHex() ?? 0x80c0ff : 0x80c0ff; this.fx.shatter(e.x, 2, e.z, e.radius * 2.1, sc); this.fx.sparks(e.x, 2, e.z, 16, 0x80c0ff); audio.play('zap'); audio.play('fizz', 0.5, 1.4); this.shake = Math.max(this.shake, 0.3); } if (dmg <= 0) return; }
     e.hp -= dmg;
     e.mech?.hit(); e.drone?.hit(); e.crawler?.hit();
+    if (e.hp <= 0 && melee) { this.hitstop = Math.max(this.hitstop, 0.11); this.fx.hitStars(e.x, 2.2, e.z, 10); }
     if (e.hp <= 0) this.kill(e);
   }
   private kill(e: Enemy) {
@@ -645,7 +652,7 @@ export class Game {
     }
     this.kills++;
     const size = e.kind === 'boss' ? 2.6 : e.kind === 'elite' ? 1.6 : e.kind === 'crawler' ? 1.4 : e.kind === 'drone' ? 0.7 : 1.1;
-    this.fx.explode(e.x, e.kind === 'drone' ? 2.2 : 1.4, e.z, size);
+    this.fx.death(e.x, e.kind === 'drone' ? 2.2 : 1.4, e.z, size, () => { this.shake = Math.max(this.shake, 0.25 * size); });
     this.world.scorch.add(e.x, e.z, 5 * size, this.r() * 6);
     audio.play('boom', Math.min(1, 0.6 + size * 0.2), e.kind === 'drone' ? 1.3 : 1);
     this.shake = Math.max(this.shake, 0.3 * size);
@@ -752,11 +759,12 @@ export class Game {
     for (const b of this.bullets) {
       const ox = b.x, oz = b.z;
       b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt;
-      if (W.solid(b.x, b.y, b.z)) { b.life = 0; this.fx.sparks(b.x, b.y, b.z, 2, 0xffa040); this.fx.dust(b.x, b.z, 0, 0, 0.4); continue; }
+      if (W.solid(b.x, b.y, b.z)) { b.life = 0; const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, b.y, b.z, b.vx / bl, b.vz / bl); continue; }
+      if (b.life <= 0 && b.mine && Math.random() < 0.5) { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, 0.3, b.z, b.vx / bl, b.vz / bl); }
       if (b.mine) {
         for (const e of this.foes) {
           if (e.dead || Math.abs(e.z - b.z) > 6) continue;
-          if (segDist(ox, oz, b.x, b.z, e.x, e.z) < e.radius + (e.kind === 'drone' ? 0.4 : 0.2)) { this.damage(e, b.dmg); this.fx.hitStars(b.x, b.y, b.z, 2); audio.play('hit', 0.5); b.life = 0; break; }
+          if (segDist(ox, oz, b.x, b.z, e.x, e.z) < e.radius + (e.kind === 'drone' ? 0.4 : 0.2)) { this.damage(e, b.dmg); this.fx.hitStars(b.x, b.y, b.z, 2); if (e.shield <= 0 && Math.random() < 0.4) { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.spray(b.x, b.y, b.z, -b.vx / bl, -b.vz / bl, 3, 0xffd080, 1.1); } audio.play('hit', 0.5); b.life = 0; break; }
         }
       } else if (!p.dead && segDist(ox, oz, b.x, b.z, p.x, p.z) < 1.25) { this.hurtPlayer(b.dmg, b.x - b.vx, b.z - b.vz); this.fx.hitStars(b.x, b.y, b.z, 2); b.life = 0; }
       else if (this.level.hitWalker(ox, oz, b)) b.life = 0;
@@ -787,7 +795,7 @@ export class Game {
       } else { m.vy -= 6 * dt; }
       m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
       m.trailT -= dt;
-      while (m.trailT <= 0) { m.trailT += 0.016; const k = m.trailT / 0.016; this.fx.trail(m.x - m.vx * 0.016 * k, m.y - m.vy * 0.016 * k, m.z - m.vz * 0.016 * k, m.big); }
+      while (m.trailT <= 0) { m.trailT += 0.016; const k = m.trailT / 0.016; this.fx.trail(m.x - m.vx * 0.016 * k, m.y - m.vy * 0.016 * k, m.z - m.vz * 0.016 * k, m.big, m); }
       let boom = m.life <= 0 || (m.y < 3 && W.solid(m.x, m.y, m.z)) || m.y < 0.2;
       if (!m.big) {
         if (m.mine) { for (const e of this.foes) { if (e.dead || e.kind === 'crate' && !tg) continue; if (Math.hypot(e.x - m.x, e.z - m.z) < e.radius + 0.6 && m.y < 4) { boom = true; break; } } }
@@ -814,9 +822,9 @@ export class Game {
       const sc = s.mine ? 0x60c8ff : 0xff3020;
       this.fx.marks.add(s.x, 0.09, s.z, s.r * 2 * (1.4 - k * 0.4), s.r * 2 * (1.4 - k * 0.4), this.t, sc, 0.6 + k * 0.4);
       if (Math.random() < 0.5) this.fx.glow.emit(s.x, 0.2, s.z, 0, 0, 0, 0.1, 2 + k * 2, 1, sc, s.mine ? 0x2060ff : 0xff1000, 0.5 + k * 0.4);
-      if (s.mine && s.max - s.t < 0.25 && Math.random() < 0.6) this.fx.glow.emit(s.x, 6 + (s.max - s.t) * 60, s.z, 0, -90, 0, 0.08, 1.2, 0.5, 0xfff0c0, 0xff9030, 1);
+      if (s.mine && s.max - s.t < 0.45) this.fx.incoming(s.x, 2 + (s.max - s.t) * 60, s.z);
       if (s.t >= s.max) {
-        this.fx.explode(s.x, 0.6, s.z, 1.2); this.world.scorch.add(s.x, s.z, 6, this.r() * 6); audio.play('boom', 0.8);
+        if (s.mine) this.fx.column(s.x, s.z); else this.fx.explode(s.x, 0.6, s.z, 1.2); this.world.scorch.add(s.x, s.z, 6, this.r() * 6); audio.play('boom', 0.8);
         if (s.mine) { for (const e of this.foes) if (!e.dead && e.kind !== 'crate' && Math.hypot(e.x - s.x, e.z - s.z) < s.r + e.radius) this.damage(e, e.kind === 'boss' ? s.dmg * 0.4 : s.dmg, false, true); }
         else {
           if (Math.hypot(p.x - s.x, p.z - s.z) < s.r) this.hurtPlayer(s.dmg, s.x, s.z);
