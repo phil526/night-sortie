@@ -523,13 +523,14 @@ export class World {
   /** Is this point inside a wall or outcrop (for a body of radius rad)? */
   blocked(x: number, z: number, rad = 1) { return this.distAt(x, z) > -rad * 0.6 || !!this.rockAt(x, z, rad); }
   /** Push a body out of cliffs and outcrops. */
-  collide(p: { x: number; z: number }, rad: number) {
+  collide(p: { x: number; z: number }, rad: number, y = 0) {
     for (let it = 0; it < 2; it++) {
       const d = this.distAt(p.x, p.z) + rad * 0.6;
       if (d > 0) { const e = 0.5, gx = this.distAt(p.x + e, p.z) - this.distAt(p.x - e, p.z), gz = this.distAt(p.x, p.z + e) - this.distAt(p.x, p.z - e), l = Math.hypot(gx, gz) || 1; p.x -= (gx / l) * d; p.z -= (gz / l) * d; }
     }
     for (const r of this.rocks) {
       if (Math.abs(r.z - p.z) > 12) continue;
+      if (y > 0 && !r.brk && r.h < y + 0.2) continue; // hopped over it
       const dx = p.x - r.x, dz = p.z - r.z, l = Math.hypot(dx, dz), min = r.r + rad;
       if (l < min && l > 0.001) { p.x = r.x + (dx / l) * min; p.z = r.z + (dz / l) * min; }
     }
