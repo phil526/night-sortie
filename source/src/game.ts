@@ -48,6 +48,8 @@ export class Player {
   st: Record<Stat, number> = { ...STAT0 };
   lock: Enemy | null = null; lockT = 0;
   hurtDirs: { a: number; t: number }[] = [];
+  /** Per-part damage for the HUD's frame outline, 0..1. */
+  frameDmg = { head: 0, torso: 0, pack: 0, armL: 0, armR: 0, legs: 0 };
   dead = false; inv = 0; lastFoot: [number, number][] = [[0, 0], [0, 0]];
   get xpNext() { return Math.round(70 * Math.pow(this.level, 1.45)); }
   get dmgLv() { return 1 + (this.level - 1) * 0.07; }
@@ -80,7 +82,7 @@ export class Game {
   boss: Enemy | null = null; bossSeen = false; bossDead = false; checkpoint = false; cleared = false;
   sun: THREE.DirectionalLight;
   status = ''; mapOpen = false;
-  onHurt = () => {};
+  onHurt = (_dmg: number) => {};
   private r = rng(1234); private nextId = 1; private flags = new Set<string>();
   private wrecks: THREE.Object3D[] = [];
   constructor(private ev: Events, public quality: 'high' | 'low') {
@@ -251,7 +253,7 @@ export class Game {
     }
     p.boostPrev = inp.boost;
     p.boosting = wantBoost && p.boost > 0;
-    if (p.boosting) { p.boost -= 26 * dt; p.boostIdle = 0; if (p.boost <= 0) { p.boost = 0; p.overheat = 1.3; audio.play('alarm', 0.5); } }
+    if (p.boosting) { p.boost -= 26 * dt; p.boostIdle = 0; if (p.boost <= 0) { p.boost = 0; p.overheat = 1.3; audio.play('alarm', 0.5); p.mech.puff = true; } }
     else { p.boostIdle += dt; if (p.boostIdle > 0.45) p.boost = Math.min(p.boostCap, p.boost + 38 * (1 + st.boostRegen / 100) * dt); }
     p.overheat = Math.max(0, p.overheat - dt);
     // ---- movement: brisk walk, or skating on thrusters with drift
@@ -375,6 +377,7 @@ export class Game {
     p.repPrev = inp.repair;
     if (p.repairT > 0) { p.repairT -= dt; p.ap = Math.min(p.maxAp, p.ap + p.maxAp * 0.38 * (1 + st.repair / 100) * dt / 2); if (Math.random() < 0.4) this.fx.glow.emit(p.x + (Math.random() - 0.5) * 2, 0.5 + Math.random() * 2.5, p.z + (Math.random() - 0.5) * 2, 0, 2, 0, 0.5, 0.5, 0.1, 0x7dff9a, 0x40c060, 0.8); }
     p.hurtDirs = p.hurtDirs.filter(h => (h.t -= dt) > 0);
+    { const cap = (1 - p.ap / p.maxAp) * 1.8 + 0.05, fd = p.frameDmg; for (const k in fd) { const kk = k as keyof typeof fd; if (fd[kk] > cap) fd[kk] = cap; } }
     W.reveal(p.x, p.z, 34);
   }
   private slash() {
@@ -409,8 +412,13 @@ export class Game {
     if (p.dead || p.inv > 0 || this.cleared) return;
     p.ap -= dmg * (1 - Math.min(0.5, p.st.armour / 100));
     p.mech.hit();
-    p.hurtDirs.push({ a: Math.atan2(fromX - p.x, fromZ - p.z), t: 0.8 });
-    this.onHurt();
+    const ha = Math.atan2(fromX - p.x, fromZ - p.z);
+    p.hurtDirs.push({ a: ha, t: 0.8 });
+    // which part took it: front = chest or head, sides = that arm, behind = the pack; legs now and then
+    { const rel = angDiff(ha, p.yaw), k = (dmg / p.maxAp) * 2.4, fd = p.frameDmg;
+      const key: keyof typeof fd = Math.random() < 0.25 ? 'legs' : Math.abs(rel) < 0.8 ? (Math.random() < 0.35 ? 'head' : 'torso') : Math.abs(rel) > 2.3 ? 'pack' : rel > 0 ? 'armR' : 'armL';
+      fd[key] = Math.min(1, fd[key] + k); }
+    this.onHurt(dmg);
     audio.play('hit', 0.9, 0.7);
     this.shake = Math.max(this.shake, Math.min(0.6, dmg / 120));
     if (p.ap <= 0) {

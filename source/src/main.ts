@@ -13,7 +13,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons } from './buttons';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -74,7 +74,7 @@ function newGame() {
   if (game) { game.fx.clear(); }
   game = new Game(events, save.quality);
   game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
-  game.onHurt = () => { post.hurt = 1; input.rumble(0.8, 0.5, 180); };
+  game.onHurt = (dmg: number) => { post.hurt = 1; input.rumble(0.8, 0.5, 180); if (dmg >= 90) post.flash = Math.max(post.flash, 0.28); };
   input.screenToGround = (x, y) => {
     const v = new THREE.Vector3((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1, 0.5).unproject(camera);
     const d = v.sub(camera.position).normalize();
