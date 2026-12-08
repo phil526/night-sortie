@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { part, toon, tbox, box, cyl, sph, grp, glowMat, bakeRig, addRim } from './toon';
 import { unit } from './models';
-import { blob } from './textures';
+import { blob, glow } from './textures';
 /** Soft contact shadow under a unit (grounds it on the sand). */
 function contact(size: number, op = 0.55) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: blob(), color: 0x000000, transparent: true, opacity: op, depthWrite: false }));
@@ -28,7 +28,7 @@ export class Mech {
   armL!: THREE.Group; armR!: THREE.Group; foreL!: THREE.Group; foreR!: THREE.Group;
   legL!: THREE.Group; legR!: THREE.Group; shinL!: THREE.Group; shinR!: THREE.Group; footL!: THREE.Group; footR!: THREE.Group;
   muzzle = new THREE.Object3D(); pod = new THREE.Object3D(); bladeTip = new THREE.Object3D();
-  blade!: THREE.Mesh; flames: THREE.Mesh[] = []; eyes: THREE.Mesh[] = [];
+  blade!: THREE.Mesh; flames: THREE.Mesh[] = []; eyes: THREE.Mesh[] = []; halos: THREE.Sprite[] = [];
   meshes: THREE.Mesh[] = [];
   phase = 0; recoil = 0; slash = 0; slashDir = 1; flash = 0; lean = 0; bank = 0; boost = 0; dead = false;
   constructor(public kind: MechKind, scale = 1) {
@@ -136,7 +136,7 @@ export class Mech {
     this.muzzle = n('muzzle'); this.pod = n('pod'); this.bladeTip = n('bladeTip');
     // one material per frame (hit flash, burnt wrecks); glows keep their own
     const frame = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, emissive: new THREE.Color(0) });
-    addRim(frame, kind === 'kestrel' ? 0x8fb8ff : 0xffa070, kind === 'kestrel' ? 0.9 : 0.7);
+    addRim(frame, kind === 'kestrel' ? 0x8fb8ff : 0xffa070, kind === 'kestrel' ? 0.9 : 1.05);
     m.traverse(o => {
       const me = o as THREE.Mesh; if (!me.isMesh) return;
       const mats = Array.isArray(me.material) ? me.material : [me.material];
@@ -146,6 +146,14 @@ export class Mech {
       this.meshes.push(me);
     });
     this.mat = frame;
+    // visor: brighter emissive and a soft additive halo so the eye reads from the high camera
+    for (const e of this.eyes) {
+      const em = e.material as THREE.MeshStandardMaterial; if (em.emissive) em.emissiveIntensity = 3.2;
+      if (/_scope/.test(e.name)) continue;
+      const col = em.emissive ? em.emissive.getHex() : 0xff6030;
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85 }));
+      halo.scale.setScalar(kind === 'boss' ? 0.9 : 0.6); e.add(halo); this.halos.push(halo);
+    }
     // thruster flames out of the backpack nozzles (pointing back and down)
     const dir = new THREE.Vector3(0, -0.35, -0.94).normalize();
     for (const side of ['nozL', 'nozR']) {
@@ -213,6 +221,7 @@ export class Mech {
     this.dead = true;
     this.mat.color.setHex(0x2a2428); this.mat.emissive.setHex(0); this.mat.metalness = 0.1; this.mat.roughness = 0.9;
     for (const e of this.eyes) e.visible = false;
+    for (const h of this.halos) h.visible = false;
     for (const f of this.flames) f.visible = false;
     this.blade.visible = false;
     this.hips.position.y = 0.7; this.hips.rotation.set(0.5, 0, (Math.random() - 0.5) * 0.6);
@@ -223,7 +232,7 @@ export class Mech {
 
 /** A Directorate hover drone: a disc body on four rotor arms with glowing rotor rings. */
 export class Drone {
-  root = new THREE.Group(); body!: THREE.Group; rotors: THREE.Mesh[] = []; meshes: THREE.Mesh[] = []; flash = 0; eye!: THREE.Mesh;
+  root = new THREE.Group(); body!: THREE.Group; rotors: THREE.Mesh[] = []; meshes: THREE.Mesh[] = []; flash = 0; eye!: THREE.Mesh; blades: THREE.Group[] = []; beam: THREE.Mesh | null = null;
   constructor(tint = 0x3c4a6a) {
     const m = unit('drone');
     if (m) {
@@ -234,7 +243,12 @@ export class Drone {
       this.eye = eye!;
       for (const r of ['drone_rotorL', 'drone_rotorR']) {
         const at = m.getObjectByName(r)!; const ring = new THREE.Mesh(new THREE.CircleGeometry(0.28, 16), glowMat(0xff9040, 0.35)); ring.rotation.x = -Math.PI / 2; at.add(ring); this.rotors.push(ring);
+        const blades = new THREE.Group(); at.add(blades); this.blades.push(blades);
+        for (let k = 0; k < 2; k++) { const b = new THREE.Mesh(box(0.56, 0.015, 0.05), new THREE.MeshStandardMaterial({ color: 0x1a1c22, roughness: 0.5 })); b.rotation.y = k * Math.PI / 2; b.position.y = 0.03; blades.add(b); }
       }
+      // red scanning beam: a thin cone from the eye down to the sand ahead, sweeping side to side
+      const bg = new THREE.ConeGeometry(0.9, 2.6, 16, 1, true); bg.translate(0, -1.3, 0); bg.rotateX(-0.75);
+      this.beam = new THREE.Mesh(bg, glowMat(0xff3020, 0.12)); this.beam.position.set(0, 0, 0.45); this.body.add(this.beam);
       return;
     }
     this.body = grp(this.root, 0, 2.2, 0);
@@ -259,6 +273,8 @@ export class Drone {
     const fwd = vx * s + vz * c, side = vx * c - vz * s;
     this.body.rotation.x = fwd * 0.03; this.body.rotation.z = -side * 0.03;
     for (const r of this.rotors) (r.material as THREE.MeshBasicMaterial).opacity = 0.5 + Math.random() * 0.4;
+    for (let i = 0; i < this.blades.length; i++) this.blades[i].rotation.y += dt * (i ? -38 : 38);
+    if (this.beam) { this.beam.rotation.y = Math.sin(t * 1.7) * 0.6; (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.09 + Math.sin(t * 9) * 0.03; }
     if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.mat.emissive.setHex(0); }
   }
   hit() { this.mat.emissive.setHex(0xc8c0b0); this.flash = 0.06; }
@@ -266,11 +282,11 @@ export class Drone {
 
 /** A tracked artillery crawler: low hull, turret and a long gun that lobs shells. */
 export class Crawler {
-  root = new THREE.Group(); turret!: THREE.Group; barrel!: THREE.Group; meshes: THREE.Mesh[] = []; flash = 0; treads: THREE.Mesh[] = [];
+  root = new THREE.Group(); turret!: THREE.Group; barrel!: THREE.Group; meshes: THREE.Mesh[] = []; flash = 0; treads: THREE.Mesh[] = []; recoil = 0; barrelZ = 0;
   constructor() {
     const m = unit('crawler');
     if (m) {
-      this.root.add(m); this.root.add(contact(4.2, 0.6)); this.turret = m.getObjectByName('crawler_turret') as THREE.Group; this.barrel = m.getObjectByName('crawler_barrel') as THREE.Group;
+      this.root.add(m); this.root.add(contact(4.2, 0.6)); this.turret = m.getObjectByName('crawler_turret') as THREE.Group; this.barrel = m.getObjectByName('crawler_barrel') as THREE.Group; this.barrelZ = this.barrel.position.z;
       this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.4 });
       m.traverse(o => { const me = o as THREE.Mesh; if (me.isMesh) { me.material = this.mat; this.meshes.push(me); } });
       return;
@@ -287,7 +303,7 @@ export class Crawler {
     this.mat = bakeRig(this.root, new Set());
   }
   mat!: THREE.MeshStandardMaterial;
-  animate(dt: number) { if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.mat.emissive.setHex(0); } }
+  animate(dt: number) { if (this.flash > 0) { this.flash -= dt; if (this.flash <= 0) this.mat.emissive.setHex(0); } this.recoil = Math.max(0, this.recoil - dt * 2.5); this.barrel.position.z = this.barrelZ - Math.sin(Math.min(1, this.recoil) * Math.PI * 0.5) * 0.6; }
   hit() { this.mat.emissive.setHex(0xc8c0b0); this.flash = 0.06; }
   burnt() { this.mat.color.setHex(0x2a2428); }
 }

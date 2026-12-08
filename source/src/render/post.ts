@@ -6,7 +6,7 @@ const FS = `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tScene; uniform sampler2D tDepth;
-uniform float uTime, uGrain, uHurt, uFlash, uNear, uFar, uInk, uExpo;
+uniform float uTime, uGrain, uHurt, uFlash, uNear, uFar, uInk, uExpo; uniform vec3 uMood;
 uniform vec2 uRes;
 float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float lin(vec2 uv){ float z = texture2D(tDepth, uv).x * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
@@ -27,7 +27,7 @@ void main(){
   c += bl * 0.09;
   if (uInk > 0.5) { float dc = lin(uv); float e = abs(lin(uv + vec2(px.x, 0.0)) - dc) + abs(lin(uv + vec2(0.0, px.y)) - dc); c *= 1.0 - smoothstep(0.05, 0.12, e / dc) * 0.3; }
   // filmic tone map (ACES fit), then a cool moonlit grade
-  c *= uExpo;
+  c *= uExpo * uMood;
   c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
   c = pow(c, vec3(1.0 / 2.2));
   float l = dot(c, vec3(0.299, 0.587, 0.114));
@@ -56,7 +56,7 @@ export class Post {
     this.target.texture.colorSpace = THREE.LinearSRGBColorSpace;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uTime: { value: 0 }, uGrain: { value: 0.022 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 1 }, uFar: { value: 200 }, uInk: { value: 0 }, uExpo: { value: 0.95 }, uRes: { value: new THREE.Vector2(1, 1) } },
+      uniforms: { tScene: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uTime: { value: 0 }, uGrain: { value: 0.022 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 1 }, uFar: { value: 200 }, uInk: { value: 0 }, uExpo: { value: 0.95 }, uMood: { value: new THREE.Vector3(1, 1, 1) }, uRes: { value: new THREE.Vector2(1, 1) } },
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); quad.frustumCulled = false; this.sc.add(quad);
   }

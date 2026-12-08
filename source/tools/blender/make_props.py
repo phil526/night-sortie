@@ -241,6 +241,60 @@ def barrier():
     plate(root, (3.0, 0.92, 0.2), (0, 0, 0.35), 0xd8a030, bevel=0.01)
     finalize(root); return root
 
+def plate_bent(name, seed):
+    """A torn armour plate half buried in the sand."""
+    rnd = random.Random(seed)
+    bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=6, y_segments=4, size=1.0)
+    for v in bm.verts:
+        v.co.x *= 1.3; v.co.y *= 0.8
+        v.co.z = 0.25 * math.sin(v.co.x * 1.6 + seed) + (v.co.x + 1.3) * 0.18 + rnd.random() * 0.06
+    bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=0.06)
+    o = mesh_obj(name, bm)
+    for p in o.data.polygons: p.use_smooth = False
+    base = [0x8a8e94, 0x5a5e66, 0xa2452e][seed % 3]
+    paint(o, lambda v, n: (base if n.z > 0.3 else 0x2a2a2e) if rnd.random() > 0.18 else 0x3a3a3c)
+    o.rotation_euler = (0.25, 0.1, 0); return o
+
+def barrel_snap(name):
+    root = joint(name)
+    cylinder(root, 0.16, 0.2, 2.4, (0, 0, 0.18), 0x26241f, rot=(0, math.pi / 2 - 0.08, 0), seg=10)
+    cylinder(root, 0.26, 0.26, 0.4, (-1.1, 0, 0.22), 0x4a4844, rot=(0, math.pi / 2, 0), seg=10)
+    plate(root, (0.5, 0.42, 0.3), (-1.4, 0, 0.2), 0x3a3836, bevel=0.03, rot=(0.2, 0, 0.3))
+    for k in range(4): plate(root, (0.06, 0.08, 0.16), (1.2 + k * 0.05, (k - 1.5) * 0.06, 0.2 + (k % 2) * 0.05), 0x5a5856, bevel=0, rot=(0, 0.4 * k, 0.3))
+    finalize(root); return root
+
+def casings(name, seed):
+    rnd = random.Random(seed)
+    root = joint(name)
+    for k in range(14):
+        a = rnd.random() * math.tau; d = rnd.random() * 1.2
+        cylinder(root, 0.07, 0.07, 0.34, (math.cos(a) * d, math.sin(a) * d, 0.07), 0xc8a050 if k % 4 else 0x8a6a30, rot=(math.pi / 2, 0, rnd.random() * 3), seg=6, bevel=0)
+    finalize(root); return root
+
+def crater(name, seed):
+    """A blast crater: a raised, broken rim of thrown sand around a shallow dark bowl."""
+    rnd = random.Random(seed)
+    bm = bmesh.new()
+    n, rings = 28, [(0.0, -0.18), (0.55, -0.12), (0.85, 0.12), (1.0, 0.22), (1.25, 0.06), (1.6, 0.0)]
+    vs = []
+    for r, h in rings:
+        ring = []
+        for i in range(n):
+            a = i / n * math.tau; j = 1 + (rnd.random() - 0.5) * 0.16
+            ring.append(bm.verts.new((math.cos(a) * r * j, math.sin(a) * r * j, h * (0.7 + rnd.random() * 0.6) if r > 0 else h)))
+        vs.append(ring)
+    for t in range(len(vs) - 1):
+        for i in range(n): bm.faces.new((vs[t][i], vs[t][(i + 1) % n], vs[t + 1][(i + 1) % n], vs[t + 1][i]))
+    o = mesh_obj(name, bm)
+    for p in o.data.polygons: p.use_smooth = True
+    def col(v, nn):
+        r = math.hypot(v.x, v.y)
+        if r < 0.7: return lerp(hexcol(0x141214), hexcol(0x2a2420), r / 0.7)
+        if r < 1.1: return lerp(hexcol(0x4a3a30), hexcol(0x8a7a6a), (r - 0.7) / 0.4)
+        return lerp(hexcol(0x8a7a6a), hexcol(0x6a5e56), min(1, (r - 1.1) / 0.5))
+    paint(o, col)
+    return o
+
 def render(objs, path):
     scn = bpy.context.scene; scn.render.engine = 'CYCLES'; scn.cycles.samples = 24
     scn.render.resolution_x, scn.render.resolution_y = 1400, 600
@@ -260,6 +314,8 @@ if __name__ == '__main__':
     bould = [boulder('boulder%d' % i, 5 + i, 0.5 + i * 0.1) for i in range(4)]
     shr = [scrub('scrub0', 1), scrub('scrub1', 2), scrub('scrub2', 3, dead=True)]
     others = [crate(), mast(), beacon(), hull(), gatepost(), generator(), brazier(), barrier()]
+    junk = [plate_bent('plate%d' % i, i) for i in range(3)] + [barrel_snap('barrel'), casings('casings', 4), crater('crater0', 6), crater('crater1', 9)]
+    others += junk
     allo = rocks + bould + shr + others
     for o in allo: print(o.name, tri_count(o))
     export(os.path.join(ROOT, 'assets/models/ns_props.glb'), allo)
