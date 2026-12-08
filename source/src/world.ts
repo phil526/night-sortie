@@ -2,13 +2,21 @@
 // with rock outcrops for cover, side clearings, wrecks, pylons and old skid marks. Also the ground
 // queries the game uses: height, walls, line of fire, and progress along the route.
 import * as THREE from 'three';
-import { part, toon, grp, glowMat } from './render/toon';
+import { part, toon, grp, glowMat, addRim } from './render/toon';
 import { sandTex, saltTex, rockTex, blob } from './render/textures';
 import { Mech, Crawler } from './render/mechs';
+import { prop, propMesh } from './render/models';
 
 export const CELL = 2;
 export interface RoutePt { x: number; z: number; w: number }
 export interface Rock { x: number; z: number; r: number; h: number }
+/** An energy barrier across the route. keep = which side of z bodies are held on (+1 = the near side, -1 = beyond). */
+export interface Gate { z: number; x0: number; x1: number; keep: 1 | -1; closed: boolean; field: THREE.Mesh; mat: THREE.ShaderMaterial; fade: number }
+/** Named stretches of the zone, announced as the player enters them. */
+export const AREAS: [number, string, string][] = [
+  [0.0, 'THE LANDING FLATS', 'DRY SEA · SECTOR 1'], [0.2, 'RELAY RIDGE', 'DRY SEA · SECTOR 2'], [0.53, 'THE WRECK FIELD', 'WHERE THE FIRST SORTIE FELL'],
+  [0.7, 'SABLE OUTPOST', 'DIRECTORATE GARRISON'], [0.86, 'THE KILN', "CENSER'S BASIN"],
+];
 
 /** Seeded random numbers, so the zone is the same every visit. */
 export function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -30,12 +38,13 @@ export class World {
   minX = -150; maxX = 150; minZ = -800; maxZ = 70;
   nx: number; nz: number; hgt: Float32Array; dist: Float32Array;
   route: RoutePt[] = []; rocks: Rock[] = []; pockets: { x: number; z: number; r: number }[] = [];
-  marks: Marks; scorch: Decals;
+  marks: Marks; oldMarks: Marks; scorch: Decals;
   start = new THREE.Vector3(0, 0, 22);
   waypoint = new THREE.Vector3(); exit = new THREE.Vector3(0, 0, -748); bossPos = new THREE.Vector3(0, 0, -690);
   fires: { x: number; y: number; z: number; s: number }[] = [];
   beaconLight!: THREE.Mesh; exitBeam!: THREE.Mesh; exitRing!: THREE.Mesh; wpRing!: THREE.Mesh;
   explored: Uint8Array;
+  gates: Gate[] = []; outpostGate!: Gate; arenaGate!: Gate; gens: THREE.Vector3[] = []; hullAt = new THREE.Vector3();
 
   constructor(scene: THREE.Scene, quality: 'high' | 'low') {
     this.scene = scene;
@@ -47,8 +56,10 @@ export class World {
     this.buildTerrain(quality);
     this.buildRocks();
     this.marks = new Marks(scene, 7000);
+    this.oldMarks = new Marks(scene, 36000);
     this.scorch = new Decals(scene, 160);
     this.buildProps();
+    this.buildSetPieces();
     this.seedMarks();
   }
 
@@ -67,14 +78,18 @@ export class World {
       this.pockets.push({ x: p.x + nx * side * (p.w * 0.5 + rad * 0.55), z: p.z + nz * side * (p.w * 0.5 + rad * 0.55) - 4, r: rad });
     }
     this.waypoint.set(this.route[200].x, 0, this.route[200].z);
+    { const i = Math.round(0.6 * (this.route.length - 1)), p = this.route[i], q = this.route[i + 3];
+      const dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1;
+      this.hullAt.set(p.x + (dz / l) * (p.w * 0.5 + 1), Math.atan2(dx, dz), p.z - (dx / l) * (p.w * 0.5 + 1)); }
     // rock outcrops for cover, leaving a clear lane
     for (let i = 18; i < this.route.length - 50; i += 9 + Math.floor(r() * 8)) {
       if (Math.abs(i - 200) < 10) continue;
+      if (Math.hypot(this.route[i].x - this.hullAt.x, this.route[i].z - this.hullAt.z) < 30) continue;
       const p = this.route[i];
       const off = (r() < 0.5 ? -1 : 1) * (0.12 + r() * 0.26) * p.w;
       const q = this.route[i + 2], dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1;
       const rad = 2.2 + r() * Math.min(5, p.w * 0.12);
-      this.rocks.push({ x: p.x - (dz / l) * off, z: p.z + (dx / l) * off, r: rad, h: 2.2 + r() * 2.8 });
+      this.rocks.push({ x: p.x - (dz / l) * off, z: p.z + (dx / l) * off, r: rad, h: 2.6 + r() * 1.6 });
     }
   }
   private idx(i: number, j: number) { return j * this.nx + i; }
@@ -90,17 +105,25 @@ export class World {
         // wobble the cliff line so it reads as natural rock
         d += (n1(x * 0.08, z * 0.08) - 0.5) * 5 + (n2(x * 0.3, z * 0.3) - 0.5) * 1.4;
         this.dist[this.idx(i, j)] = d;
-        const top = 7 + n1(x * 0.03 + 9, z * 0.03) * 6;
-        const k = Math.max(0, Math.min(1, d / 4.5));
-        this.hgt[this.idx(i, j)] = d <= 0 ? 0 : top * (k * k * (3 - 2 * k)) + (d > 4.5 ? (n2(x * 0.15, z * 0.15) - 0.5) * 1.6 : 0);
+        // low eroded banks and rough ground at the edges (seen from high above, like the flats' rim)
+        const top = 2.6 + n1(x * 0.03 + 9, z * 0.03) * 2.2;
+        const k = Math.max(0, Math.min(1, d / 7));
+        const flat = (n2(x * 0.05, z * 0.05) - 0.5) * 0.5;
+        this.hgt[this.idx(i, j)] = d <= 0 ? 0 : top * (k * k * (3 - 2 * k)) + (d > 3 ? (n2(x * 0.15, z * 0.15) - 0.5) * 1.2 : 0) + flat * 0.4;
       }
     }
+  }
+  /** 0..1 how much this point sits in the dark scree skirt around an outcrop. */
+  private rockShade(x: number, z: number) {
+    let v = 0;
+    for (const r of this.rocks) { if (Math.abs(r.z - z) > 14) continue; const d = Math.hypot(r.x - x, r.z - z) / (r.r * 2.1); if (d < 1) v = Math.max(v, 1 - d * d); }
+    return v;
   }
   private buildTerrain(quality: 'high' | 'low') {
     // chunks along z so the camera only draws what is near
     const chunkRows = 40;
     const mat = terrainMaterial();
-    const nSalt = vnoise(21), nTone = vnoise(5);
+    const nSalt = vnoise(21), nTone = vnoise(5), nGrav = vnoise(33);
     for (let j0 = 0; j0 < this.nz - 1; j0 += chunkRows) {
       const j1 = Math.min(this.nz - 1, j0 + chunkRows);
       const rows = j1 - j0 + 1;
@@ -109,17 +132,16 @@ export class World {
       for (let jj = 0; jj < rows; jj++) for (let i = 0; i < this.nx; i++) {
         const j = j0 + jj, k = jj * this.nx + i, x = this.minX + i * CELL, z = this.maxZ - j * CELL, h = this.hgt[this.idx(i, j)], d = this.dist[this.idx(i, j)];
         pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
-        const s = Math.max(0, Math.min(1, (nSalt(x * 0.025, z * 0.025) - 0.45) * 5));
+        const s = Math.max(0, Math.min(1, (nSalt(x * 0.022, z * 0.022) * 0.8 + nSalt(x * 0.07 + 9, z * 0.07) * 0.2 - 0.33) * 2.4));
         salt[k] = s;
-        const cliff = Math.max(0, Math.min(1, d / 1.5)) * (d < 6 ? 1 : 0.55);
-        rock[k] = d > 0 ? Math.min(1, cliff * 1.2) : 0;
-        const tone = 0.88 + nTone(x * 0.05, z * 0.05) * 0.24;
-        if (d <= 0) c.setHex(0x8e8494).lerp(new THREE.Color(0x8c94ac), s).multiplyScalar(tone);
-        else if (d < 5) c.setHex(0x9c6e62).multiplyScalar(0.8 + 0.2 * tone);
-        else c.setHex(0x6a5258).multiplyScalar(tone);
-        // a painted ink line along each cliff's top lip and a dark foot where it meets the sand
-        if (d > 3.9 && d < 5.2) c.multiplyScalar(0.22);
-        else if (d > -0.8 && d < 0.6) c.multiplyScalar(0.55);
+        const nearRock = this.rockShade(x, z);
+        rock[k] = Math.max(0, Math.min(1, (d + 0.5) / 3)) * 0.8 + nearRock * 0.45 * (d <= 0 ? 1 : 0);
+        rock[k] = Math.min(1, rock[k] + Math.max(0, Math.min(1, (nGrav(x * 0.035, z * 0.035) - 0.7) * 6)) * 0.4 * (1 - s));
+        const tone = 0.9 + nTone(x * 0.02, z * 0.02) * 0.16;
+        c.setRGB(tone, tone, tone);
+        // dark rough ground around outcrops and along the banks (scree and old burns)
+        c.multiplyScalar(1 - nearRock * 0.22);
+        if (d > -1.5 && d < 1.5) c.multiplyScalar(0.93 + Math.min(1, Math.abs(d) / 1.5) * 0.07);
         col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
       }
       const index: number[] = [];
@@ -133,6 +155,7 @@ export class World {
     }
   }
   private buildRocks() {
+    if (propMesh('rock0')) return this.buildRockModels();
     const mat = toon(0xa07a6a, 0, rockTex()), top = toon(0xb89480), r = rng(41);
     const rubbleGeo = new THREE.DodecahedronGeometry(0.5, 0);
     const rubble = new THREE.InstancedMesh(rubbleGeo, toon(0x6a5050), 900); let rn = 0;
@@ -165,6 +188,42 @@ export class World {
     rubble.count = rn; shrubs.count = sn; rubble.castShadow = true;
     this.scene.add(rubble, shrubs);
   }
+  /** Blender outcrops (flat sandstone with strata and fallen slabs), boulders and scrub. */
+  private buildRockModels() {
+    const r = rng(41), nClump = vnoise(77);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
+    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
+    addRim(stone, 0x9fb0d0, 0.35);
+    for (const rk of this.rocks) {
+      const o = prop('rock' + Math.floor(r() * 4))!;
+      o.traverse(c => { const m = c as THREE.Mesh; if (m.isMesh) { m.material = stone; m.castShadow = true; m.receiveShadow = true; } });
+      o.position.set(rk.x, -0.15, rk.z); o.rotation.y = r() * 6.28; o.scale.set(rk.r * 1.05, rk.h, rk.r * 1.05);
+      this.scene.add(o);
+    }
+    const inst = (name: string, n: number, mat: THREE.Material) => { const g = propMesh(name)!.geometry; const im = new THREE.InstancedMesh(g, mat, n); im.count = 0; im.castShadow = true; im.receiveShadow = true; this.scene.add(im); return im; };
+    const bould = [0, 1, 2, 3].map(i => inst('boulder' + i, 420, stone));
+    const brush = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+    const scrubs = [0, 1, 2].map(i => inst('scrub' + i, 480, brush));
+    const put = (im: THREE.InstancedMesh, x: number, y: number, z: number, sc: number, sy = sc) => { if (im.count >= (im.instanceMatrix.count)) return; e.set(0, r() * 6.28, 0); q.setFromEuler(e); im.setMatrixAt(im.count++, m4.compose(p.set(x, y, z), q, s.set(sc, sy, sc))); };
+    // stones around each outcrop
+    for (const rk of this.rocks) for (let k = 0; k < 7; k++) {
+      const a = r() * Math.PI * 2, d = rk.r * (1.2 + r() * 0.9), sc = 0.2 + r() * 0.45;
+      put(bould[Math.floor(r() * 4)], rk.x + Math.cos(a) * d, -0.05, rk.z + Math.sin(a) * d, sc, sc * 0.8);
+    }
+    // scattered stones and dry scrub on the open ground, thicker near the banks
+    for (let i = 0; i < 9000; i++) {
+      const x = this.minX + r() * (this.maxX - this.minX), z = this.minZ + r() * (this.maxZ - this.minZ);
+      const d = this.distAt(x, z); if (d > 4 || this.rockAt(x, z, 0.8)) continue;
+      const edge = d > -4;
+      const clump = nClump(x * 0.06, z * 0.06);
+      if (!edge && clump < 0.55) continue;
+      if (edge && clump < 0.4) continue;
+      const y = this.heightAt(x, z);
+      if (r() < 0.4) { const sc = 0.15 + r() * (edge ? 0.6 : 0.3); put(bould[Math.floor(r() * 4)], x, y - 0.05, z, sc, sc * 0.7); }
+      else { const sc = 0.6 + r() * 0.9; put(scrubs[Math.floor(r() * 3)], x, y, z, sc); }
+    }
+    for (const im of [...bould, ...scrubs]) im.instanceMatrix.needsUpdate = true;
+  }
   private buildProps() {
     const r = rng(77);
     // wrecks of an earlier battle: frames and crawlers, some still burning
@@ -181,7 +240,7 @@ export class World {
     const poleM = toon(0x34323a);
     let prev: THREE.Vector3 | null = null;
     const cable: number[] = [];
-    for (let i = 6; i < this.route.length - 30; i += 7) {
+    for (let i = 6; i < 0; i += 7) { // pylons removed: their cables read as glitch lines from the high camera
       const p = this.route[i], off = p.w * 0.36 * (Math.sin(i * 0.05) > 0 ? 1 : -1) * 0.9;
       const q = this.route[i + 1], dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1;
       const x = p.x - (dz / l) * off, z = p.z + (dx / l) * off;
@@ -204,9 +263,10 @@ export class World {
     // relay beacon (checkpoint)
     const w = this.waypoint;
     const tower = grp(this.scene, w.x + 7, 0, w.z);
-    tower.add(part(new THREE.CylinderGeometry(0.35, 0.7, 7, 6), toon(0x4a5260), 0.07)).position.y = 3.5;
-    tower.add(part(new THREE.BoxGeometry(1.6, 0.8, 1.6), toon(0xd8682a), 0.06)).position.y = 7.2;
-    this.beaconLight = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), glowMat(0x60ffb0, 1)); this.beaconLight.position.y = 8; tower.add(this.beaconLight);
+    const mast = prop('mast');
+    if (mast) tower.add(mast);
+    else { tower.add(part(new THREE.CylinderGeometry(0.35, 0.7, 7, 6), toon(0x4a5260), 0.07)).position.y = 3.5; tower.add(part(new THREE.BoxGeometry(1.6, 0.8, 1.6), toon(0xd8682a), 0.06)).position.y = 7.2; }
+    this.beaconLight = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), glowMat(0x60ffb0, 1)); this.beaconLight.position.y = 8.6; tower.add(this.beaconLight);
     this.wpRing = new THREE.Mesh(new THREE.RingGeometry(4.2, 4.8, 40), glowMat(0x60ffb0, 0.35)); this.wpRing.rotation.x = -Math.PI / 2; this.wpRing.position.set(w.x, 0.06, w.z); this.scene.add(this.wpRing);
     // extraction beacon at the far end
     const ex = this.exit;
@@ -214,17 +274,66 @@ export class World {
     this.exitBeam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.6, 40, 20, 1, true), glowMat(0xffc040, 0.0)); this.exitBeam.position.set(ex.x, 20, ex.z); this.scene.add(this.exitBeam);
     for (const s of [-1, 1]) { const pl = grp(this.scene, ex.x + s * 5.5, 0, ex.z); pl.add(part(new THREE.BoxGeometry(1, 3, 1), toon(0x4a5260), 0.06)).position.y = 1.5; const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), glowMat(0xffc040, 1)); lamp.position.y = 3.2; pl.add(lamp); }
   }
+  /** Route index nearest a z. */
+  private idxAtZ(z: number) { let bi = 0, bd = 1e9; for (let i = 0; i < this.route.length; i++) { const d = Math.abs(this.route[i].z - z); if (d < bd) { bd = d; bi = i; } } return bi; }
+  /** Across-route extent at z (where the floor is open), scanning out from the route centre. */
+  private spanAt(z: number) { const p = this.route[this.idxAtZ(z)]; let x0 = p.x, x1 = p.x; while (x0 > this.minX + 2 && this.distAt(x0 - 1, z) < 0.5) x0--; while (x1 < this.maxX - 2 && this.distAt(x1 + 1, z) < 0.5) x1++; return [x0, x1, p.x] as const; }
+  private makeGate(z: number, keep: 1 | -1, col: number): Gate {
+    const [x0, x1] = this.spanAt(z), w = x1 - x0 + 3, cx = (x0 + x1) / 2;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color(col) }, uA: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform float uT, uA; uniform vec3 uC; varying vec2 vUv; void main(){ float band = 0.5 + 0.5 * sin(vUv.y * 40.0 - uT * 6.0); float sweep = smoothstep(0.92, 1.0, sin(vUv.x * 9.0 + uT * 2.5)); float edge = pow(1.0 - vUv.y, 3.0); float a = (0.12 + band * 0.1 + sweep * 0.35 + edge * 0.5) * (1.0 - smoothstep(0.75, 1.0, vUv.y)); gl_FragColor = vec4(uC * (0.55 + sweep * 1.2) * a * uA, 1.0); }',
+    });
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(w, 5), mat); field.position.set(cx, 2.5, z); this.scene.add(field);
+    for (const x of [x0 - 1, x1 + 1]) { const gp = prop('gatepost'); if (gp) { gp.position.set(x, this.heightAt(x, z), z); this.scene.add(gp); } }
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.5), glowMat(col, 0.5)); line.rotation.x = -Math.PI / 2; line.position.set(cx, 0.08, z); field.userData.line = line; this.scene.add(line);
+    const g: Gate = { z, x0, x1, keep, closed: true, field, mat, fade: 1 }; this.gates.push(g); return g;
+  }
+  /** The zone's landmarks: the fallen carrier, the Directorate outpost and its barrier, the Censer's basin. */
+  private buildSetPieces() {
+    const r = rng(91);
+    // the crashed carrier in the wreck field, lying along the left bank
+    { const x = this.hullAt.x, z = this.hullAt.z, ang = this.hullAt.y; this.hullAt.y = 0;
+      const h = prop('hull');
+      if (h) { h.position.set(x, -1.1, z); h.rotation.order = 'YXZ'; h.rotation.set(0.3, ang + Math.PI / 2 + 0.25, -0.05); this.scene.add(h);
+        const yaw = h.rotation.y; for (let k = -12; k <= 14; k += 4.5) this.rocks.push({ x: x + Math.cos(yaw) * k, z: z - Math.sin(yaw) * k, r: 3.8, h: 6 });
+        for (const k of [-12.8, -10, 6, 10]) this.fires.push({ x: x + Math.cos(yaw) * k, y: 2 + r() * 2, z: z - Math.sin(yaw) * k, s: 1.2 });
+        for (let k = 0; k < 10; k++) this.scorch.add(x + (r() - 0.5) * 30, z + (r() - 0.5) * 16, 3 + r() * 5, r() * 6);
+      }
+    }
+    // the Sable outpost: a barrier across the narrows, fed by two generators on the near side
+    { const gz = this.route[Math.round(0.76 * (this.route.length - 1))].z;
+      this.outpostGate = this.makeGate(gz, 1, 0xff3a28);
+      const [x0, x1, cx] = this.spanAt(gz + 12);
+      for (const f of [0.18, 0.82]) this.gens.push(new THREE.Vector3(x0 + (x1 - x0) * f, 0, gz + 10 + r() * 4));
+      // barricade lines and floodlights in front of the barrier
+      for (let k = 0; k < 7; k++) { const b = prop('barrier'); if (!b) break; const x = cx + (k - 3) * 4.2 + (r() - 0.5), z = gz + 22 + (k % 2) * 1.5; if (this.distAt(x, z) > -2) continue; b.position.set(x, 0, z); b.rotation.y = (r() - 0.5) * 0.4; this.scene.add(b); this.rocks.push({ x, z, r: 1.1, h: 1.3 }); }
+      for (const s of [-1, 1]) { const m = prop('mast'); if (m) { m.position.set(cx + s * 9, 0, gz - 6); m.scale.setScalar(0.9); this.scene.add(m); this.rocks.push({ x: cx + s * 9, z: gz - 6, r: 1, h: 7 }); } }
+    }
+    // the Kiln: braziers ring the commander's basin; the way back seals once the fight starts
+    { const b = this.bossPos;
+      for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; const x = b.x + Math.cos(a) * 22, z = b.z + Math.sin(a) * 15; if (this.distAt(x, z) > -1.5) continue; const o = prop('brazier'); if (!o) break; o.position.set(x, 0, z); this.scene.add(o); this.fires.push({ x, y: 3.7, z, s: 0.55 }); this.rocks.push({ x, z, r: 0.8, h: 3.8 }); }
+      this.arenaGate = this.makeGate(b.z + 30, -1, 0xff7a20); this.arenaGate.closed = false; this.arenaGate.fade = 0;
+    }
+  }
   /** Old boost-skid loops on the sand, like a battle has already raged here. */
   private seedMarks() {
     const r = rng(5);
-    for (let n = 0; n < 60; n++) {
+    for (let n = 0; n < 70; n++) { const p = this.route[Math.floor(r() * (this.route.length - 10))]; const x = p.x + (r() - 0.5) * p.w * 0.8, z = p.z + (r() - 0.5) * 8; if (this.distAt(x, z) < -2) this.scorch.add(x, z, 1.6 + r() * 2.6, r() * 6); }
+    for (let n = 0; n < 170; n++) {
       const k = Math.floor(r() * (this.route.length - 20)), p = this.route[k];
-      let x = p.x + (r() - 0.5) * p.w * 0.8, z = p.z + (r() - 0.5) * 10, a = r() * 6.28, turn = (r() - 0.5) * 0.12;
-      for (let s = 0; s < 40 + r() * 60; s++) {
-        const nx = x + Math.sin(a) * 1.2, nz = z + Math.cos(a) * 1.2;
+      let x = p.x + (r() - 0.5) * p.w * 0.8, z = p.z + (r() - 0.5) * 10, a = r() * 6.28, turn = (r() - 0.5) * 0.22;
+      const len = Math.floor(25 + r() * 45), gap = 0.35 + r() * 0.3, str = 0.5 + r() * 0.5;
+      for (let s = 0; s < len; s++) {
+        const nx = x + Math.sin(a) * 1.1, nz = z + Math.cos(a) * 1.1;
         if (this.distAt(nx, nz) > -1 || this.rockAt(nx, nz, 0.5)) break;
-        for (const side of [-0.45, 0.45]) this.marks.add(x + Math.cos(a) * side, z - Math.sin(a) * side, nx + Math.cos(a) * side, nz - Math.sin(a) * side, 0.32, 0.35);
-        x = nx; z = nz; a += turn; turn += (r() - 0.5) * 0.02;
+        const f = Math.sin(Math.PI * (s + 0.5) / len) * str * (0.75 + r() * 0.25);
+        for (const side of [-gap, gap]) {
+          const sx = Math.cos(a), sz = -Math.sin(a), j = (r() - 0.5) * 0.06;
+          this.oldMarks.add(x + sx * (side + j), z + sz * (side + j), nx + sx * side, nz + sz * side, 0.26 + f * 0.3 + r() * 0.1, 0.5 * f, 0.02);
+        }
+        x = nx; z = nz; a += turn; turn += (r() - 0.5) * 0.04;
       }
     }
   }
@@ -253,10 +362,16 @@ export class World {
       const dx = p.x - r.x, dz = p.z - r.z, l = Math.hypot(dx, dz), min = r.r + rad;
       if (l < min && l > 0.001) { p.x = r.x + (dx / l) * min; p.z = r.z + (dz / l) * min; }
     }
+    for (const g of this.gates) {
+      if (!g.closed || p.x < g.x0 - 2 || p.x > g.x1 + 2) continue;
+      if (g.keep > 0 && p.z < g.z + rad && p.z > g.z - 4) p.z = g.z + rad;
+      if (g.keep < 0 && p.z > g.z - rad && p.z < g.z + 4) p.z = g.z - rad;
+    }
   }
   /** Does a shot at height y hit the scenery here? */
   solid(x: number, y: number, z: number) {
     if (this.heightAt(x, z) > y) return true;
+    for (const g of this.gates) if (g.closed && y < 5 && x > g.x0 && x < g.x1 && Math.abs(z - g.z) < 0.6) return true;
     const r = this.rockAt(x, z, 0); return !!r && y < r.h;
   }
   /** Clear line of fire between two points (at shoulder height)? */
@@ -280,32 +395,61 @@ export class World {
 }
 
 // ------------------------------------------------------------------ terrain material
-function terrainMaterial(): THREE.MeshToonMaterial {
-  const m = new THREE.MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: terrainRamp() });
+// Lit ground: cracked salt flat, rippled sand and rough grit blended by weights per vertex, each with its
+// own normal map in world space (so the moon rakes across the cracks and ripples), plus large soft
+// variation so the tiling never shows from the high camera.
+import saltA from '../assets/tex/salt_a.jpg';
+import saltN from '../assets/tex/salt_n.jpg';
+import sandA from '../assets/tex/sand_a.jpg';
+import sandN from '../assets/tex/sand_n.jpg';
+import gritA from '../assets/tex/grit_a.jpg';
+import gritN from '../assets/tex/grit_n.jpg';
+import macroA from '../assets/tex/macro_a.jpg';
+function tex(url: string, srgb: boolean) {
+  const t = new THREE.TextureLoader().load(url);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  return t;
+}
+function terrainMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0 });
+  const U = { tMacro: { value: tex(macroA, true) }, tSaltA: { value: tex(saltA, true) }, tSaltN: { value: tex(saltN, false) }, tSandA: { value: tex(sandA, true) }, tSandN: { value: tex(sandN, false) }, tGritA: { value: tex(gritA, true) }, tGritN: { value: tex(gritN, false) }, tVar: { value: blob() } };
   m.onBeforeCompile = sh => {
-    sh.uniforms.tSand = { value: sandTex() }; sh.uniforms.tSalt = { value: saltTex() }; sh.uniforms.tRock = { value: rockTex() };
+    Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aSalt; attribute float aRock; varying float vSalt; varying float vRock; varying vec3 vWP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSalt = aSalt; vRock = aRock; vWP = (modelMatrix * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tSand; uniform sampler2D tSalt; uniform sampler2D tRock; varying float vSalt; varying float vRock; varying vec3 vWP;')
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D tMacro, tSaltA, tSaltN, tSandA, tSandN, tGritA, tGritN; varying float vSalt; varying float vRock; varying vec3 vWP;
+        vec3 gW; vec3 gN;
+        // two rotated samples of a tile, blended, to hide repeats
+        vec4 tri(sampler2D t, vec2 uv) { vec2 r = mat2(0.8, -0.6, 0.6, 0.8) * uv * 0.73 + 0.37; return mix(texture2D(t, uv), texture2D(t, r), 0.35); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec3 sd = texture2D(tSand, vWP.xz / 15.0).rgb;
-        vec3 st = texture2D(tSalt, vWP.xz / 20.0).rgb;
-        vec3 rk = texture2D(tRock, vec2((vWP.x + vWP.z) * 0.04, vWP.y * 0.09)).rgb;
-        vec3 det = mix(mix(sd, st, vSalt), rk, vRock);
-        diffuseColor.rgb *= det * 1.05;`);
+        {
+          vec2 uS = vWP.xz / 26.0, uD = vWP.xz / 11.0, uG = vWP.xz / 8.0;
+          float wSalt = vSalt * (1.0 - vRock), wRock = vRock, wSand = (1.0 - vSalt) * (1.0 - vRock);
+          vec2 uS2 = mat2(0.6, -0.8, 0.8, 0.6) * vWP.xz / 17.0;
+          float big = smoothstep(0.35, 0.65, texture2D(tMacro, vWP.xz / 260.0 + 0.3).g);
+          vec3 sa = mix(texture2D(tSaltA, uS).rgb, texture2D(tSaltA, uS2).rgb, big);
+          sa = mix(vec3(dot(sa, vec3(0.33))), sa, 0.55) * 0.8;
+          { float lu = dot(sa, vec3(0.33)); sa *= mix(0.45, 1.05, smoothstep(0.18, 0.5, lu)); }
+          vec3 a = sa * wSalt + tri(tSandA, uD).rgb * wSand + tri(tGritA, uG).rgb * 1.15 * wRock;
+          a *= mix(vec3(0.8), texture2D(tMacro, vWP.xz / 140.0).rgb * 1.25, 0.5);
+          vec3 n = (mix(texture2D(tSaltN, uS).rgb, texture2D(tSaltN, uS2).rgb, big) * 2.0 - 1.0) * wSalt + ((tri(tSandN, uD).rgb * 2.0 - 1.0) - vec3(-0.005, -0.179, 0.0)) * vec3(0.7, 0.7, 1.0) * wSand + (tri(tGritN, uG).rgb * 2.0 - 1.0) * vec3(0.35, 0.35, 1.0) * wRock;
+          gN = n;
+          diffuseColor.rgb *= a * 0.82;
+        }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec3 nw = normalize((inverse(viewMatrix) * vec4(normal, 0.0)).xyz);
+          vec3 T = normalize(vec3(1.0, 0.0, 0.0) - nw * nw.x), B = normalize(cross(T, nw));
+          vec3 pn = normalize(T * gN.x * 1.0 - B * gN.y * 1.0 + nw * max(0.2, gN.z));
+          normal = normalize((viewMatrix * vec4(pn, 0.0)).xyz);
+        }`);
   };
   return m;
 }
-let tRamp: THREE.DataTexture | null = null;
-function terrainRamp() {
-  if (tRamp) return tRamp;
-  const d = new Uint8Array([110, 110, 110, 255, 175, 175, 175, 255, 235, 235, 235, 255, 255, 255, 255, 255]);
-  tRamp = new THREE.DataTexture(d, 4, 1, THREE.RGBAFormat); tRamp.minFilter = tRamp.magFilter = THREE.NearestFilter; tRamp.needsUpdate = true;
-  return tRamp;
-}
-
 // ------------------------------------------------------------------ skid marks (ring buffer of thin quads)
 export class Marks {
   private geo: THREE.BufferGeometry; private pos: Float32Array; private col: Float32Array; private n = 0;
@@ -314,14 +458,14 @@ export class Marks {
     const idx = new Uint32Array(max * 6); for (let i = 0; i < max; i++) { const b = i * 4; idx.set([b, b + 1, b + 2, b + 2, b + 1, b + 3], i * 6); }
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4)); this.geo.setIndex(new THREE.BufferAttribute(idx, 1));
-    const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
     m.frustumCulled = false; m.renderOrder = 1; scene.add(m);
   }
-  add(x0: number, z0: number, x1: number, z1: number, w: number, a: number) {
+  add(x0: number, z0: number, x1: number, z1: number, w: number, a: number, c = 0.03) {
     const i = this.n % this.max; this.n++;
     const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * w * 0.5, nz = (dx / l) * w * 0.5, y = 0.04;
     this.pos.set([x0 + nx, y, z0 + nz, x0 - nx, y, z0 - nz, x1 + nx, y, z1 + nz, x1 - nx, y, z1 - nz], i * 12);
-    for (let k = 0; k < 4; k++) this.col.set([0.06, 0.05, 0.08, a], (i * 4 + k) * 4);
+    for (let k = 0; k < 4; k++) this.col.set([c, c, c * 1.15, Math.min(1, a * 1.3)], (i * 4 + k) * 4);
     (this.geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true; (this.geo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
   }
 }

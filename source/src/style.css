@@ -73,12 +73,12 @@ body.touch #feed { top: 172px; }
 #reticle circle { fill: none; stroke: var(--or); stroke-width: 5; stroke-dasharray: 70 40 30 112; }
 #reticle.r1 i { border-color: #8ab8ff; } #reticle.r2 i, #reticle.r3 i { border-color: var(--gold); }
 @keyframes spin { to { transform: rotate(360deg); } }
-#radio { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translate(-50%, 20px); display: flex; gap: 10px; width: min(560px, 50vw); padding: 8px; border: 1px solid rgba(191,239,255,.5); background: rgba(4,8,14,.85); opacity: 0; transition: opacity .25s, transform .25s; }
-#radio.on { opacity: 1; transform: translate(-50%, 0); }
+#radio { position: absolute; left: max(16px, env(safe-area-inset-left)); top: 74px; transform: translate(-12px, 0); display: flex; gap: 8px; width: min(380px, 34vw); padding: 6px 8px 6px 6px; border-left: 2px solid rgba(191,239,255,.6); background: linear-gradient(90deg, rgba(4,8,14,.72), rgba(4,8,14,.2)); opacity: 0; transition: opacity .25s, transform .25s; }
+#radio.on { opacity: 1; transform: translate(0, 0); }
 #radio.kroll { border-color: rgba(255,80,100,.7); } #radio.mira { border-color: rgba(255,154,60,.7); }
-#radioface { width: 56px; height: 65px; object-fit: cover; flex: none; }
+#radioface { width: 40px; height: 46px; object-fit: cover; flex: none; }
 #radiowho { font-size: 10px; letter-spacing: 3px; color: var(--or); } #radio.kroll #radiowho { color: #ff6080; } #radio.okafor #radiowho { color: #7dff9a; }
-#radio p { margin: 3px 0 0; font: 14px/1.35 var(--mono); color: #e8f4f0; }
+#radio p { margin: 2px 0 0; font: 12px/1.35 var(--mono); color: #e8f4f0; }
 #pausebtn { position: absolute; right: max(204px, calc(env(safe-area-inset-right) + 204px)); top: 12px; width: 40px; height: 40px; display: none; align-items: center; justify-content: center; border: 1px solid rgba(191,239,255,.5); background: rgba(4,8,14,.6); font: 700 16px var(--sans); color: var(--cy); pointer-events: auto; cursor: pointer; }
 @media (pointer: coarse) { #pausebtn { display: flex; } }
 #banner { display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; opacity: 0; z-index: 5; }

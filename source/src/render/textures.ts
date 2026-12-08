@@ -126,3 +126,24 @@ export const rockTex = () => canvasTex('rock', 256, (g, s) => {
   while (y < s) { const h = 6 + r() * 22; g.fillStyle = `rgba(${r() < 0.5 ? '255,255,255' : '40,30,40'},${0.06 + r() * 0.14})`; g.fillRect(0, y, s, h); g.fillStyle = 'rgba(30,20,30,0.35)'; g.fillRect(0, y + h - 1.5, s, 1.5); y += h; }
   for (let i = 0; i < 40; i++) { g.strokeStyle = 'rgba(30,20,30,0.3)'; g.lineWidth = 1.2; g.beginPath(); const x = r() * s; g.moveTo(x, 0); g.lineTo(x + (r() - 0.5) * 30, s); g.stroke(); }
 }, true);
+
+let tSoft: THREE.CanvasTexture | null = null;
+/** A soft, lumpy smoke puff (lit a little from the upper left, like moonlit smoke). */
+export function softPuff() {
+  if (tSoft) return tSoft;
+  const n = 128, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d')!;
+  let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 22; i++) {
+    const a = r() * 6.28, d = r() * 26, x = n / 2 + Math.cos(a) * d, y = n / 2 + Math.sin(a) * d, rad = 18 + r() * 22;
+    const gr = g.createRadialGradient(x - rad * 0.25, y - rad * 0.25, 0, x, y, rad);
+    const l = 225 + Math.floor(r() * 30);
+    gr.addColorStop(0, `rgba(${l},${l},${l},0.34)`); gr.addColorStop(0.6, `rgba(${l - 40},${l - 38},${l - 30},0.16)`); gr.addColorStop(1, 'rgba(160,160,170,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 6.29); g.fill();
+  }
+  // fade the edge so no square shows
+  const im = g.getImageData(0, 0, n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const d = Math.hypot(x - n / 2, y - n / 2) / (n / 2); const k = Math.max(0, Math.min(1, (1 - d) * 2.2)); im.data[(y * n + x) * 4 + 3] *= k; }
+  g.putImageData(im, 0, 0);
+  tSoft = new THREE.CanvasTexture(c); tSoft.colorSpace = THREE.NoColorSpace;
+  return tSoft;
+}

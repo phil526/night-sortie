@@ -1,0 +1,254 @@
+# Builds the frames (KESTREL, GRAUL, ace GRAUL, CENSER), the HORNET drone and the MULE crawler from the
+# ChatGPT model sheets (art/sheets/01, 02). Joint objects carry the names and pivots the game animates.
+# Run: /tmp/bvenv/bin/python tools/blender/make_mechs.py [--render]
+import sys, os, math
+sys.path.insert(0, os.path.dirname(__file__))
+import bpy
+from ns_kit import *
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
+def B(x, y, z): return (x, -z, y)            # three.js (x, y, z) -> Blender
+def S(w, h, d): return (w, d, h)             # three.js size -> Blender size
+
+def P(par, w, h, d, x, y, z, col, taper=(1, 1), bevel=0.03, rot=(0, 0, 0), top=(0, 0), seg=1):
+    # taper/top in three terms: taper=(x, z) scale of the top; top=(x, z) shift of the top
+    return plate(par, S(w, h, d), B(x, y, z), col, taper=(taper[0], taper[1]), bevel=bevel, rot=(rot[0], -rot[2], rot[1]), top_off=(top[0], -top[1]), seg=seg)
+def CY(par, r0, r1, h, x, y, z, col, rot=(0, 0, 0), seg=12):
+    # cylinder along three's Y unless rotated; rot in three terms
+    return cylinder(par, r0, r1, h, B(x, y, z), col, rot=(rot[0], -rot[2], rot[1]), seg=seg)
+KIND = ['']
+def J(name, par, x, y, z): return joint(KIND[0] + '_' + name if par is not None else name, par, B(x, y, z))
+def E(name, par, x, y, z, rot=(0, 0, 0)): return empty(KIND[0] + '_' + name, par, B(x, y, z), (rot[0], -rot[2], rot[1]))
+
+PAL = {
+    'kestrel': dict(main=0xd6d1c2, second=0x4b5361, trim=0xd8662a, joint=0x24272e, eye=0x7dff9a),
+    'graul':   dict(main=0xa2452e, second=0x3a3836, trim=0xc89a50, joint=0x26241f, eye=0xffa040),
+    'elite':   dict(main=0x6e1a26, second=0x262428, trim=0xe0b848, joint=0x18161a, eye=0xff4060),
+    'boss':    dict(main=0x7c1d28, second=0x1d1b20, trim=0xc9a052, joint=0x141216, eye=0xff5030),
+}
+
+def frame(kind):
+    KIND[0] = kind
+    c = PAL[kind]; M, S2, T, K = c['main'], c['second'], c['trim'], c['joint']
+    heavy = kind != 'kestrel'
+    root = J(kind, None, 0, 0, 0)
+    hips = J('hips', root, 0, 1.38, 0)
+    P(hips, 0.6, 0.3, 0.42, 0, 0, 0, S2, taper=(1.12, 1))
+    P(hips, 0.28, 0.36, 0.1, 0, -0.14, 0.23, M, taper=(0.7, 1), rot=(0.12, 0, 0))
+    if not heavy: P(hips, 0.12, 0.2, 0.04, 0, -0.1, 0.29, T)
+    for s in (-1, 1):
+        P(hips, 0.2, 0.44, 0.36, s * 0.38, -0.14, 0, M, taper=(0.8, 0.9), rot=(0, 0, s * 0.18))
+        P(hips, 0.04, 0.3, 0.2, s * 0.49, -0.16, 0.02, S2, rot=(0, 0, s * 0.18))
+    P(hips, 0.36, 0.3, 0.12, 0, -0.08, -0.24, S2)
+    torso = J('torso', hips, 0, 0.18, 0)
+    P(torso, 0.44, 0.3, 0.34, 0, 0.12, 0, K, taper=(1.3, 1.2))
+    for i in range(3): P(torso, 0.5 - i * 0.02, 0.05, 0.36, 0, 0.04 + i * 0.08, 0, K, bevel=0.015)
+    if kind == 'kestrel':
+        P(torso, 0.9, 0.52, 0.56, 0, 0.56, 0, M, taper=(0.86, 0.92))
+        P(torso, 0.4, 0.4, 0.1, 0, 0.54, 0.27, S2, taper=(0.8, 1))
+        P(torso, 0.24, 0.16, 0.08, 0, 0.36, 0.3, T, taper=(0.7, 1))
+        for s in (-1, 1):
+            P(torso, 0.2, 0.14, 0.1, s * 0.3, 0.66, 0.26, S2)
+            for k in range(3): P(torso, 0.16, 0.015, 0.02, s * 0.3, 0.62 + k * 0.04, 0.31, K, bevel=0)
+            P(torso, 0.12, 0.3, 0.3, s * 0.42, 0.5, 0, M, taper=(0.8, 0.9))
+        P(torso, 0.36, 0.1, 0.4, 0, 0.86, 0, M, taper=(0.8, 0.85))
+    elif kind == 'boss':
+        P(torso, 1.1, 0.64, 0.74, 0, 0.56, 0, M, taper=(0.82, 0.9))
+        P(torso, 0.5, 0.36, 0.1, 0, 0.6, 0.36, S2)
+        P(torso, 0.56, 0.08, 0.12, 0, 0.84, 0.34, T)
+        P(torso, 0.3, 1.3, 0.05, 0, -0.35, 0.42, M, taper=(1, 1))   # tabard banner hanging over the hips
+        P(torso, 0.34, 0.06, 0.06, 0, 0.28, 0.43, T)
+        P(torso, 0.04, 1.2, 0.06, -0.15, -0.35, 0.44, T); P(torso, 0.04, 1.2, 0.06, 0.15, -0.35, 0.44, T)
+    else:
+        P(torso, 1.0, 0.6, 0.68, 0, 0.52, 0.04, M, taper=(0.84, 0.86), top=(0, 0.06))
+        P(torso, 0.6, 0.14, 0.1, 0, 0.58, 0.38, T if kind == 'elite' else S2)
+        for s in (-1, 1): P(torso, 0.18, 0.24, 0.12, s * 0.3, 0.4, 0.36, S2)
+    # backpack + thrusters
+    pk = (0.74, 0.54, 0.36) if not heavy else (0.8, 0.5, 0.36)
+    P(torso, pk[0], pk[1], pk[2], 0, 0.56, -0.42 - (0.06 if heavy else 0), S2, taper=(0.86, 0.9))
+    P(torso, pk[0] * 0.7, 0.1, 0.2, 0, 0.86, -0.42, K)
+    for s in (-1, 1):
+        noz = J('noz' + ('L' if s < 0 else 'R'), torso, s * 0.22, 0.38, -0.62 - (0.06 if heavy else 0))
+        CY(noz, 0.12, 0.17, 0.26, 0, 0, 0, K, rot=(-1.93, 0, 0), seg=14)
+        CY(noz, 0.105, 0.105, 0.02, 0, -0.045, -0.125, 0x60c8ff if kind == 'kestrel' else 0xff8040, rot=(-1.93, 0, 0), seg=14)
+        E('flame' + ('L' if s < 0 else 'R'), noz, 0, -0.08, -0.12, rot=(-1.1 + math.pi, 0, 0))
+    # head
+    head = J('head', torso, 0, 0.92, 0.02)
+    if kind == 'kestrel':
+        P(head, 0.28, 0.24, 0.3, 0, 0.12, 0, M, taper=(0.78, 0.8))
+        P(head, 0.22, 0.1, 0.1, 0, 0.04, 0.15, S2, taper=(0.8, 1))
+        P(head, 0.24, 0.08, 0.06, 0, 0.15, 0.15, K)
+        for s in (-1, 1):
+            g = glow(head, KIND[0] + '_eye' + ('L' if s < 0 else 'R'), S(0.08, 0.03, 0.02), B(s * 0.06, 0.155, 0.185), c['eye'], rot=(0, 0, s * -0.2))
+            P(head, 0.06, 0.16, 0.2, s * 0.16, 0.12, 0, M, taper=(0.8, 0.8))
+        P(head, 0.08, 0.06, 0.28, 0, 0.27, -0.02, M)
+        ant = P(head, 0.04, 0.52, 0.08, -0.1, 0.46, -0.06, M, taper=(0.25, 0.4), rot=(-0.55, 0, 0.32))
+    else:
+        bs = 0.24 if kind != 'boss' else 0.26
+        ico(head, bs, B(0, 0.14, 0), M, scale=(1.08, 1.02, 0.95), sub=2)
+        CY(head, bs * 1.02, bs * 1.02, 0.1, 0, 0.15, 0.02, K, seg=16)
+        glow(head, KIND[0] + '_eye', S(0.34 if kind != 'boss' else 0.3, 0.06, 0.05), B(0, 0.15, 0.22), c['eye'])
+        for s in (-1, 1): CY(head, 0.035, 0.05, 0.2, s * 0.18, 0.04, 0.1, K, rot=(0.9, 0, 0), seg=6)
+        if kind == 'elite': P(head, 0.06, 0.4, 0.26, 0, 0.42, -0.04, T, taper=(0.3, 0.4), rot=(-0.35, 0, 0))
+        if kind == 'boss':
+            P(head, 0.1, 0.36, 0.3, 0, 0.42, 0, M, taper=(0.4, 0.5))
+            P(head, 0.06, 0.2, 0.1, 0, 0.62, 0.02, T, taper=(0.2, 0.4))
+    # shoulders and arms
+    for s, nm in ((-1, 'L'), (1, 'R')):
+        arm = J('arm' + nm, torso, s * (0.66 if heavy else 0.6), 0.7, 0)
+        if kind == 'kestrel':
+            P(arm, 0.44, 0.38, 0.5, s * 0.1, 0.1, 0, M, taper=(0.78, 0.86))
+            P(arm, 0.05, 0.26, 0.36, s * 0.33, 0.06, 0, T, taper=(1, 0.8))
+            P(arm, 0.46, 0.06, 0.22, s * 0.1, -0.1, 0.2, T)
+        elif kind == 'boss':
+            # censer bowl: a wide open dish with an ember glow and a spire
+            CY(arm, 0.34, 0.22, 0.26, s * 0.12, 0.16, 0, M, seg=16)
+            CY(arm, 0.36, 0.36, 0.06, s * 0.12, 0.3, 0, T, seg=16)
+            glow(arm, KIND[0] + '_ember' + nm, S(0.42, 0.04, 0.42), B(s * 0.12, 0.31, 0), 0xff7020)
+            CY(arm, 0.03, 0.06, 0.3, s * 0.12, 0.46, 0, T, seg=6)
+            P(arm, 0.5, 0.24, 0.52, s * 0.1, -0.02, 0, M, taper=(0.9, 0.9))
+            P(arm, 0.52, 0.05, 0.54, s * 0.1, 0.1, 0, T, bevel=0.01)
+        else:
+            P(arm, 0.5, 0.42, 0.56, s * 0.12, 0.08, 0, M, taper=(0.72, 0.8), top=(s * -0.04, 0))
+            P(arm, 0.42, 0.12, 0.5, s * 0.14, -0.16, 0, S2)
+            P(arm, 0.06, 0.3, 0.36, s * 0.38, 0.04, 0, S2, taper=(1, 0.8))
+            P(arm, 0.12, 0.08, 0.3, s * 0.3, 0.32, 0, K)
+            if kind == 'elite': P(arm, 0.06, 0.06, 0.4, s * 0.34, 0.3, 0, T)
+        P(arm, 0.2, 0.46, 0.22, s * 0.04, -0.28, 0, K, taper=(1.1, 1.1))
+        fore = J('fore' + nm, arm, s * 0.04, -0.52, 0)
+        fw = 0.26 if not heavy else 0.34
+        P(fore, fw, 0.5, fw + 0.04, 0, -0.24, 0, M if heavy else S2, taper=(0.85, 0.85))
+        if kind == 'kestrel': P(fore, fw + 0.02, 0.24, fw + 0.06, 0, -0.32, 0.01, M)
+        P(fore, 0.17, 0.15, 0.19, 0, -0.55, 0, K)
+    fR = bpy.data.objects[kind + '_foreR']; fL = bpy.data.objects[kind + '_foreL']
+    # weapon in the right hand (+Z of three along the forearm when the arm is raised)
+    gun = J('gun', fR, 0, -0.56, 0.05)
+    gun.rotation_euler = (math.pi / 2, 0, 0)
+    if kind == 'kestrel':
+        P(gun, 0.12, 0.18, 1.0, 0, 0.02, 0.32, S2)
+        P(gun, 0.1, 0.26, 0.14, 0, -0.17, 0.06, K)
+        CY(gun, 0.04, 0.04, 0.56, 0, 0.04, 1.06, K, rot=(math.pi / 2, 0, 0), seg=8)
+        P(gun, 0.08, 0.08, 0.34, 0, 0.16, 0.36, K)
+        glow(gun, KIND[0] + '_scope', S(0.04, 0.04, 0.02), B(0, 0.16, 0.54), c['eye'])
+        mz = 1.36
+    elif kind == 'boss':
+        P(gun, 0.5, 0.4, 0.9, 0, 0.0, 0.3, S2)
+        for s in (-1, 1): CY(gun, 0.11, 0.11, 1.3, s * 0.12, 0.0, 1.1, K, rot=(math.pi / 2, 0, 0), seg=12); CY(gun, 0.13, 0.13, 0.12, s * 0.12, 0.0, 1.7, T, rot=(math.pi / 2, 0, 0), seg=12)
+        mz = 1.8
+    else:
+        P(gun, 0.16, 0.24, 0.7, 0, 0.0, 0.25, K)
+        P(gun, 0.1, 0.12, 0.2, 0, -0.18, 0.4, S2)
+        CY(gun, 0.05, 0.05, 0.3, 0, 0.03, 0.72, K, rot=(math.pi / 2, 0, 0), seg=8)
+        mz = 0.9
+    E('muzzle', gun, 0, 0.04, mz)
+    hilt = J('hilt', fL, 0, -0.56, 0.02)
+    hilt.rotation_euler = (math.pi / 2, 0, 0)
+    if kind == 'boss':
+        sh = P(hilt, 0.1, 1.7, 0.9, -0.2, 0.1, 0.3, S2, taper=(1, 0.8))
+        P(hilt, 0.12, 1.5, 0.06, -0.26, 0.1, 0.3, T)
+        P(hilt, 0.12, 0.06, 0.7, -0.26, 0.8, 0.3, T)
+    else:
+        CY(hilt, 0.05, 0.05, 0.3, 0, 0, 0, K, rot=(math.pi / 2, 0, 0), seg=8)
+        CY(hilt, 0.06, 0.06, 0.05, 0, 0, 0.15, 0xb0b0b0, rot=(math.pi / 2, 0, 0), seg=8)
+    E('bladeTip', hilt, 0, 0, 2.0)
+    # shoulder missile pod
+    pod = J('podG', torso, -0.62 if kind == 'kestrel' else (0.0 if kind == 'boss' else 0.66), 1.05 if kind != 'boss' else 0.95, -0.18 if kind != 'boss' else -0.62)
+    P(pod, 0.38, 0.32, 0.5, 0, 0, 0, S2 if kind == 'kestrel' else M)
+    for i in range(6):
+        glow(pod, KIND[0] + '_tube%d' % i, S(0.07, 0.02, 0.07), B(-0.11 + (i % 3) * 0.11, 0.16, -0.08 + (i // 3) * 0.16), 0x902018)
+    E('pod', pod, 0, 0.2, 0)
+    # legs
+    for s, nm in ((-1, 'L'), (1, 'R')):
+        th = J('leg' + nm, hips, s * 0.26, -0.12, 0)
+        P(th, 0.26, 0.58, 0.3, 0, -0.28, 0, K, taper=(1.15, 1.1))
+        P(th, 0.28, 0.4, 0.12, 0, -0.3, 0.14, M, taper=(1.1, 1))
+        sh = J('shin' + nm, th, 0, -0.6, 0)
+        lw = 0.36 if heavy else 0.34
+        P(sh, lw, 0.68, 0.44, 0, -0.3, 0.02, M, taper=(1.18, 1.12))
+        P(sh, 0.26, 0.22, 0.12, 0, -0.1, 0.25, T if kind == 'kestrel' else S2, rot=(0.15, 0, 0))
+        if kind == 'kestrel':
+            P(sh, 0.12, 0.3, 0.06, s * 0.1, -0.36, 0.25, T, taper=(0.5, 1))
+        P(sh, 0.3, 0.22, 0.26, 0, -0.5, -0.22, S2, taper=(0.7, 0.8))
+        P(sh, 0.4, 0.06, 0.46, 0, -0.62, 0.02, K)
+        ft = J('foot' + nm, sh, 0, -0.68, 0)
+        P(ft, 0.38, 0.16, 0.66, 0, -0.04, 0.08, S2, taper=(0.75, 0.8))
+        P(ft, 0.3, 0.1, 0.2, 0, 0.02, 0.36, T if kind == 'kestrel' else K, taper=(0.8, 0.7))
+        P(ft, 0.2, 0.08, 0.16, 0, -0.02, -0.26, K)
+    finalize(root)
+    return root
+
+def drone():
+    NAV, DK, RED = 0x2a3350, 0x16181e, 0xff3020
+    KIND[0] = 'drone'
+    root = J('drone', None, 0, 0, 0)
+    body = J('body', root, 0, 2.2, 0)
+    # flat hexagonal hull
+    cylinder(body, 0.5, 0.42, 0.22, B(0, 0, 0), NAV, seg=6, bevel=0.03)
+    cylinder(body, 0.32, 0.26, 0.12, B(0, 0.14, 0), DK, seg=6, bevel=0.02)
+    P(body, 0.3, 0.05, 0.2, 0, 0.2, -0.05, 0x8a6030)
+    glow(body, KIND[0] + '_eye', S(0.22, 0.07, 0.05), B(0, 0, 0.47), RED)
+    P(body, 0.14, 0.12, 0.3, 0, -0.18, 0.18, DK); CY(body, 0.035, 0.035, 0.3, 0, -0.18, 0.44, DK, rot=(math.pi / 2, 0, 0), seg=6)
+    for s, nm in ((-1, 'L'), (1, 'R')):
+        P(body, 0.3, 0.06, 0.12, s * 0.5, 0, 0, DK)
+        CY(body, 0.34, 0.34, 0.16, s * 0.82, 0, 0, NAV, seg=16)
+        CY(body, 0.29, 0.29, 0.17, s * 0.82, 0, 0, DK, seg=16)
+        E('rotor' + nm, body, s * 0.82, 0.06, 0)
+    finalize(root)
+    return root
+
+def crawler():
+    R_, G, DK, Y = 0x9a4430, 0x4a4844, 0x1e1d1a, 0xc8a050
+    KIND[0] = 'crawler'
+    root = J('crawler', None, 0, 0, 0)
+    hull = J('hull', root, 0, 0, 0)
+    P(hull, 1.9, 0.62, 2.6, 0, 1.15, 0, R_, taper=(0.9, 0.92))
+    P(hull, 1.94, 0.12, 2.64, 0, 0.84, 0, G)
+    P(hull, 1.6, 0.1, 2.2, 0, 1.5, 0, G, taper=(0.9, 0.9))
+    for s in (-1, 1):
+        P(hull, 0.06, 0.24, 0.9, s * 0.98, 1.2, 0.3, Y)
+        P(hull, 0.3, 0.3, 0.5, s * 0.8, 1.2, -1.2, G)
+    for i, (sx, sz) in enumerate(((-1, 1), (1, 1), (-1, -1), (1, -1))):
+        lg = J('leg%d' % i, hull, sx * 0.95, 1.0, sz * 0.95)
+        cylinder(lg, 0.2, 0.2, 0.3, B(0, 0, 0), DK, rot=(0, math.pi / 2, 0), seg=10)
+        P(lg, 0.2, 0.7, 0.22, sx * 0.3, 0.1, sz * 0.15, R_, rot=(0, 0, sx * -0.9))
+        P(lg, 0.18, 0.9, 0.2, sx * 0.62, -0.45, sz * 0.2, G, rot=(0, 0, sx * 0.25))
+        P(lg, 0.34, 0.1, 0.4, sx * 0.72, -0.92, sz * 0.2, DK)
+    tur = J('turret', root, 0, 1.6, -0.2)
+    P(tur, 1.1, 0.4, 1.2, 0, 0.12, 0, R_, taper=(0.8, 0.8))
+    P(tur, 0.5, 0.1, 0.2, 0, 0.26, 0.55, Y)
+    bar = J('barrel', tur, 0, 0.25, 0.3)
+    CY(bar, 0.2, 0.24, 1.0, 0, 0, 0.45, DK, rot=(math.pi / 2, 0, 0), seg=14)
+    CY(bar, 0.26, 0.26, 0.16, 0, 0, 0.9, G, rot=(math.pi / 2, 0, 0), seg=14)
+    finalize(root)
+    return root
+
+def render(roots, path):
+    # quick look render: three-quarter view from above, moonlight
+    scn = bpy.context.scene
+    scn.render.engine = 'CYCLES'; scn.cycles.device = 'CPU'
+    if scn.render.engine == 'CYCLES': scn.cycles.samples = 24
+    scn.render.resolution_x, scn.render.resolution_y = 1400, 600
+    xs = [-7.5, -4.6, -1.4, 2.6, 6.2, 9.4]
+    for i, r in enumerate(roots): r.location.x = xs[i]; r.rotation_euler.z = math.radians(-25)
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); scn.collection.objects.link(cam); scn.camera = cam
+    cam.location = (1, -24, 11); cam.rotation_euler = (math.radians(68), 0, 0); cam.data.lens = 50
+    sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); scn.collection.objects.link(sun)
+    sun.data.energy = 4; sun.rotation_euler = (math.radians(50), math.radians(-30), math.radians(-40))
+    w = bpy.data.worlds.new('w'); scn.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (0.08, 0.09, 0.12, 1); w.node_tree.nodes['Background'].inputs[1].default_value = 1.0
+    bpy.ops.mesh.primitive_plane_add(size=60); 
+    scn.render.filepath = path; bpy.ops.render.render(write_still=True)
+
+if __name__ == '__main__':
+    reset()
+    roots = [frame('kestrel'), frame('graul'), frame('elite'), frame('boss'), drone(), crawler()]
+    for r in roots: print(r.name, 'tris', tri_count(r))
+    export(os.path.join(ROOT, 'assets/models/ns_units.glb'), roots)
+    if '--render' in sys.argv:
+        roots[3].scale = (1.75, 1.75, 1.75); roots[2].scale = (1.25,) * 3
+        render(roots, '/tmp/ns/renders/units.png')
+    if '--inspect' in sys.argv:
+        import numpy as np
+        o = bpy.data.objects['graul_torso']
+        print('ATTRS', [(a.name, a.domain, a.data_type) for a in o.data.color_attributes], o.data.color_attributes.active_color_name)
+        for a in o.data.color_attributes:
+            v = np.array([d.color[:] for d in a.data]); print('ATTR', a.name, v.mean(0))

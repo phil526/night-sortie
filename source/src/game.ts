@@ -1,7 +1,9 @@
 // NIGHT SORTIE: one zone of play. The player's frame, enemy packs (common, veteran, ace, the commander),
 // rifle rounds, homing missiles, the beam saber, artillery shells, loot, levels, the relay beacon and extraction.
 import * as THREE from 'three';
-import { World, rng } from './world';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { World, rng, AREAS } from './world';
+import { prop } from './render/models';
 import { Mech, Drone, Crawler } from './render/mechs';
 import { Fx } from './render/fx';
 import { toon, part, glowMat } from './render/toon';
@@ -9,7 +11,7 @@ import { audio } from './audio/audio';
 import type { PlayerInput } from './input';
 import { type Part, type Slot, type Stat, type Grade, type Mod, rollPart, eliteName, MODS, MOD_TEXT, GRADE_HEX } from './loot';
 
-export type Kind = 'grunt' | 'drone' | 'crawler' | 'elite' | 'boss' | 'crate';
+export type Kind = 'grunt' | 'drone' | 'crawler' | 'elite' | 'boss' | 'crate' | 'gen';
 export interface Enemy {
   id: number; kind: Kind; rank: 0 | 1 | 2 | 3; name: string; mods: Mod[];
   x: number; z: number; vx: number; vz: number; yaw: number; hx: number; hz: number;
@@ -23,6 +25,7 @@ interface Bullet { x: number; y: number; z: number; vx: number; vz: number; life
 interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean }
 interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: number }
 export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string }
+const inert = (e: { kind: Kind }) => e.kind === 'crate' || e.kind === 'gen';
 export interface Events { radio: (who: Who, lines: string[]) => void; banner: (t: string, s?: string) => void; pickup: (text: string, sub: string, col: string) => void; dead: () => void; clear: () => void; boss: (on: boolean) => void; levelUp: (lv: number) => void }
 export type Who = 'okafor' | 'mira' | 'kroll';
 
@@ -72,17 +75,19 @@ export class Game {
   constructor(private ev: Events, public quality: 'high' | 'low') {
     const sc = this.scene;
     sc.background = nightSky();
-    sc.fog = new THREE.Fog(0x0b0d1a, 60, 120);
-    // moonlight: cool, from the upper left and behind, long shadows; a violet sky fill
-    sc.add(new THREE.HemisphereLight(0x5a68b0, 0x241a26, 0.75));
-    this.sun = new THREE.DirectionalLight(0xc4d0ff, 2.5);
-    this.sun.position.set(-30, 50, 25);
+    sc.fog = new THREE.Fog(0x10141f, 110, 230);
+    // moonlight: cool blue-white from the upper left, long soft shadows; a blue sky fill
+    sc.add(new THREE.HemisphereLight(0x8090b0, 0x1c1c22, 0.2));
+    this.sun = new THREE.DirectionalLight(0xccd4e8, 2.6);
+    this.sun.position.set(-34, 50, 18);
     if (quality === 'high') {
-      this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048);
-      const c = this.sun.shadow.camera; c.left = -40; c.right = 40; c.top = 40; c.bottom = -40; c.near = 1; c.far = 140;
+      this.sun.castShadow = true; this.sun.shadow.mapSize.set(4096, 4096);
+      const c = this.sun.shadow.camera; c.left = -62; c.right = 62; c.top = 62; c.bottom = -62; c.near = 1; c.far = 180;
       this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.04;
     }
     sc.add(this.sun, this.sun.target);
+    // a cool rim light from behind and the right, so frames read against the ground
+    const rim = new THREE.DirectionalLight(0x9fb8ff, 1.1); rim.position.set(30, 25, -40); sc.add(rim);
     this.world = new World(sc, quality);
     this.fx = new Fx(sc, quality);
     const p = this.p;
@@ -93,7 +98,7 @@ export class Game {
 
   // ------------------------------------------------------------------ enemies
   private spawn(kind: Kind, x: number, z: number, rank: 0 | 1 | 2 | 3, pack: number, mods: Mod[] = []): Enemy {
-    const base: Record<Kind, [number, number]> = { grunt: [250, 14], drone: [80, 7], crawler: [420, 22], elite: [1600, 120], boss: [7000, 600], crate: [60, 0] };
+    const base: Record<Kind, [number, number]> = { grunt: [250, 14], drone: [80, 7], crawler: [420, 22], elite: [1600, 120], boss: [7000, 600], crate: [60, 0], gen: [900, 40] };
     const [hp0, xp] = base[kind];
     let hp = hp0, dmgMul = 1, spdMul = 1;
     if (rank === 1) { hp *= 1.5; dmgMul = 1.2; }
@@ -102,9 +107,9 @@ export class Game {
     const e: Enemy = {
       id: this.nextId++, kind, rank, name: '', mods, x, z, vx: 0, vz: 0, yaw: 0, hx: x, hz: z, hp, maxHp: hp, shield: mods.includes('SHIELDED') ? hp * 0.3 : 0, dmgMul, spdMul,
       aggro: false, pack, dead: false, deathT: 0, stun: 0, fireCd: 1 + this.r() * 2, burst: 0, misCd: 3 + this.r() * 4, shellCd: 2 + this.r() * 2, lungeCd: 3, lunge: 0, strafe: this.r() < 0.5 ? -1 : 1, strafeT: 1 + this.r() * 2, boostT: 0, orbit: this.r() * 6.28,
-      phase: 0, summoned: false, lastFoot: null, radius: kind === 'boss' ? 2.4 : kind === 'crawler' ? 2 : kind === 'elite' ? 1.5 : kind === 'crate' ? 1.1 : 1.2, xp: xp * (rank === 1 ? 2.2 : 1),
+      phase: 0, summoned: false, lastFoot: null, radius: kind === 'boss' ? 2.4 : kind === 'crawler' ? 2 : kind === 'elite' ? 1.5 : kind === 'crate' ? 1.1 : kind === 'gen' ? 1.7 : 1.2, xp: xp * (rank === 1 ? 2.2 : 1),
     };
-    e.name = kind === 'grunt' ? 'GRAUL FRAME' : kind === 'drone' ? 'HORNET DRONE' : kind === 'crawler' ? 'MULE CRAWLER' : kind === 'crate' ? 'SUPPLY CACHE' : '';
+    e.name = kind === 'grunt' ? 'GRAUL FRAME' : kind === 'drone' ? 'HORNET DRONE' : kind === 'crawler' ? 'MULE CRAWLER' : kind === 'crate' ? 'SUPPLY CACHE' : kind === 'gen' ? 'BARRIER GENERATOR' : '';
     if (rank === 1) e.name = 'VETERAN ' + e.name;
     this.foes.push(e);
     return e;
@@ -117,6 +122,7 @@ export class Game {
     if (e.kind === 'grunt' || e.kind === 'elite' || e.kind === 'boss') { e.mech = new Mech(e.kind === 'grunt' ? 'graul' : e.kind, e.kind === 'boss' ? 1.75 : e.kind === 'elite' ? 1.25 : 1); root = e.mech.root; }
     else if (e.kind === 'drone') { e.drone = new Drone(e.rank === 1 ? 0x2a4a8a : 0x3c4a6a); root = e.drone.root; }
     else if (e.kind === 'crawler') { e.crawler = new Crawler(); root = e.crawler.root; }
+    else if (e.kind === 'gen') { const g = prop('generator') ?? new THREE.Group(); e.crate = g; root = g; }
     else {
       const g = new THREE.Group();
       g.add(part(new THREE.BoxGeometry(1.6, 1.1, 1.1), toon(0x5a5a48), 0.07)).position.y = 0.55;
@@ -128,7 +134,7 @@ export class Game {
     sc.add(root);
     if (e.rank >= 1 && e.kind !== 'crate') {
       const col = e.rank === 1 ? 0x5a8cff : e.rank === 2 ? 0xffc840 : 0xff7030;
-      e.ring = new THREE.Mesh(new THREE.RingGeometry(e.radius * 1.3, e.radius * 1.55, 28), glowMat(col, 0.55)); e.ring.rotation.x = -Math.PI / 2; e.ring.position.y = 0.07; root.add(e.ring);
+      e.ring = new THREE.Mesh(arcs(e.radius * 1.35, e.radius * 1.47), glowMat(col, 0.7)); e.ring.rotation.x = -Math.PI / 2; e.ring.position.y = 0.07; root.add(e.ring);
     }
     if (e.shield > 0) { e.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(e.radius * 2.1, 16, 12), glowMat(0x60a0ff, 0.16)); e.shieldMesh.position.y = 2; root.add(e.shieldMesh); }
   }
@@ -159,6 +165,12 @@ export class Game {
       const e = this.spawn('elite', x, z, 2, pack, mods); e.name = eliteName(r);
       for (let i = 0; i < 3; i++) this.spawn(i === 2 ? 'drone' : 'grunt', x + (r() - 0.5) * 8, z + 4 + r() * 4, 0, pack);
     }
+    // the outpost: barrier generators and a veteran garrison in front of them
+    pack++;
+    for (const g of W.gens) { const e = this.spawn('gen', g.x, g.z, 0, pack); e.hx = g.x; e.hz = g.z; }
+    { const gz = W.outpostGate.z; const [cx] = [W.routeAt(0.74).x];
+      for (let i = 0; i < 4; i++) this.spawn(i < 3 ? 'grunt' : 'crawler', cx + (i - 1.5) * 5, gz + 16 + (i % 2) * 3, 1, pack);
+      this.spawn('crawler', cx - 8, gz + 6, 1, pack); this.spawn('crawler', cx + 8, gz + 6, 1, pack); }
     // supply caches in side clearings
     for (const pk of W.pockets) if (r() < 0.8) this.spawn('crate', pk.x, pk.z, 0, -1);
     // the commander in the last basin
@@ -184,7 +196,7 @@ export class Game {
     this.shake = Math.max(0, this.shake - dt * 2.2);
     // keep the shadow camera on the player
     const p = this.p;
-    this.sun.position.set(p.x - 30, 50, p.z + 25); this.sun.target.position.set(p.x, 0, p.z - 4);
+    this.sun.position.set(p.x - 50, 30, p.z + 8); this.sun.target.position.set(p.x, 0, p.z - 12);
   }
 
   // ------------------------------------------------------------------ player
@@ -275,7 +287,7 @@ export class Game {
         const a = p.aimYaw + (Math.random() - 0.5) * 0.035;
         const sx = Math.sin(a), sz = Math.cos(a);
         // start the round from the muzzle, but along the aim line from the frame's chest so close shots still land
-        this.bullets.push({ x: p.x + sx * 1.2, y: 1.9, z: p.z + sz * 1.2, vx: sx * 95, vz: sz * 95, life: 0.6, dmg: 25 * (1 + st.rifleDmg / 100) * p.dmgLv, mine: true, col: 0xffb050, len: 3.2, w: 0.32 });
+        this.bullets.push({ x: p.x + sx * 1.2, y: 1.9, z: p.z + sz * 1.2, vx: sx * 95, vz: sz * 95, life: 0.6, dmg: 25 * (1 + st.rifleDmg / 100) * p.dmgLv, mine: true, col: 0xffb050, len: 3.6, w: 0.5 });
         this.fx.muzzle(v3.x, v3.y, v3.z, sx, sz);
         if (Math.random() < 0.3) this.fx.flashLight(v3.x, v3.y, v3.z, 0xffb060, 5, 0.06);
         m.recoil = 1; audio.play('shot', 0.8);
@@ -333,7 +345,7 @@ export class Game {
       if (Math.abs(angDiff(Math.atan2(dx, dz), p.aimYaw)) > 1.5 && d > e.radius + 0.5) continue;
       this.damage(e, dmg, true);
       hitAny = true;
-      if (!e.dead && e.kind !== 'boss' && e.kind !== 'crate') { e.stun = 0.5; const kb = p.combo === 3 ? 18 : 9; e.vx += (dx / (d || 1)) * kb; e.vz += (dz / (d || 1)) * kb; }
+      if (!e.dead && e.kind !== 'boss' && !inert(e)) { e.stun = 0.5; const kb = p.combo === 3 ? 18 : 9; e.vx += (dx / (d || 1)) * kb; e.vz += (dz / (d || 1)) * kb; }
       this.fx.hitStars(e.x, 2, e.z, 6); this.fx.sparks(e.x, 2, e.z, 10, 0x9ff0ff);
     }
     // the cut's arc of light
@@ -369,12 +381,12 @@ export class Game {
       if (e.dead) {
         // wrecks smoke and burn for a while
         e.deathT += dt;
-        if (e.deathT < 9 && e.kind !== 'crate') this.fx.burn(e.x, 1, e.z, e.kind === 'boss' ? 2 : 0.9);
+        if (e.deathT < 9 && !inert(e)) this.fx.burn(e.x, 1, e.z, e.kind === 'boss' ? 2 : 0.9);
         continue;
       }
       if (dist > 80) continue;
       this.visual(e);
-      if (e.kind === 'crate') continue;
+      if (inert(e)) { if (e.kind === 'gen' && !e.dead && Math.random() < 0.08) this.fx.sparks(e.x, 2.8, e.z, 1, 0xff5030); continue; }
       if (!e.aggro && (dist < (e.kind === 'crawler' ? 50 : 40) || (e.kind === 'boss' && dist < 44))) this.alert(e);
       e.stun = Math.max(0, e.stun - dt);
       if (e.mods.includes('MENDING') && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.02 * dt);
@@ -382,7 +394,7 @@ export class Game {
       else if (e.kind === 'crawler') this.aiCrawler(e, dt, dist);
       else this.aiFrame(e, dt, dist);
       // keep apart from each other and from the player
-      for (const o of this.foes) { if (o === e || o.dead || Math.abs(o.z - e.z) > 5 || o.kind === 'crate') continue; const dx = e.x - o.x, dz = e.z - o.z, d = Math.hypot(dx, dz), min = e.radius + o.radius; if (d < min && d > 0.01) { e.x += (dx / d) * (min - d) * 0.5; e.z += (dz / d) * (min - d) * 0.5; } }
+      for (const o of this.foes) { if (o === e || o.dead || Math.abs(o.z - e.z) > 5 || inert(o)) continue; const dx = e.x - o.x, dz = e.z - o.z, d = Math.hypot(dx, dz), min = e.radius + o.radius; if (d < min && d > 0.01) { e.x += (dx / d) * (min - d) * 0.5; e.z += (dz / d) * (min - d) * 0.5; } }
       if (dist < e.radius + 1.3 && dist > 0.01) { e.x += ((e.x - p.x) / dist) * (e.radius + 1.3 - dist); e.z += ((e.z - p.z) / dist) * (e.radius + 1.3 - dist); }
       if (e.kind !== 'drone') W.collide(e, e.radius);
       const root = this.rootOf(e)!; root.position.set(e.x, 0, e.z);
@@ -443,7 +455,7 @@ export class Game {
         e.burst--;
         m.root.updateMatrixWorld(true); m.muzzle.getWorldPosition(v3);
         const a = toP + (Math.random() - 0.5) * (boss ? 0.06 : 0.1);
-        this.bullets.push({ x: e.x + Math.sin(a) * 1.4, y: 1.9, z: e.z + Math.cos(a) * 1.4, vx: Math.sin(a) * 40, vz: Math.cos(a) * 40, life: 1.3, dmg: (boss ? 24 : elite ? 20 : 15) * e.dmgMul, mine: false, col: 0xff5a30, len: 2.2, w: 0.42 });
+        this.bullets.push({ x: e.x + Math.sin(a) * 1.4, y: 1.9, z: e.z + Math.cos(a) * 1.4, vx: Math.sin(a) * 40, vz: Math.cos(a) * 40, life: 1.3, dmg: (boss ? 24 : elite ? 20 : 15) * e.dmgMul, mine: false, col: 0xff5a30, len: 2.6, w: 0.55 });
         this.fx.muzzle(v3.x, v3.y, v3.z, Math.sin(a), Math.cos(a), 0xff7040); m.recoil = 1; audio.play('foeShot', 0.5, 0.9, Math.max(-1, Math.min(1, -dx / 30)));
       }
       // missiles: aces with Barrage, the commander, and some line frames
@@ -549,6 +561,16 @@ export class Game {
     if (e.kind === 'crate') {
       this.fx.sparks(e.x, 1, e.z, 12); audio.play('clank'); if (e.crate) this.scene.remove(e.crate);
       this.drop(e.x, e.z, 2 + Math.floor(this.r() * 2), 1, true);
+      return;
+    }
+    if (e.kind === 'gen') {
+      this.fx.explode(e.x, 1.5, e.z, 1.8); audio.play('boom'); this.shake = Math.max(this.shake, 0.5);
+      if (e.crate) { e.crate.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && /core/.test(m.name)) m.visible = false; }); e.crate.rotation.z = 0.15; }
+      this.world.scorch.add(e.x, e.z, 6, this.r() * 6); this.world.fires.push({ x: e.x, y: 2, z: e.z, s: 1 });
+      this.gainXp(e.xp);
+      const left = this.foes.filter(o => o.kind === 'gen' && !o.dead).length;
+      if (left > 0) this.ev.banner('GENERATOR DOWN', `${left} LEFT`);
+      else this.openOutpost();
       return;
     }
     this.kills++;
@@ -665,8 +687,8 @@ export class Game {
       } else if (!p.dead && segDist(ox, oz, b.x, b.z, p.x, p.z) < 1.25) { this.hurtPlayer(b.dmg, b.x - b.vx, b.z - b.vz); this.fx.hitStars(b.x, b.y, b.z, 2); b.life = 0; }
       // tracer: a glowing streak along the flight
       const a = Math.atan2(b.vx, b.vz);
-      this.fx.streaks.add(b.x - Math.sin(a) * b.len * 0.5, b.y, b.z - Math.cos(a) * b.len * 0.5, b.w, b.len, a, b.col, 1.3);
-      this.fx.streaks.add(b.x, b.y, b.z, b.w * 2.2, b.w * 2.2, 0, b.col, 0.6);
+      this.fx.streaks.add(b.x - Math.sin(a) * b.len * 0.5, b.y, b.z - Math.cos(a) * b.len * 0.5, b.w, b.len, a, b.col, 3.2);
+      this.fx.streaks.add(b.x, b.y, b.z, b.w * 2.6, b.w * 2.6, 0, b.col, 1.6);
     }
     this.bullets = this.bullets.filter(b => b.life > 0);
   }
@@ -729,7 +751,11 @@ export class Game {
   // ------------------------------------------------------------------ the zone's places
   private updateWorld(dt: number) {
     const p = this.p, W = this.world;
-    for (const f of W.fires) if (Math.abs(f.z - p.z) < 60) this.fx.burn(f.x, f.y, f.z, f.s);
+    let nf: { x: number; y: number; z: number; s: number } | null = null, nd = 40;
+    for (const f of W.fires) if (Math.abs(f.z - p.z) < 60) { this.fx.burn(f.x, f.y, f.z, f.s); const d = Math.hypot(f.x - p.x, f.z - p.z); if (d < nd) { nd = d; nf = f; } }
+    if (!this.fireLight) { this.fireLight = new THREE.PointLight(0xff7a30, 0, 16, 1.4); this.scene.add(this.fireLight); }
+    if (nf) { this.fireLight.position.set(nf.x, nf.y + 1.6, nf.z); this.fireLight.intensity = (5 + Math.sin(this.t * 17) * 1.2 + Math.sin(this.t * 7.3) * 1.5) * Math.min(1.6, nf.s + 0.4); } else this.fireLight.intensity = 0;
+    this.updateSetPieces(dt);
     // relay beacon
     const dw = Math.hypot(p.x - W.waypoint.x, p.z - W.waypoint.z);
     (W.beaconLight.material as THREE.MeshBasicMaterial).opacity = this.checkpoint ? 0.6 + Math.sin(this.t * 4) * 0.4 : 0.3;
@@ -749,7 +775,37 @@ export class Game {
     if (prog > 0.03 && !this.flags.has('r1')) { this.flags.add('r1'); this.ev.radio('okafor', ['Contacts ahead. Directorate line frames and drones.', 'Lock on and they are yours: rifle, missiles, and the saber up close.']); }
     if (prog > 0.62 && !this.flags.has('r2')) { this.flags.add('r2'); this.ev.radio('mira', ['Burning wrecks everywhere. Who fought here before us?']); setTimeout(() => this.ev.radio('okafor', ['Our first sortie. Nobody came back. Stay sharp.']), 3500); }
     if (prog > 0.84 && !this.bossSeen && !this.flags.has('r3')) { this.flags.add('r3'); this.ev.radio('okafor', ['Big heat signature in the basin ahead. Heavy frame.']); }
-    this.status = this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? "DESTROY 'CENSER'" : this.checkpoint ? 'CROSS THE SALT BASIN' : 'LINK THE RELAY BEACON';
+    this.status = this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? "DESTROY 'CENSER'" : !this.outpostOpen && this.flags.has('outpost') ? 'DESTROY THE BARRIER GENERATORS' : this.checkpoint ? (this.outpostOpen ? 'FIND THE ENEMY COMMANDER' : 'PUSH NORTH THROUGH THE WRECK FIELD') : 'LINK THE RELAY BEACON';
+  }
+  outpostOpen = false; area = 0; fireLight: THREE.PointLight | null = null;
+  private openOutpost() {
+    if (this.outpostOpen) return; this.outpostOpen = true;
+    const g = this.world.outpostGate; g.closed = false;
+    for (let x = g.x0; x <= g.x1; x += 4) this.fx.sparks(x, 2.5, g.z, 3, 0xff6040);
+    this.fx.flashLight((g.x0 + g.x1) / 2, 3, g.z, 0xff5030, 12, 0.6); audio.play('zap'); audio.play('chime');
+    this.ev.banner('BARRIER DOWN', 'THE WAY NORTH IS OPEN');
+    this.ev.radio('okafor', ['Barrier is down. The basin is past that outpost.', 'Whatever they are guarding, it is big.']);
+  }
+  /** Gates fade in and out; the outpost brief, the Kiln lockdown, area names. */
+  private updateSetPieces(dt: number) {
+    const p = this.p, W = this.world;
+    for (const g of W.gates) {
+      g.fade += ((g.closed ? 1 : 0) - g.fade) * Math.min(1, dt * 4);
+      g.mat.uniforms.uT.value = this.t; g.mat.uniforms.uA.value = g.fade;
+      g.field.visible = g.fade > 0.02; (g.field.userData.line as THREE.Mesh).visible = g.fade > 0.02;
+    }
+    const og = W.outpostGate;
+    if (!this.outpostOpen && p.z < og.z + 46 && !this.flags.has('outpost')) {
+      this.flags.add('outpost'); this.ev.radio('okafor', ['Directorate barrier across the narrows.', 'Two generators feed it, on your side. Knock them both out.']); audio.play('alarm', 0.5);
+    }
+    const ag = W.arenaGate;
+    if (this.bossSeen && !this.bossDead && !ag.closed && p.z < ag.z - 4 && !p.dead) {
+      ag.closed = true; this.ev.banner('LOCKDOWN', 'NO WAY BACK'); audio.play('alarm'); this.shake = Math.max(this.shake, 0.4);
+      for (let x = ag.x0; x <= ag.x1; x += 4) this.fx.sparks(x, 0.5, ag.z, 2, 0xffa040);
+    }
+    if (this.bossDead && ag.closed) ag.closed = false;
+    const prog = W.progress(p.x, p.z);
+    while (this.area + 1 < AREAS.length && prog >= AREAS[this.area + 1][0]) { this.area++; this.ev.banner(AREAS[this.area][1], AREAS[this.area][2]); }
   }
   /** Respawn at the relay beacon (or the landing zone) with a fresh frame. */
   respawn() {
@@ -760,8 +816,9 @@ export class Game {
     p.x = at.x; p.z = at.z + 2; p.vx = p.vz = 0; p.dead = false; p.ap = p.maxAp; p.repairs = 3; p.boost = p.boostCap; p.overheat = 0; p.inv = 2;
     p.mag = p.magMax; p.reserve = Math.max(p.reserve, 540); p.missiles = Math.max(p.missiles, 24); p.lock = null; p.lungeT = 0; p.reloadT = 0;
     this.bullets = []; this.missiles = []; this.shells = [];
-    for (const e of this.foes) if (!e.dead && e.kind !== 'crate') { e.aggro = false; e.hp = e.maxHp; e.lunge = 0; e.x = e.hx; e.z = e.hz; e.vx = e.vz = 0; }
-    if (this.boss && !this.boss.dead) { this.bossSeen = false; this.boss.shield = 1200; this.boss.phase = 0; this.ev.boss(false); }
+    for (const e of this.foes) if (!e.dead && !inert(e)) { e.aggro = false; e.hp = e.maxHp; e.lunge = 0; e.x = e.hx; e.z = e.hz; e.vx = e.vz = 0; }
+    if (this.boss && !this.boss.dead) { this.bossSeen = false; this.boss.shield = 1200; this.boss.phase = 0; this.ev.boss(false); this.boss.hp = this.boss.maxHp; this.boss.x = this.boss.hx; this.boss.z = this.boss.hz; }
+    W.arenaGate.closed = false;
     this.fx.flashLight(p.x, 4, p.z, 0x80e0ff, 10, 0.8);
     for (let i = 0; i < 10; i++) this.fx.dust(p.x, p.z, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, 1.4);
   }
@@ -790,4 +847,10 @@ function segDist(x0: number, z0: number, x1: number, z1: number, px: number, pz:
   const dx = x1 - x0, dz = z1 - z0, l2 = dx * dx + dz * dz;
   const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - x0) * dx + (pz - z0) * dz) / l2)) : 0;
   return Math.hypot(x0 + dx * t - px, z0 + dz * t - pz);
+}
+
+/** Two thin arcs around a marked foe (veteran, ace, commander): reads as a lock-style marker, not a debug ring. */
+function arcs(r0: number, r1: number) {
+  const a = new THREE.RingGeometry(r0, r1, 20, 1, 0.35, 2.2), b = new THREE.RingGeometry(r0, r1, 20, 1, 0.35 + Math.PI, 2.2);
+  return mergeGeometries([a, b])!;
 }

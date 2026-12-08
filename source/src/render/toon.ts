@@ -1,15 +1,17 @@
 // Cel shading helpers: flat toon materials and ink outlines (an inflated back-facing copy of each part).
 import * as THREE from 'three';
-import { ramp } from './textures';
 
 export const INK = new THREE.MeshBasicMaterial({ color: 0x07070c, side: THREE.BackSide });
-const matCache = new Map<string, THREE.MeshToonMaterial>();
-export function toon(hex: number, emissive = 0, map?: THREE.Texture): THREE.MeshToonMaterial {
-  const k = hex + '/' + emissive + '/' + (map ? map.uuid : '');
+const matCache = new Map<string, THREE.MeshStandardMaterial>();
+/** Lit material (moonlight look): painted metal for frames, matte for props. Name kept from the cel version. */
+export function toon(hex: number, emissive = 0, map?: THREE.Texture, rough = 0.62, metal = 0.25): THREE.MeshStandardMaterial {
+  const k = hex + '/' + emissive + '/' + (map ? map.uuid : '') + '/' + rough + '/' + metal;
   let m = matCache.get(k);
-  if (!m) { m = new THREE.MeshToonMaterial({ color: hex, gradientMap: ramp(), emissive: new THREE.Color(emissive), map: map ?? null }); matCache.set(k, m); }
+  if (!m) { m = new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal, emissive: new THREE.Color(emissive), emissiveIntensity: emissive ? 2.2 : 1, map: map ?? null }); matCache.set(k, m); }
   return m;
 }
+/** Ink outlines belong to the old cel look; off for the lit look. */
+export const INK_ON = false;
 export const flashMat = new THREE.MeshBasicMaterial({ color: 0xfff4e0 });
 export const glowMat = (hex: number, op = 1) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false });
 
@@ -17,7 +19,7 @@ export const glowMat = (hex: number, op = 1) => new THREE.MeshBasicMaterial({ co
 export function part(geo: THREE.BufferGeometry, mat: THREE.Material, ink = 0.06, shadow = true): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = shadow;
-  if (ink > 0) {
+  if (ink > 0 && INK_ON) {
     const g2 = geo.index ? geo.toNonIndexed() : geo.clone();
     g2.computeVertexNormals();
     // average the normals of vertices at the same place, so hard edges inflate without cracks
@@ -53,8 +55,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * so a whole frame draws in a few dozen calls instead of hundreds. Meshes in `keep` (glows, eyes)
  * stay as they are. Returns the frame's own material (for hit flashes and burnt wrecks).
  */
-export function bakeRig(root: THREE.Object3D, keep: Set<THREE.Object3D>, shadow = true): THREE.MeshToonMaterial {
-  const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp(), emissive: new THREE.Color(0) });
+export function bakeRig(root: THREE.Object3D, keep: Set<THREE.Object3D>, shadow = true): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35, emissive: new THREE.Color(0) });
   const savedScale = root.scale.clone(), savedPos = root.position.clone(), savedRot = root.rotation.clone();
   root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.set(1, 1, 1);
   root.updateMatrixWorld(true);
@@ -75,7 +77,7 @@ export function bakeRig(root: THREE.Object3D, keep: Set<THREE.Object3D>, shadow 
           geo.applyMatrix4(rel);
           if (m.userData.ink) ink.push(geo);
           else {
-            const col = ((m.material as THREE.MeshToonMaterial).color ?? new THREE.Color(1, 1, 1)).clone();
+            const col = ((m.material as THREE.MeshStandardMaterial).color ?? new THREE.Color(1, 1, 1)).clone();
             const n = geo.getAttribute('position').count, ca = new Float32Array(n * 3);
             for (let i = 0; i < n; i++) { ca[i * 3] = col.r; ca[i * 3 + 1] = col.g; ca[i * 3 + 2] = col.b; }
             geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
@@ -94,4 +96,15 @@ export function bakeRig(root: THREE.Object3D, keep: Set<THREE.Object3D>, shadow 
   }
   root.position.copy(savedPos); root.rotation.copy(savedRot); root.scale.copy(savedScale);
   return mat;
+}
+
+/** Fresnel rim on a lit material, so small frames read against the ground at night (cool on ours, warm on theirs). */
+export function addRim(m: THREE.MeshStandardMaterial, hex: number, k = 1.2) {
+  const rc = new THREE.Color(hex).multiplyScalar(k);
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uRim = { value: rc };
+    sh.fragmentShader = 'uniform vec3 uRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 2.6); totalEmissiveRadiance += uRim * fr; }`);
+  };
+  m.customProgramCacheKey = () => 'rim' + hex;
 }

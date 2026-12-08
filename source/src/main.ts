@@ -8,10 +8,12 @@ import { Hud, Menu, hangarHtml, type MenuItem } from './ui';
 import { Post } from './render/post';
 import { setAniso } from './render/textures';
 import { audio } from './audio/audio';
+import { loadModels } from './render/models';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons } from './buttons';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -27,12 +29,13 @@ const store = () => { if (qs.has('nosave')) return; try { localStorage.setItem(S
 const canvas = $('game') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 const post = new Post(renderer);
-const camera = new THREE.PerspectiveCamera(38, 16 / 9, 2, 160);
+const camera = new THREE.PerspectiveCamera(38, 16 / 9, 4, 320);
 // high, steep camera like the reference: the frames are small, the battlefield is wide
-const CAM = new THREE.Vector3(0, 31, 17);
+const CAM = new THREE.Vector3(0, 58, 30);
 let pixelScale = 1;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -70,6 +73,7 @@ const events = {
 function newGame() {
   if (game) { game.fx.clear(); }
   game = new Game(events, save.quality);
+  game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
   game.onHurt = () => { post.hurt = 1; input.rumble(0.8, 0.5, 180); };
   input.screenToGround = (x, y) => {
     const v = new THREE.Vector3((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1, 0.5).unproject(camera);
@@ -266,6 +270,12 @@ function renderTitle(now: number) {
   ($('titleart') as HTMLElement).style.transform = `scale(1.08) translate(${Math.sin(t * 0.07) * 1.2}%, ${Math.cos(t * 0.05) * 0.8}%)`;
 }
 
+let envTex: THREE.Texture | null = null;
+/** A dim studio environment so painted metal has highlights to reflect (the moon does the rest). */
+function envMap() {
+  if (!envTex) { const pm = new THREE.PMREMGenerator(renderer); envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); }
+  return envTex;
+}
 // ------------------------------------------------------------------ start
 function boot() {
   ($('titleart') as HTMLImageElement).src = titleImg;
@@ -283,6 +293,6 @@ function boot() {
   if (qs.has('autostart')) startSortie(false);
   else showTitle();
   requestAnimationFrame(frame);
-  (window as any).__ns = { get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer };
+  (window as any).__ns = { snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer, post };
 }
-try { boot(); } catch (e) { const l = document.getElementById('loading'); if (l) l.textContent = 'Could not start: ' + (e as Error).message; throw e; }
+loadModels().then(() => { try { boot(); } catch (e) { const l = document.getElementById('loading'); if (l) l.textContent = 'Could not start: ' + (e as Error).message; throw e; } });

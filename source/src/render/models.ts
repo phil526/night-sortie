@@ -1,0 +1,42 @@
+// The Blender-built units and props (assets/models/*.glb). Parsed once from the inlined file (no fetch,
+// so it works inside the Claude link too). If parsing fails the game falls back to the code-built frames.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import unitsUrl from '../../assets/models/ns_units.glb';
+import propsUrl from '../../assets/models/ns_props.glb';
+
+export const MODELS: { units: THREE.Object3D | null; props: THREE.Object3D | null } = { units: null, props: null };
+
+function bytes(url: string): ArrayBuffer {
+  const b64 = url.slice(url.indexOf(',') + 1), bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u.buffer;
+}
+function parse(url: string): Promise<THREE.Object3D | null> {
+  return new Promise(res => {
+    if (!url.startsWith('data:')) { fetch(url).then(r => r.arrayBuffer()).then(b => new GLTFLoader().parse(b, '', g => res(g.scene), () => res(null))).catch(() => res(null)); return; }
+    try { new GLTFLoader().parse(bytes(url), '', g => res(g.scene), () => res(null)); } catch { res(null); }
+  });
+}
+export async function loadModels() {
+  if (new URLSearchParams(location.search).has('nomodels')) return;
+  MODELS.units = await parse(unitsUrl);
+  MODELS.props = await parse(propsUrl);
+  if (MODELS.props) MODELS.props.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+  if (MODELS.units) MODELS.units.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+}
+/** A deep copy of one named unit from the units file (geometry shared, materials shared until replaced). */
+export function unit(name: string): THREE.Object3D | null {
+  const t = MODELS.units?.getObjectByName(name);
+  return t ? t.clone(true) : null;
+}
+export function prop(name: string): THREE.Object3D | null {
+  const t = MODELS.props?.getObjectByName(name);
+  return t ? t.clone(true) : null;
+}
+/** The first mesh of a prop (for instancing many copies). */
+export function propMesh(name: string): THREE.Mesh | null {
+  const t = MODELS.props?.getObjectByName(name); let m: THREE.Mesh | null = null;
+  t?.traverse(o => { if (!m && (o as THREE.Mesh).isMesh) m = o as THREE.Mesh; });
+  return m;
+}
