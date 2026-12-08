@@ -48,7 +48,7 @@ export class Player {
   missiles = 45; misCd = 0; volley: { t: number; n: number }[] = [];
   sabCd = 0; lungeT = 0; lungeTarget: Enemy | null = null; combo = 0; comboT = 0; sabPrev = false; misPrev = false; repPrev = false;
   repairs = 3; repairPts = 0; repairT = 0; skidT = 0; repairGlow = false;
-  vy = 0; air = false; hopPrev = false; hoverT = 0; carve = 0;
+  vy = 0; air = false; boostRun = 0; hopPrev = false; hoverT = 0; carve = 0;
   dodgeT = 0; dodgeN = 0; dodgeGap = 9; dodgeSide = 0; flipT = 0; flipCd = 0; flipFrom = 0; flipTo = 0; flipSp = 0; flipSign = 1;
   level = 1; xp = 0;
   parts: Record<Slot, Part | null> = { RIFLE: null, MISSILES: null, SABER: null, ARMOUR: null, THRUSTERS: null };
@@ -245,6 +245,7 @@ export class Game {
         const s = d * (1 + da * 1.6) * (e === p.lock ? 0.7 : 1) * (e.rank >= 2 ? 0.8 : 1);
         if (s < bs && (d < 14 || W.lineClear(p.x, p.z, e.x, e.z))) { bs = s; best = e; }
       }
+      if (best && best !== p.lock) p.mech.glint();
       p.lock = best;
     }
     if (p.lock) {
@@ -277,7 +278,8 @@ export class Game {
     }
     p.boostPrev = inp.boost;
     p.boosting = wantBoost && p.boost > 0;
-    if (p.boosting) { p.boost -= 26 * dt; p.boostIdle = 0; if (p.boost <= 0) { p.boost = 0; p.overheat = 1.3; audio.play('alarm', 0.5); m.puff = true; } }
+    if (p.boosting) { p.boost -= 26 * dt; p.boostIdle = 0; p.boostRun += dt; if (p.boost <= 0) { p.boost = 0; p.overheat = 1.3; audio.play('alarm', 0.5); m.puff = true; m.heat = 1; } }
+    else if (p.boostRun > 0) { if (p.boostRun > 0.8) { m.heat = Math.max(m.heat, Math.min(1, 0.5 + p.boostRun * 0.25)); audio.play('zap', 0.15, 0.4); } p.boostRun = 0; }
     else { p.boostIdle += dt; if (p.boostIdle > 0.45) p.boost = Math.min(p.boostCap, p.boost + 38 * (1 + st.boostRegen / 100) * dt); }
     p.overheat = Math.max(0, p.overheat - dt);
     // ---- jet hop: a short boosted jump; hold it to hang in the air and shoot
@@ -741,7 +743,7 @@ export class Game {
       else this.openOutpost();
       return;
     }
-    this.kills++;
+    this.kills++; this.p.mech.setKills(this.kills);
     const size = e.kind === 'boss' ? 2.6 : e.kind === 'elite' ? 1.6 : e.kind === 'crawler' ? 1.4 : e.kind === 'drone' ? 0.7 : 1.1;
     this.fx.death(e.x, e.kind === 'drone' ? 2.2 : 1.4, e.z, size, () => { this.shake = Math.max(this.shake, 0.25 * size); });
     this.world.scorch.add(e.x, e.z, 5 * size, this.r() * 6);

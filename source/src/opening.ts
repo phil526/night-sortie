@@ -124,6 +124,10 @@ export class Opening {
     if (sh) sh.position.z = z;
     m.root.position.set(0, 0.45, z);
     m.crouch = t > T.launch - 0.8 ? 1 : 0;
+    // the pilot's in: the cockpit hatch swings shut just before the eyes light
+    if (this.once('hatchOpen')) m.setHatch(1, true);
+    m.setHatch(t < T.eye + 0.5 ? 1 : 0);
+    if (t >= T.eye + 0.5 && this.once('hatch')) { audio.play('door', 0.5, 1.3); audio.play('thud', 0.4, 1.4); }
     m.animate(dt, lt > 0 ? 20 : 0, lt > 0, 0, 0);
     if (lt > 0) { m.flare = 1; for (const f of m.flames) f.scale.set(1.5, 2.6, 1.5); }
     // eye camera: dark until it ignites

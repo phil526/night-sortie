@@ -60,24 +60,39 @@ def frame(kind):
     root = J(kind, None, 0, 0, 0)
     hips = J('hips', root, 0, 1.38, 0)
     P(hips, 0.6, 0.3, 0.42, 0, 0, 0, S2, taper=(1.12, 1))
-    P(hips, 0.28, 0.36, 0.1, 0, -0.14, 0.23, M, taper=(0.7, 1), rot=(0.12, 0, 0))
-    if not heavy: P(hips, 0.12, 0.2, 0.04, 0, -0.1, 0.29, T)
+    # skirt armour hangs from hinges so it can swing and lift when skating (moving armour)
+    skF = J('skirtF', hips, 0, 0.04, 0.23)
+    P(skF, 0.28, 0.36, 0.1, 0, -0.18, 0, M, taper=(0.7, 1), rot=(0.12, 0, 0))
+    if not heavy: P(skF, 0.12, 0.2, 0.04, 0, -0.14, 0.06, T)
     for s in (-1, 1):
-        P(hips, 0.2, 0.44, 0.36, s * 0.38, -0.14, 0, M, taper=(0.8, 0.9), rot=(0, 0, s * 0.18))
-        P(hips, 0.04, 0.3, 0.2, s * 0.49, -0.16, 0.02, S2, rot=(0, 0, s * 0.18))
-    P(hips, 0.36, 0.3, 0.12, 0, -0.08, -0.24, S2)
+        sk = J('skirt' + ('L' if s < 0 else 'R'), hips, s * 0.36, 0.06, 0)
+        P(sk, 0.2, 0.44, 0.36, s * 0.04, -0.2, 0, M, taper=(0.8, 0.9), rot=(0, 0, s * 0.18))
+        P(sk, 0.04, 0.3, 0.2, s * 0.15, -0.22, 0.02, S2, rot=(0, 0, s * 0.18))
+        if heavy:   # Sable skirts end in a hooked spike
+            CY(sk, 0.05, 0.004, 0.22, s * 0.1, -0.5, 0.1, T, rot=(0.4, 0, s * 0.3), seg=6)
+    skB = J('skirtB', hips, 0, 0.07, -0.24)
+    P(skB, 0.36, 0.3, 0.12, 0, -0.15, 0, S2)
     torso = J('torso', hips, 0, 0.18, 0)
     P(torso, 0.44, 0.3, 0.34, 0, 0.12, 0, K, taper=(1.3, 1.2))
     for i in range(3): P(torso, 0.5 - i * 0.02, 0.05, 0.36, 0, 0.04 + i * 0.08, 0, K, bevel=0.015)
     if kind == 'kestrel':
         P(torso, 0.9, 0.52, 0.56, 0, 0.56, 0, M, taper=(0.86, 0.92))
-        P(torso, 0.62, 0.42, 0.1, 0, 0.56, 0.27, S2, taper=(0.82, 1))
+        # cockpit: a dark well with a seat lamp, closed by a hatch hinged at the top (opens in the boot-up)
+        P(torso, 0.4, 0.3, 0.05, 0, 0.56, 0.27, 0x07080a, bevel=0.01)
+        glow(torso, KIND[0] + '_cockpit', S(0.16, 0.04, 0.02), B(0, 0.62, 0.29), 0x60ff90)
+        hatch = J('hatch', torso, 0, 0.77, 0.3)
+        P(hatch, 0.62, 0.42, 0.1, 0, -0.21, 0.0, S2, taper=(0.82, 1))
+        P(hatch, 0.3, 0.04, 0.03, 0, -0.06, 0.06, T, bevel=0)
+        for s in (-1, 1): P(hatch, 0.06, 0.06, 0.04, s * 0.22, -0.36, 0.05, K, bevel=0.01)
         P(torso, 0.24, 0.16, 0.08, 0, 0.36, 0.3, T, taper=(0.7, 1))
         for s in (-1, 1):
             # layered vent: housing, an angled louvre plate and four grill bars
             P(torso, 0.22, 0.17, 0.1, s * 0.2, 0.64, 0.3, M, taper=(0.9, 1))
-            P(torso, 0.18, 0.13, 0.04, s * 0.2, 0.64, 0.35, K, rot=(0.25, 0, 0))
-            for k in range(4): P(torso, 0.16, 0.014, 0.03, s * 0.2, 0.595 + k * 0.03, 0.37, 0x8a8f98, bevel=0)
+            for k in range(4): P(torso, 0.16, 0.014, 0.03, s * 0.2, 0.595 + k * 0.03, 0.345, 0x8a8f98, bevel=0)
+            # louvre flap that swings open to dump heat after a boost
+            vf = J('vent' + ('L' if s < 0 else 'R'), torso, s * 0.2, 0.71, 0.35)
+            P(vf, 0.18, 0.13, 0.04, 0, -0.065, 0.01, K, rot=(0.25, 0, 0))
+            P(torso, 0.1, 0.06, 0.02, s * 0.2, 0.55, 0.36, 0x1a1b1e, bevel=0)   # soot under the vent
             P(torso, 0.12, 0.3, 0.3, s * 0.42, 0.5, 0, M, taper=(0.8, 0.9))
         P(torso, 0.36, 0.1, 0.4, 0, 0.86, 0, M, taper=(0.8, 0.85))
         # orange collar ring round the neck
@@ -90,14 +105,34 @@ def frame(kind):
         P(torso, 0.3, 1.3, 0.05, 0, -0.35, 0.42, M, taper=(1, 1))   # tabard banner hanging over the hips
         P(torso, 0.34, 0.06, 0.06, 0, 0.28, 0.43, T)
         P(torso, 0.04, 1.2, 0.06, -0.15, -0.35, 0.44, T); P(torso, 0.04, 1.2, 0.06, 0.15, -0.35, 0.44, T)
+        # gothic: a pointed arch framing the chest, a rose-window glow, organ-pipe spires on the back
+        for s in (-1, 1): P(torso, 0.06, 0.5, 0.06, s * 0.14, 0.66, 0.42, T, rot=(0, 0, s * 0.32))
+        glow(torso, KIND[0] + '_rose', S(0.14, 0.14, 0.02), B(0, 0.62, 0.42), 0xff4030, rot=(0, 0, 0.785))
+        for i, (xx, hh) in enumerate(((-0.42, 1.3), (-0.22, 1.7), (0, 2.1), (0.22, 1.7), (0.42, 1.3))):
+            CY(torso, 0.06, 0.06, hh, xx, 0.9 + hh / 2, -0.55, S2, seg=6)
+            CY(torso, 0.09, 0.004, 0.36, xx, 0.9 + hh + 0.18, -0.55, T, seg=6)
+            P(torso, 0.16, 0.04, 0.16, xx, 0.9 + hh * 0.6, -0.55, T, bevel=0)
     else:
         P(torso, 1.0, 0.6, 0.68, 0, 0.52, 0.04, M, taper=(0.84, 0.86), top=(0, 0.06))
         P(torso, 0.6, 0.14, 0.1, 0, 0.58, 0.38, T if kind == 'elite' else S2)
         for s in (-1, 1): P(torso, 0.18, 0.24, 0.12, s * 0.3, 0.4, 0.36, S2)
+        # the hunch: a raised armoured hump over the shoulders, the head sunk forward in front of it
+        P(torso, 0.78, 0.3, 0.46, 0, 0.9, -0.12, M, taper=(0.62, 0.7), top=(0, -0.06))
+        P(torso, 0.5, 0.06, 0.3, 0, 1.06, -0.16, S2, taper=(0.8, 0.8))
+        for k, (yy, zz) in enumerate(((1.04, -0.3), (0.94, -0.44), (0.8, -0.58))):
+            CY(torso, 0.07 if kind == 'graul' else 0.09, 0.004, 0.32 if kind == 'graul' else 0.42, 0, yy, zz, T if kind == 'elite' else K, rot=(-1.0 - k * 0.25, 0, 0), seg=6)
     # backpack + thrusters
     pk = (0.74, 0.54, 0.36) if not heavy else (0.8, 0.5, 0.36)
     P(torso, pk[0], pk[1], pk[2], 0, 0.56, -0.42 - (0.06 if heavy else 0), S2, taper=(0.86, 0.9))
     P(torso, pk[0] * 0.7, 0.1, 0.2, 0, 0.86, -0.42, K)
+    if kind == 'kestrel':   # spare beam saber racked on the backpack
+        CY(torso, 0.05, 0.05, 0.38, 0.3, 0.98, -0.5, K, rot=(-0.55, 0, -0.3), seg=8)
+        CY(torso, 0.065, 0.065, 0.06, 0.36, 1.13, -0.41, 0xb0b0b0, rot=(-0.55, 0, -0.3), seg=8)
+        P(torso, 0.08, 0.06, 0.1, 0.27, 0.86, -0.56, T, bevel=0.01)
+    elif kind in ('graul', 'elite'):   # heat flaps on top of the pack
+        for s in (-1, 1):
+            hf = J('vent' + ('L' if s < 0 else 'R'), torso, s * 0.2, 0.83, -0.32 - 0.06)
+            P(hf, 0.26, 0.04, 0.3, 0, 0.02, -0.15, S2)
     for s in (-1, 1):
         noz = J('noz' + ('L' if s < 0 else 'R'), torso, s * 0.22, 0.38, -0.62 - (0.06 if heavy else 0))
         CY(noz, 0.12, 0.17, 0.26, 0, 0, 0, K, rot=(-1.93, 0, 0), seg=14)
@@ -111,7 +146,7 @@ def frame(kind):
             P(wg, 0.12, 0.07, 0.2, s * 0.44, 0, -0.1, T, taper=(0.6, 0.8))
             glow(wg, KIND[0] + '_wingtip' + ('L' if s < 0 else 'R'), S(0.05, 0.03, 0.05), B(s * 0.49, 0.04, -0.18), 0x60c8ff)
     # head
-    head = J('head', torso, 0, 0.92, 0.02)
+    head = J('head', torso, 0, 0.92, 0.02) if not heavy else J('head', torso, 0, 0.84 if kind != 'boss' else 0.88, 0.18)
     if kind == 'kestrel':
         P(head, 0.28, 0.24, 0.3, 0, 0.12, 0, M, taper=(0.78, 0.8))
         P(head, 0.22, 0.1, 0.1, 0, 0.04, 0.15, S2, taper=(0.8, 1))
@@ -120,41 +155,59 @@ def frame(kind):
             g = glow(head, KIND[0] + '_eye' + ('L' if s < 0 else 'R'), S(0.08, 0.03, 0.02), B(s * 0.06, 0.155, 0.185), c['eye'], rot=(0, 0, s * -0.2))
             P(head, 0.06, 0.16, 0.2, s * 0.16, 0.12, 0, M, taper=(0.8, 0.8))
         P(head, 0.08, 0.06, 0.28, 0, 0.27, -0.02, M)
-        ant = P(head, 0.04, 0.62, 0.09, -0.1, 0.5, -0.1, T, taper=(0.2, 0.35), rot=(-0.75, 0, 0.36))
-        P(head, 0.04, 0.3, 0.07, 0.1, 0.34, -0.12, M, taper=(0.3, 0.4), rot=(-0.95, 0, -0.3))
-        P(head, 0.1, 0.06, 0.05, 0, 0.27, 0.15, T, taper=(0.5, 1))
+        # the V-fin: two gold blades swept up and out from a forehead crest with a red sensor
+        for s in (-1, 1): P(head, 0.035, 0.46, 0.07, s * 0.14, 0.38, 0.13, 0xe8b040, taper=(0.2, 0.45), rot=(-0.18, 0, -s * 0.66))
+        P(head, 0.12, 0.08, 0.06, 0, 0.21, 0.16, 0xe8b040, taper=(0.5, 1))
+        glow(head, KIND[0] + '_crest', S(0.04, 0.04, 0.02), B(0, 0.22, 0.195), 0xff3030)
+        P(head, 0.04, 0.24, 0.07, 0, 0.34, -0.1, M, taper=(0.3, 0.4), rot=(-0.9, 0, 0))
     else:
         bs = 0.24 if kind != 'boss' else 0.26
         ico(head, bs, B(0, 0.14, 0), M, scale=(1.08, 1.02, 0.95), sub=2)
         CY(head, bs * 1.02, bs * 1.02, 0.1, 0, 0.15, 0.02, K, seg=16)
-        glow(head, KIND[0] + '_eye', S(0.34 if kind != 'boss' else 0.3, 0.06, 0.05), B(0, 0.15, 0.22), c['eye'])
+        # mono-eye: a single lens that runs along a dark slot (the game slides it toward its target)
+        P(head, 0.4 if kind != 'boss' else 0.36, 0.08, 0.05, 0, 0.15, 0.215, 0x0c0606, bevel=0.01)
+        glow(head, KIND[0] + '_eye', S(0.09, 0.07, 0.04), B(0, 0.15, 0.245), c['eye'])
         for s in (-1, 1): CY(head, 0.035, 0.05, 0.2, s * 0.18, 0.04, 0.1, K, rot=(0.9, 0, 0), seg=6)
-        if kind == 'elite': P(head, 0.06, 0.4, 0.26, 0, 0.42, -0.04, T, taper=(0.3, 0.4), rot=(-0.35, 0, 0))
+        if kind == 'elite':
+            P(head, 0.06, 0.4, 0.26, 0, 0.42, -0.04, T, taper=(0.3, 0.4), rot=(-0.35, 0, 0))
+            for s in (-1, 1): CY(head, 0.05, 0.004, 0.34, s * 0.2, 0.34, -0.02, T, rot=(-0.3, 0, -s * 0.7), seg=6)   # horns
         if kind == 'boss':
             P(head, 0.1, 0.36, 0.3, 0, 0.42, 0, M, taper=(0.4, 0.5))
             P(head, 0.06, 0.2, 0.1, 0, 0.62, 0.02, T, taper=(0.2, 0.4))
+            for i in range(5):   # a crown of spikes
+                a = (i - 2) * 0.42
+                CY(head, 0.04, 0.004, 0.3, math.sin(a) * 0.2, 0.36, -0.02 + math.cos(a) * 0.05 - 0.05, T, rot=(-0.25, 0, -a * 0.8), seg=6)
     # shoulders and arms
     for s, nm in ((-1, 'L'), (1, 'R')):
         arm = J('arm' + nm, torso, s * (0.66 if heavy else 0.6), 0.7, 0)
         if kind == 'kestrel':
-            P(arm, 0.5, 0.42, 0.58, s * 0.12, 0.1, 0, M, taper=(0.72, 0.78), bevel=0.06)
-            P(arm, 0.05, 0.3, 0.4, s * 0.38, 0.06, 0, S2, taper=(1, 0.75))
-            for zz in (-1, 1): P(arm, 0.14, 0.16, 0.12, s * 0.3, 0.2, zz * 0.24, T, taper=(0.7, 0.7))
-            P(arm, 0.5, 0.06, 0.22, s * 0.12, -0.12, 0.22, T)
+            pad = J('pad' + nm, arm, s * 0.12, 0.3, 0)
+            P(pad, 0.5, 0.42, 0.58, 0, -0.2, 0, M, taper=(0.72, 0.78), bevel=0.06)
+            P(pad, 0.05, 0.3, 0.4, s * 0.26, -0.24, 0, S2, taper=(1, 0.75))
+            for zz in (-1, 1): P(pad, 0.14, 0.16, 0.12, s * 0.18, -0.1, zz * 0.24, T, taper=(0.7, 0.7))
+            P(pad, 0.5, 0.06, 0.22, 0, -0.42, 0.22, T)
         elif kind == 'boss':
             # censer bowl: a wide open dish with an ember glow and a spire
             CY(arm, 0.34, 0.22, 0.26, s * 0.12, 0.16, 0, M, seg=16)
             CY(arm, 0.36, 0.36, 0.06, s * 0.12, 0.3, 0, T, seg=16)
             glow(arm, KIND[0] + '_ember' + nm, S(0.42, 0.04, 0.42), B(s * 0.12, 0.31, 0), 0xff7020)
             CY(arm, 0.03, 0.06, 0.3, s * 0.12, 0.46, 0, T, seg=6)
+            for zz in (-0.26, 0.26):   # pinnacles at the bowl's rim
+                CY(arm, 0.05, 0.05, 0.5, s * 0.34, 0.5, zz, S2, seg=6); CY(arm, 0.07, 0.004, 0.26, s * 0.34, 0.88, zz, T, seg=6)
             P(arm, 0.5, 0.24, 0.52, s * 0.1, -0.02, 0, M, taper=(0.9, 0.9))
             P(arm, 0.52, 0.05, 0.54, s * 0.1, 0.1, 0, T, bevel=0.01)
         else:
-            P(arm, 0.5, 0.42, 0.56, s * 0.12, 0.08, 0, M, taper=(0.72, 0.8), top=(s * -0.04, 0))
+            pad = J('pad' + nm, arm, s * 0.12, 0.3, 0)
+            P(pad, 0.56, 0.46, 0.62, 0, -0.2, 0, M, taper=(0.7, 0.8), top=(s * -0.04, 0))
             P(arm, 0.42, 0.12, 0.5, s * 0.14, -0.16, 0, S2)
-            P(arm, 0.06, 0.3, 0.36, s * 0.38, 0.04, 0, S2, taper=(1, 0.8))
-            P(arm, 0.12, 0.08, 0.3, s * 0.3, 0.32, 0, K)
-            if kind == 'elite': P(arm, 0.06, 0.06, 0.4, s * 0.34, 0.3, 0, T)
+            P(pad, 0.06, 0.3, 0.36, s * 0.28, -0.26, 0, S2, taper=(1, 0.8))
+            P(pad, 0.12, 0.08, 0.3, s * 0.18, 0.02, 0, K)
+            if kind == 'elite': P(pad, 0.06, 0.06, 0.4, s * 0.22, 0.0, 0, T)
+            # spikes along the pad's ridge: two on a GRAUL, three longer gold ones on an ace
+            n_sp, ln = (2, 0.34) if kind == 'graul' else (3, 0.48)
+            for k in range(n_sp):
+                zz = (k - (n_sp - 1) / 2) * 0.2
+                CY(pad, 0.07, 0.004, ln, s * 0.14, 0.04 + ln * 0.4, zz, T if kind == 'elite' else K, rot=(0, 0, -s * 0.55), seg=6)
         P(arm, 0.2, 0.46, 0.22, s * 0.04, -0.28, 0, K, taper=(1.1, 1.1))
         fore = J('fore' + nm, arm, s * 0.04, -0.52, 0)
         fw = 0.26 if not heavy else 0.34
@@ -168,10 +221,15 @@ def frame(kind):
     if kind == 'kestrel':
         P(gun, 0.14, 0.2, 1.12, 0, 0.02, 0.36, S2)
         P(gun, 0.1, 0.28, 0.14, 0, -0.18, 0.06, K)
-        P(gun, 0.09, 0.22, 0.12, 0, -0.16, 0.4, K, rot=(0.2, 0, 0))   # magazine
+        CY(gun, 0.16, 0.16, 0.13, 0, -0.22, 0.42, K, rot=(0, 0, math.pi / 2), seg=16)      # drum magazine
+        CY(gun, 0.1, 0.1, 0.03, 0.07, -0.22, 0.42, T, rot=(0, 0, math.pi / 2), seg=16)
+        CY(gun, 0.04, 0.04, 0.15, 0, -0.22, 0.42, 0x8a8f98, rot=(0, 0, math.pi / 2), seg=8)
         P(gun, 0.15, 0.06, 0.5, 0, 0.0, 0.6, T)                       # orange stripe
         CY(gun, 0.045, 0.045, 0.74, 0, 0.04, 1.28, K, rot=(math.pi / 2, 0, 0), seg=8)
-        CY(gun, 0.07, 0.07, 0.12, 0, 0.04, 1.62, K, rot=(math.pi / 2, 0, 0), seg=8)   # muzzle brake
+        CY(gun, 0.085, 0.085, 0.22, 0, 0.04, 1.6, K, rot=(math.pi / 2, 0, 0), seg=8)   # muzzle brake
+        for zz in (1.55, 1.64):
+            for sx in (-1, 1): P(gun, 0.03, 0.05, 0.04, sx * 0.08, 0.04, zz, 0x050506, bevel=0)   # brake ports
+        P(gun, 0.03, 0.02, 0.12, 0, 0.0, 1.66, 0x16171a, bevel=0)   # soot on the brake
         P(gun, 0.08, 0.08, 0.34, 0, 0.17, 0.38, K)
         glow(gun, KIND[0] + '_scope', S(0.04, 0.04, 0.02), B(0, 0.17, 0.56), c['eye'])
         mz = 1.7
@@ -240,6 +298,17 @@ def drone():
     P(body, 0.3, 0.05, 0.2, 0, 0.2, -0.05, 0x8a6030)
     glow(body, KIND[0] + '_eye', S(0.22, 0.07, 0.05), B(0, 0, 0.47), RED)
     P(body, 0.14, 0.12, 0.3, 0, -0.18, 0.18, DK); CY(body, 0.035, 0.035, 0.3, 0, -0.18, 0.44, DK, rot=(math.pi / 2, 0, 0), seg=6)
+    # the HORNET look: bulging compound eyes, mandibles, a striped segmented abdomen with a sting, hanging legs
+    for sx in (-1, 1):
+        ico(body, 0.13, B(sx * 0.2, 0.04, 0.42), 0x3a0c0a, scale=(1, 1.1, 0.9), sub=2)
+        glow(body, KIND[0] + '_facet' + ('L' if sx < 0 else 'R'), S(0.1, 0.06, 0.03), B(sx * 0.21, 0.06, 0.53), RED)
+        P(body, 0.05, 0.05, 0.26, sx * 0.1, -0.12, 0.58, DK, taper=(0.3, 0.5), rot=(0.3, 0, sx * 0.4))
+    for k, (r, zz) in enumerate(((0.24, -0.5), (0.21, -0.78), (0.16, -1.02))):
+        ico(body, r, B(0, -0.04 - k * 0.05, zz), NAV if k % 2 == 0 else 0xc89030, scale=(1, 0.8, 1.15), sub=2)
+    CY(body, 0.06, 0.004, 0.3, 0, -0.2, -1.22, DK, rot=(-2.0, 0, 0), seg=6)   # sting
+    for sx in (-1, 1):
+        for k, zz in enumerate((0.15, -0.05, -0.25)):
+            P(body, 0.03, 0.4, 0.03, sx * (0.22 + k * 0.02), -0.3, zz, DK, bevel=0, rot=(0.15 - k * 0.12, 0, sx * 0.35))
     for s, nm in ((-1, 'L'), (1, 'R')):
         P(body, 0.3, 0.06, 0.12, s * 0.5, 0, 0, DK)
         CY(body, 0.34, 0.34, 0.16, s * 0.82, 0, 0, NAV, seg=16)
