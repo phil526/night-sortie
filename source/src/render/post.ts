@@ -7,7 +7,7 @@ const FS = `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tScene; uniform sampler2D tDepth; uniform sampler2D tBloomA; uniform sampler2D tBloomB; uniform sampler2D tStreak;
-uniform float uTime, uGrain, uHurt, uFlash, uNear, uFar, uInk, uExpo, uChain, uKick; uniform vec3 uMood;
+uniform float uTime, uGrain, uHurt, uFlash, uNear, uFar, uInk, uExpo, uChain, uKick, uPaint; uniform vec3 uMood;
 uniform vec2 uRes; uniform vec4 uHeat[8]; uniform vec4 uWave[4];
 float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float lin(vec2 uv){ float z = texture2D(tDepth, uv).x * 2.0 - 1.0; return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear)); }
@@ -56,6 +56,14 @@ void main(){
   // moonlit split tone: blue-teal shadows, neutral highs
   float sh = 1.0 - smoothstep(0.0, 0.45, l);
   c = c * vec3(0.96, 0.99, 1.04) + vec3(-0.014, -0.002, 0.024) * sh + vec3(0.03, 0.012, -0.015) * smoothstep(0.45, 0.9, l);
+  if (uPaint > 0.0) {
+    // the OVA freeze frame: flat posterised cel tones, a warm paper cast and a painted grain
+    vec3 pc = floor(c * 5.0 + 0.5) / 5.0;
+    float pl = dot(pc, vec3(0.299, 0.587, 0.114));
+    pc = mix(pc, pl * vec3(1.1, 0.96, 0.82), 0.3);
+    float paper = hash(floor(vUv * uRes / 3.0)) * 0.06 - 0.03;
+    c = mix(c, pc + paper, uPaint);
+  }
   c *= 1.0 - smoothstep(0.25, 0.9, r2 * 1.5) * 0.45;
   c = mix(c, vec3(0.7, 0.0, 0.05), uHurt * smoothstep(0.1, 0.5, r2) * 0.8);
   c = mix(c, vec3(1.0, 0.95, 0.85), uFlash * 0.35);
@@ -101,7 +109,7 @@ export class Post {
     this.target.texture.colorSpace = THREE.LinearSRGBColorSpace;
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uTime: { value: 0 }, uGrain: { value: 0.03 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 1 }, uFar: { value: 200 }, uInk: { value: 0 }, uExpo: { value: 0.95 }, uMood: { value: new THREE.Vector3(1, 1, 1) }, uRes: { value: new THREE.Vector2(1, 1) }, tBloomA: { value: null }, tBloomB: { value: null }, tStreak: { value: null }, uChain: { value: 1 }, uKick: { value: 0 }, uHeat: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uWave: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) } },
+      uniforms: { tScene: { value: this.target.texture }, tDepth: { value: this.target.depthTexture }, uTime: { value: 0 }, uGrain: { value: 0.03 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uNear: { value: 1 }, uFar: { value: 200 }, uInk: { value: 0 }, uExpo: { value: 0.95 }, uMood: { value: new THREE.Vector3(1, 1, 1) }, uRes: { value: new THREE.Vector2(1, 1) }, tBloomA: { value: null }, tBloomB: { value: null }, tStreak: { value: null }, uChain: { value: 1 }, uKick: { value: 0 }, uPaint: { value: 0 }, uHeat: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uWave: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) } },
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); quad.frustumCulled = false; this.sc.add(quad); this.quad = quad;
   }

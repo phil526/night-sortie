@@ -12,8 +12,9 @@ import { loadModels } from './render/models';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons } from './buttons';
+import { Opening } from './opening';
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -59,7 +60,8 @@ const menu = new Menu();
 let game: Game;
 type Screen = 'title' | 'intro' | 'play' | 'pause' | 'dead' | 'clear';
 let screen: Screen = 'title';
-let introT = 0, dropT = -1, dropBrake = false;
+let dropT = -1, dropBrake = false;
+let opening: Opening | null = null;
 
 const events = {
   radio: (who: 'okafor' | 'mira' | 'kroll', l: string[]) => hud.radio(who, l),
@@ -95,7 +97,7 @@ function startSortie(intro: boolean, hard = false) {
   document.body.classList.add('playing');
   document.body.classList.toggle('touch', input.touchDevice);
   $('bossbar').classList.remove('on');
-  if (intro) { screen = 'intro'; introT = 0; $('cine').classList.add('on'); audio.song('title'); game.p.mech.root.visible = false; }
+  if (intro) { screen = 'intro'; opening = new Opening(game, camera, post, CAM, game.scene.environment, save.quality, (landed) => { opening = null; camTarget.set(game.p.x, 0, game.p.z); beginPlay(!landed); }); }
   else beginPlay(true);
 }
 function beginPlay(drop: boolean) {
@@ -199,27 +201,6 @@ function xboxHelp() {
   if (ready && !readyAt) readyAt = performance.now();
 }
 
-// ------------------------------------------------------------------ the opening: a slow pass over the night desert, title cards, then the drop
-const CARDS: [number, string][] = [
-  [0.4, 'MERIDIAN YEAR 0211 · THE COLONY OF VARNIS'],
-  [3.4, 'THE SABLE DIRECTORATE HOLDS THE DRY SEA RELAY'],
-  [6.4, 'ONE FRAME GOES IN BY NIGHT'],
-  [9.2, '<b>NIGHT SORTIE</b>EPISODE 1 · THE DRY SEA'],
-];
-let cardShown = -1;
-function updateIntro(dt: number, skip: boolean) {
-  introT += dt;
-  const W = game.world;
-  // the camera drifts low along the route towards the landing zone, then rises into the play view
-  const k = Math.min(1, introT / 11.5), e = k * k * (3 - 2 * k);
-  const a = W.routeAt(0.12 - e * 0.12);
-  camera.position.set(a.x + Math.sin(introT * 0.2) * 8 + 10 * (1 - e), 9 + e * 20, a.z - 18 * (1 - e) + 22 * e);
-  camera.lookAt(W.start.x, 2, W.start.z - 4 * (1 - e));
-  let c = -1; for (let i = 0; i < CARDS.length; i++) if (introT >= CARDS[i][0]) c = i;
-  if (c !== cardShown) { cardShown = c; const el = $('cinetext'); el.style.opacity = '0'; setTimeout(() => { el.innerHTML = c >= 0 ? CARDS[c][1] : ''; el.style.opacity = '1'; }, 250); if (c === 3) audio.play('chime'); }
-  if (skip || introT > 12.5) { cardShown = -1; beginPlay(true); }
-}
-
 // ------------------------------------------------------------------ loop
 let last = performance.now();
 let fpsAvg = 60, lowFor = 0;
@@ -237,9 +218,8 @@ function frame(now: number) {
   if (screen === 'play' && (m.pause || (m.back && !menu.open))) pause();
   const inp = input.poll();
   if (screen === 'intro') {
-    game.update(dt, { ...inp, fire: false, boost: false, missile: false, saber: false, repair: false, reload: false, map: false, mx: 0, mz: 0 });
-    updateIntro(dt, m.confirm || m.back || m.pause);
-    post.render(game.scene, camera, now / 1000);
+    void inp;
+    if (!opening || !opening.update(dt, m.confirm || m.back || m.pause)) { if (opening) opening.finish(true); }
     return;
   }
   if (game.hitstop > 0) { game.hitstop -= dt; dt *= 0.15; }
@@ -318,6 +298,6 @@ function boot() {
   if (qs.has('autostart')) startSortie(false);
   else showTitle();
   requestAnimationFrame(frame);
-  (window as any).__ns = { snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer, post };
+  (window as any).__ns = { THREE, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer, post };
 }
 loadModels().then(() => { try { boot(); } catch (e) { const l = document.getElementById('loading'); if (l) l.textContent = 'Could not start: ' + (e as Error).message; throw e; } });

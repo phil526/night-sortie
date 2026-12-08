@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import unitsUrl from '../../assets/models/ns_units.glb';
 import propsUrl from '../../assets/models/ns_props.glb';
+import cineUrl from '../../assets/models/ns_cine.glb';
 
-export const MODELS: { units: THREE.Object3D | null; props: THREE.Object3D | null } = { units: null, props: null };
+export const MODELS: { units: THREE.Object3D | null; props: THREE.Object3D | null; cine: THREE.Object3D | null } = { units: null, props: null, cine: null };
 
 function bytes(url: string): ArrayBuffer {
   const b64 = url.slice(url.indexOf(',') + 1), bin = atob(b64), u = new Uint8Array(bin.length);
@@ -22,6 +23,7 @@ export async function loadModels() {
   if (new URLSearchParams(location.search).has('nomodels')) return;
   MODELS.units = await parse(unitsUrl);
   MODELS.props = await parse(propsUrl);
+  MODELS.cine = await parse(cineUrl);
   if (MODELS.props) MODELS.props.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   if (MODELS.units) MODELS.units.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
 }
@@ -39,4 +41,9 @@ export function propMesh(name: string): THREE.Mesh | null {
   const t = MODELS.props?.getObjectByName(name); let m: THREE.Mesh | null = null;
   t?.traverse(o => { if (!m && (o as THREE.Mesh).isMesh) m = o as THREE.Mesh; });
   return m;
+}
+/** One piece of the opening's sets (hangar, shuttle, crew, pod), deep-copied. */
+export function cine(name: string): THREE.Object3D | null {
+  const t = MODELS.cine?.getObjectByName(name);
+  return t ? t.clone(true) : null;
 }

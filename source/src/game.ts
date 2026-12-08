@@ -957,7 +957,7 @@ export class Game {
 }
 
 /** A painted night sky for the low shots of the opening: deep violet to navy, stars, a big pale moon. */
-function nightSky(): THREE.Texture {
+export function nightSky(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
   const g = c.getContext('2d')!;
   const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, '#070818'); gr.addColorStop(0.6, '#1a1838'); gr.addColorStop(1, '#3a2c4a');

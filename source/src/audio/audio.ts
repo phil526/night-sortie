@@ -38,6 +38,10 @@ function makeSfx(): Record<string, Buf> {
     rare: done(mix([amp(osc(0.9, 988, 'tri'), pluck(0.002, 0.3)), 0.6], [amp(osc(0.9, 1480, 'tri'), (t: number) => (t > 0.1 ? Math.exp(-(t - 0.1) / 0.3) : 0)), 0.6], [amp(osc(0.9, 1976, 'sin' as any), (t: number) => (t > 0.2 ? Math.exp(-(t - 0.2) / 0.35) : 0)), 0.5]), 0.6),
     levelup: done(mix([amp(osc(1.2, 523, 'sq'), pluck(0.01, 0.2)), 0.3], [amp(osc(1.2, 659, 'sq'), (t: number) => (t > 0.1 ? Math.exp(-(t - 0.1) / 0.2) : 0)), 0.3], [amp(osc(1.2, 784, 'sq'), (t: number) => (t > 0.2 ? Math.exp(-(t - 0.2) / 0.25) : 0)), 0.3], [amp(osc(1.2, 1047, 'sq'), (t: number) => (t > 0.3 ? Math.exp(-(t - 0.3) / 0.4) : 0)), 0.35]), 0.6),
     thud: done(mix([amp(osc(0.5, slide(90, 30, 0.1)), pluck(0.003, 0.15)), 1], [amp(filt(noise(0.5, r, 'brown'), 'lp', 600), pluck(0.003, 0.15)), 0.8]), 0.9),
+    // the opening: the catapult's rising whine and slam, the OVA title stab (a bright brass-like chord)
+    catapult: done(drive(mix([amp(osc(1.6, slide(90, 1100, 1.3), 'saw'), (t: number) => Math.min(1, t * 3) * (t < 1.3 ? 1 : Math.exp(-(t - 1.3) / 0.08))), 0.45], [amp(filt(noise(1.6, r, 'pink'), 'bp', slide(300, 5000, 1.3), 1.2), (t: number) => Math.min(1, t * 2) * (t < 1.3 ? 1 : Math.exp(-(t - 1.3) / 0.1))), 0.6], [amp(filt(noise(1.6, r, 'brown'), 'lp', 900), (t: number) => (t > 1.3 ? Math.exp(-(t - 1.3) / 0.2) : 0)), 1.2]), 1.4), 0.8),
+    sting: done(drive(mix([amp(osc(2.2, 220, 'saw'), pluck(0.004, 1.1)), 0.35], [amp(osc(2.2, 277.2, 'saw'), pluck(0.004, 1.0)), 0.3], [amp(osc(2.2, 329.6, 'saw'), pluck(0.004, 1.0)), 0.3], [amp(osc(2.2, 440, 'sq'), pluck(0.004, 0.8)), 0.18], [amp(osc(2.2, 110, 'tri'), pluck(0.004, 1.4)), 0.5], [amp(filt(noise(2.2, r), 'hp', 4000), pluck(0.002, 0.6)), 0.12]), 1.3), 0.7),
+    boot: done(mix([amp(osc(0.6, slide(220, 880, 0.5), 'sq'), pluck(0.01, 0.4)), 0.18], [amp(osc(0.6, 60), pluck(0.01, 0.5)), 0.4]), 0.4),
     tick: menuTick(), chime: menuChime(),
   };
 }
