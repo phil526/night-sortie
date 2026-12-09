@@ -156,6 +156,8 @@ export class Mech {
     const frame = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, emissive: new THREE.Color(0) });
     celFrame(frame, kind === 'kestrel' ? 0xa8d0ff : 0xffa070, kind === 'kestrel' ? 1.1 : 1.05);
     frame.userData.wear.scale.value = scale * (kind === 'boss' ? 1.1 : 1);
+    // 0.17: the hero's paint is scratched like the title art's, and its shadows take a cool violet cel tone
+    if (kind === 'kestrel') { frame.userData.wear.scr.value = 1.9; frame.userData.wear.shade.value.setRGB(0.9, 0.84, 0.97); }
     for (const w of ['wingL', 'wingR']) { const o = n(w); if (o) this.wings.push(o); }
     m.traverse(o => {
       const me = o as THREE.Mesh; if (!me.isMesh) return;
@@ -334,6 +336,15 @@ export class Mech {
     if (this.air > 0.01) {
       const a = this.air; this.legL.rotation.x -= a * 0.55; this.legR.rotation.x -= a * 0.3; this.shinL.rotation.x += a * 0.9; this.shinR.rotation.x += a * 0.6;
       this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.lean * 0.5; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.lean * 0.5;
+    }
+    // 0.17: the Kestrel's OVA stance: knees bent, feet wide, leaning forward into the fight (eases off in a boost)
+    if (this.kind === 'kestrel' && !this.dead) {
+      const st = 1 - b * 0.6;
+      this.hips.position.y -= 0.035 * st; this.hips.rotation.x += 0.1 * st;
+      this.legL.rotation.x -= 0.24 * st; this.legR.rotation.x -= 0.17 * st; this.shinL.rotation.x += 0.44 * st; this.shinR.rotation.x += 0.33 * st;
+      this.legL.rotation.z -= 0.07 * st; this.legR.rotation.z += 0.07 * st;
+      this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.hips.rotation.x; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.hips.rotation.x;
+      this.footL.rotation.z = 0.07 * st; this.footR.rotation.z = -0.07 * st;
     }
     // torso aims; the right arm holds the rifle out
     const yr = Math.max(-1.7, Math.min(1.7, yawRel));
@@ -577,13 +588,13 @@ function outNormals(g: THREE.BufferGeometry) {
  */
 export function celFrame(m: THREE.MeshStandardMaterial, rimHex: number, k = 1.1) {
   const rc = new THREE.Color(rimHex).multiplyScalar(k);
-  const wear = { base: { value: 0 }, scale: { value: 1 }, scr: { value: 1 } }; m.userData.wear = wear;
+  const wear = { base: { value: 0 }, scale: { value: 1 }, scr: { value: 1 }, shade: { value: new THREE.Color(1, 1, 1) } }; m.userData.wear = wear;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uRim = { value: rc }; sh.uniforms.uBase = wear.base; sh.uniforms.uScale = wear.scale; sh.uniforms.uScr = wear.scr;
+    sh.uniforms.uRim = { value: rc }; sh.uniforms.uBase = wear.base; sh.uniforms.uScale = wear.scale; sh.uniforms.uScr = wear.scr; sh.uniforms.uShade = wear.shade;
     sh.vertexShader = 'varying vec3 vObj; varying float vWY;\n' + sh.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vObj = position;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n vWY = (modelMatrix * vec4(transformed, 1.0)).y;');
-    sh.fragmentShader = 'uniform vec3 uRim; uniform float uBase; uniform float uScale; uniform float uScr; varying vec3 vObj; varying float vWY;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform vec3 uRim; uniform vec3 uShade; uniform float uBase; uniform float uScale; uniform float uScr; varying vec3 vObj; varying float vWY;\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         #ifdef USE_COLOR
         {
@@ -607,7 +618,7 @@ export function celFrame(m: THREE.MeshStandardMaterial, rimHex: number, k = 1.1)
           vec3 hue = diffuseColor.rgb * mix(vec3(0.8, 0.85, 0.96), dd / max(l * dc, 1e-4) * 0.9, step(0.02, l));
           float n = l / 0.62;
           float band = mix(0.44, 0.68, smoothstep(0.05, 0.08, n)); band = mix(band, max(1.0, n * 0.9), smoothstep(0.3, 0.34, n));
-          reflectedLight.directDiffuse = hue * band * 0.85;
+          reflectedLight.directDiffuse = hue * band * 0.85 * mix(uShade, vec3(1.0), smoothstep(0.3, 0.34, n));
           vec3 ds = reflectedLight.directSpecular; float sp = max(max(ds.r, ds.g), ds.b);
           reflectedLight.directSpecular = vec3(0.85, 0.88, 0.95) * smoothstep(0.26, 0.3, sp) * 0.9;
           reflectedLight.indirectSpecular *= 0.4;

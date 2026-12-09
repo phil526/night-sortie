@@ -22,7 +22,7 @@ def J(name, par, x, y, z): return joint(KIND[0] + '_' + name if par is not None 
 def E(name, par, x, y, z, rot=(0, 0, 0)): return empty(KIND[0] + '_' + name, par, B(x, y, z), (rot[0], -rot[2], rot[1]))
 
 PAL = {
-    'kestrel': dict(main=0xcfc8bb, second=0x5e606c, trim=0xf0903a, joint=0x23252c, eye=0x7dff9a),   # 0.16: title-art colours
+    'kestrel': dict(main=0xcfc8bb, second=0x7a7272, trim=0xf0903a, joint=0x23252c, eye=0x7dff9a),   # 0.17: grey-violet slate like the title art
     'graul':   dict(main=0xa2452e, second=0x3a3836, trim=0xc89a50, joint=0x26241f, eye=0xffa040),
     'elite':   dict(main=0x6e1a26, second=0x262428, trim=0xe0b848, joint=0x18161a, eye=0xff4060),
     'boss':    dict(main=0x7c1d28, second=0x1d1b20, trim=0xc9a052, joint=0x141216, eye=0xff5030),
@@ -49,9 +49,14 @@ def marks(torso, armL, armR, kind, c):
     for k in range(2 if kind == 'graul' else 3): P(armR, 0.02, 0.035, 0.16, sh * 0.69, 0.33 - k * 0.06, 0, 0xe8e0cc, bevel=0)
     for s in (-1, 1): P(torso, 0.14, 0.12, 0.02, s * 0.22, 0.86, -0.27, 0x18161a, bevel=0)
 
+INK = 0x010101   # pure black reads as an ink line in the game's cel shader
+def seam(par, w, h, d, x, y, z, rot=(0, 0, 0)):
+    # 0.17: a hand-drawn panel line: a hair-thin black strip standing just proud of the armour
+    return P(par, w, h, d, x, y, z, INK, bevel=0, rot=rot)
+
 def frame(kind):
     KIND[0] = kind
-    WEAR[0] = 0.55 if kind == 'kestrel' else 0.85
+    WEAR[0] = 0.8 if kind == 'kestrel' else 0.85   # 0.17: the Kestrel's paint is as battered as the title art's
     c = PAL[kind]; M, S2, T, K = c['main'], c['second'], c['trim'], c['joint']
     heavy = kind != 'kestrel'
     root = J(kind, None, 0, 0, 0)
@@ -66,6 +71,10 @@ def frame(kind):
         sk = J('skirt' + ('L' if s < 0 else 'R'), hips, s * 0.36, 0.06, 0)
         P(sk, 0.2, 0.44, 0.36, s * 0.04, -0.2, 0, M, taper=(0.8, 0.9), rot=(0, 0, s * 0.18))
         P(sk, 0.04, 0.3, 0.2, s * 0.15, -0.22, 0.02, S2, rot=(0, 0, s * 0.18))
+        if kind == 'kestrel' and s < 0:   # 0.17: the beam saber hilt hangs ready on the left hip
+            CY(sk, 0.045, 0.045, 0.3, s * 0.2, -0.24, 0.1, K, rot=(0.35, 0, 0), seg=8)
+            CY(sk, 0.058, 0.058, 0.05, s * 0.2, -0.1, 0.15, 0xb0b0b0, rot=(0.35, 0, 0), seg=8)
+            P(sk, 0.05, 0.08, 0.12, s * 0.18, -0.2, 0.1, S2, bevel=0.01)
         if heavy:   # Sable skirts end in a hooked spike
             CY(sk, 0.05, 0.004, 0.22, s * 0.1, -0.5, 0.1, T, rot=(0.4, 0, s * 0.3), seg=6)
     skB = J('skirtB', hips, 0, 0.07, -0.24)
@@ -91,7 +100,11 @@ def frame(kind):
             for k in range(3): P(torso, 0.13, 0.014, 0.03, s * 0.3, 0.6 + k * 0.03, 0.345, 0x5a6070, bevel=0)
             vf = J('vent' + ('L' if s < 0 else 'R'), torso, s * 0.3, 0.7, 0.35)
             P(vf, 0.15, 0.11, 0.04, 0, -0.055, 0.01, K, rot=(0.25, 0, 0))
-            P(torso, 0.14, 0.32, 0.32, s * 0.44, 0.52, 0, M, taper=(0.8, 0.9), bevel=0.05)
+            P(torso, 0.16, 0.36, 0.34, s * 0.45, 0.52, 0, M, taper=(0.8, 0.9), bevel=0.05)
+            # 0.17: more pale armour on the chest (lower plates under the vents) and inked seams
+            P(torso, 0.3, 0.15, 0.12, s * 0.29, 0.41, 0.28, M, taper=(0.9, 1), bevel=0.04)
+            seam(torso, 0.01, 0.3, 0.012, s * 0.38, 0.64, 0.335, rot=(0.08, 0, 0))
+            seam(torso, 0.24, 0.012, 0.012, s * 0.29, 0.485, 0.345)
         P(torso, 0.4, 0.1, 0.4, 0, 0.86, 0, S2, taper=(0.8, 0.85))
         P(torso, 0.48, 0.06, 0.36, 0, 0.84, 0.02, K, taper=(0.86, 0.86))
         P(torso, 0.5, 0.28, 0.12, 0, 1.0, -0.2, M, taper=(0.66, 1), rot=(-0.28, 0, 0), bevel=0.04)   # back collar
@@ -148,22 +161,25 @@ def frame(kind):
         # 0.16 (title art): a compact helmet with a jutting brow over a dark face slot and green eyes,
         # cheek guards, and one long curved horn sweeping up and back from the right of the head
         P(head, 0.26, 0.24, 0.3, 0, 0.13, -0.01, M, taper=(0.8, 0.82), bevel=0.05)
-        P(head, 0.2, 0.1, 0.06, 0, 0.145, 0.15, K, bevel=0.01)
+        P(head, 0.2, 0.1, 0.06, 0, 0.145, 0.15, 0x0b0b0e, bevel=0.01)
         P(head, 0.28, 0.06, 0.13, 0, 0.215, 0.13, M, taper=(0.9, 0.8), rot=(0.22, 0, 0), bevel=0.02)
         P(head, 0.13, 0.07, 0.08, 0, 0.06, 0.15, S2, taper=(0.7, 1), bevel=0.02)
         for s in (-1, 1):
-            glow(head, KIND[0] + '_eye' + ('L' if s < 0 else 'R'), S(0.075, 0.028, 0.02), B(s * 0.055, 0.15, 0.185), c['eye'], rot=(0, 0, s * -0.18))
+            glow(head, KIND[0] + '_eye' + ('L' if s < 0 else 'R'), S(0.058, 0.02, 0.02), B(s * 0.05, 0.152, 0.185), c['eye'], rot=(0, 0, s * -0.22))
             P(head, 0.06, 0.18, 0.22, s * 0.155, 0.12, 0.02, M, taper=(0.8, 0.8), bevel=0.02)
         P(head, 0.07, 0.1, 0.24, 0, 0.27, -0.04, M, taper=(0.6, 0.8), bevel=0.02)
-        # the horn: a flat blade built from tapering segments along an arc
-        px, py, pz, a = 0.12, 0.22, 0.02, 0.15
-        n = 7
+        # 0.17: the horn is one smooth crescent blade: many short segments whose ends match, no gaps or steps
+        px, py, pz, a = 0.13, 0.2, 0.03, 0.05
+        n = 16
         for k in range(n):
-            L = 0.17 - k * 0.006
+            L = 0.078
             dy, dz = math.cos(a), -math.sin(a)
-            w = 0.045 - k * 0.004; d = 0.1 - k * 0.011
-            P(head, w, L + 0.02, d, px + 0.01 * k, py + dy * L / 2, pz + dz * L / 2, M, taper=(0.85, 0.75), bevel=0.008, rot=(-a, 0, -0.12))
-            py += dy * L; pz += dz * L; a += 0.2
+            w0 = 0.05 * (1 - k / n) + 0.008; w1 = 0.05 * (1 - (k + 1) / n) + 0.008
+            d0 = 0.11 * (1 - k / n) ** 0.8 + 0.012; d1 = 0.11 * (1 - (k + 1) / n) ** 0.8 + 0.012
+            P(head, w0, L + 0.012, d0, px + 0.006 * k, py + dy * L / 2, pz + dz * L / 2, M, taper=(w1 / w0, d1 / d0), bevel=0, rot=(-a, 0, -0.1))
+            py += dy * L; pz += dz * L; a += 0.115
+        # a tall fin behind the head, like the painting's
+        P(head, 0.035, 0.3, 0.2, 0, 0.32, -0.15, M, taper=(0.5, 0.35), rot=(-0.45, 0, 0), bevel=0.008)
         P(head, 0.08, 0.08, 0.1, 0.11, 0.22, 0.02, K, bevel=0.015)
     else:
         bs = 0.24 if kind != 'boss' else 0.26
@@ -193,6 +209,9 @@ def frame(kind):
             P(pad, 0.2, 0.28, 0.04, s * 0.13, -0.13, 0.305, T, taper=(0.9, 1), bevel=0.012)
             P(pad, 0.16, 0.22, 0.04, s * 0.14, -0.14, -0.305, T, taper=(0.9, 1), bevel=0.012)
             P(pad, 0.46, 0.05, 0.52, s * 0.02, -0.43, 0, K)
+            seam(pad, 0.3, 0.012, 0.012, s * -0.04, -0.27, 0.322)
+            seam(pad, 0.012, 0.012, 0.44, s * -0.06, 0.083, 0)
+            seam(pad, 0.3, 0.012, 0.012, s * -0.04, -0.27, -0.322)
         elif kind == 'boss':
             # censer bowl: a wide open dish with an ember glow and a spire
             CY(arm, 0.34, 0.22, 0.26, s * 0.12, 0.16, 0, M, seg=16)
@@ -221,7 +240,18 @@ def frame(kind):
         P(fore, fw, 0.5, fw + 0.04, 0, -0.24, 0, M if heavy else S2, taper=(0.85, 0.85))
         if kind == 'kestrel':
             P(fore, fw + 0.06, 0.4, fw + 0.1, 0, -0.26, 0.02, M, taper=(0.86, 0.86), bevel=0.06)
-        P(fore, 0.17, 0.15, 0.19, 0, -0.55, 0, K)
+            seam(fore, 0.26, 0.012, 0.012, 0, -0.32, 0.205)
+        if kind == 'kestrel':
+            # 0.17: chunky jointed hands: palm, knuckle guard, four curled fingers and a thumb
+            P(fore, 0.19, 0.15, 0.2, 0, -0.54, 0, K, bevel=0.02)
+            P(fore, 0.2, 0.06, 0.08, 0, -0.6, 0.08, S2, bevel=0.015)
+            for f in range(4):
+                fx = -0.072 + f * 0.048
+                P(fore, 0.042, 0.1, 0.05, fx, -0.66, 0.08, K, bevel=0.008, rot=(0.6, 0, 0))
+                P(fore, 0.04, 0.08, 0.045, fx, -0.7, 0.02, K, bevel=0.008, rot=(1.4, 0, 0))
+            P(fore, 0.05, 0.12, 0.06, -s * 0.11, -0.6, 0.06, K, bevel=0.01, rot=(0.3, 0, -s * 0.5))
+        else:
+            P(fore, 0.17, 0.15, 0.19, 0, -0.55, 0, K)
     fR = bpy.data.objects[kind + '_foreR']; fL = bpy.data.objects[kind + '_foreL']
     # weapon in the right hand (+Z of three along the forearm when the arm is raised)
     gun = J('gun', fR, 0, -0.56, 0.05)
@@ -277,8 +307,11 @@ def frame(kind):
         if kes:
             # 0.16 (title art): longer legs, chunky chamfered thigh armour
             P(th, 0.24, 0.64, 0.28, 0, -0.3, 0, K, taper=(1.15, 1.1))
-            P(th, 0.34, 0.5, 0.3, s * 0.02, -0.32, 0.06, M, taper=(1.1, 1.05), bevel=0.08)
-            P(th, 0.08, 0.38, 0.28, s * 0.19, -0.3, 0.02, M, bevel=0.03)
+            # 0.17: bulkier: big angled thigh plates with a front hex plate and inked seams
+            P(th, 0.4, 0.54, 0.34, s * 0.02, -0.32, 0.06, M, taper=(1.12, 1.06), bevel=0.1)
+            P(th, 0.08, 0.4, 0.3, s * 0.22, -0.3, 0.02, M, bevel=0.03)
+            P(th, 0.26, 0.3, 0.08, s * 0.02, -0.38, 0.24, M, taper=(0.75, 1), bevel=0.03)
+            seam(th, 0.3, 0.012, 0.012, s * 0.02, -0.2, 0.236)
         else:
             P(th, 0.26, 0.58, 0.3, 0, -0.28, 0, K, taper=(1.15, 1.1))
             P(th, 0.28, 0.4, 0.12, 0, -0.3, 0.14, M, taper=(1.1, 1))
@@ -286,12 +319,19 @@ def frame(kind):
         lw = 0.36 if heavy else 0.34
         if kes:
             # long faceted shin, an orange-faced knee guard, orange side panels, the calf thruster housing
-            P(sh, lw, 0.76, 0.44, 0, -0.36, 0.02, M, taper=(1.16, 1.1), bevel=0.08)
-            P(sh, 0.32, 0.28, 0.2, 0, 0.01, 0.2, M, taper=(0.8, 0.75), bevel=0.07)
-            P(sh, 0.2, 0.15, 0.06, 0, 0.0, 0.31, T, taper=(0.8, 1), bevel=0.02)
-            P(sh, 0.22, 0.4, 0.07, 0, -0.42, 0.25, M, taper=(0.8, 1), bevel=0.025)
-            P(sh, 0.04, 0.32, 0.24, s * 0.2, -0.4, 0.06, T, taper=(1, 0.8), bevel=0.012)
-            P(sh, 0.3, 0.26, 0.26, 0, -0.56, -0.22, S2, taper=(0.7, 0.8), bevel=0.03)
+            P(sh, 0.38, 0.76, 0.46, 0, -0.36, 0.02, M, taper=(1.16, 1.1), bevel=0.09)
+            # 0.17: the knee guard juts forward to a point; orange face
+            P(sh, 0.34, 0.3, 0.28, 0, 0.02, 0.25, M, taper=(0.7, 0.55), top=(0, 0.05), bevel=0.07)
+            P(sh, 0.2, 0.16, 0.05, 0, -0.02, 0.385, T, taper=(0.75, 1), bevel=0.015, rot=(-0.15, 0, 0))
+            P(sh, 0.24, 0.42, 0.08, 0, -0.42, 0.26, M, taper=(0.8, 1), bevel=0.025)
+            seam(sh, 0.18, 0.012, 0.012, 0, -0.3, 0.302); seam(sh, 0.18, 0.012, 0.012, 0, -0.52, 0.302)
+            P(sh, 0.04, 0.32, 0.24, s * 0.215, -0.4, 0.06, T, taper=(1, 0.8), bevel=0.012)
+            # flared calf armour and two thrusters on the back of each calf (the painting's blue jets)
+            P(sh, 0.44, 0.44, 0.24, 0, -0.38, -0.17, M, taper=(0.82, 0.8), bevel=0.08)
+            P(sh, 0.3, 0.24, 0.2, 0, -0.58, -0.26, S2, taper=(0.8, 0.8), bevel=0.03)
+            for xx in (-0.075, 0.075):
+                CY(sh, 0.06, 0.075, 0.1, xx, -0.6, -0.37, K, rot=(-1.9, 0, 0), seg=10)
+                glow(sh, KIND[0] + '_calf' + nm + ('a' if xx < 0 else 'b'), S(0.09, 0.09, 0.02), B(xx, -0.62, -0.42), 0x60c8ff, rot=(-0.33, 0, 0))
             P(sh, 0.4, 0.06, 0.46, 0, -0.71, 0.02, K)
             ft = J('foot' + nm, sh, 0, -0.76, 0)
             P(ft, 0.36, 0.16, 0.66, 0, -0.04, 0.06, M, taper=(0.75, 0.8), bevel=0.04)
