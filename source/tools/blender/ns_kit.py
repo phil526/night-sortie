@@ -44,6 +44,7 @@ def empty(name, parent, loc=(0, 0, 0), rot=(0, 0, 0)):
     return o
 
 PANEL = [0.0]  # 0..1: bevel edges inked dark, so every armour plate reads as a panel with an inked line (OVA panel lines)
+HILITE = [0.0] # 0..1 (0.18): bevels that face up on pale plates are painted as bright cel highlight edges, not inked
 WEAR = [0.0]   # 0..1: worn bevel edges (bare metal), grime low on each plate, random chips; set per model
 import random as _rnd
 _wr = _rnd.Random(3)
@@ -63,7 +64,8 @@ def _colour(me, col):
             vz = me.vertices[me.loops[li].vertex_index].co.z
             t = (vz - z0) / max(1e-4, z1 - z0)
             c = list(col)
-            if edge and PANEL[0] > 0: c = [c[i] + (0.004 - c[i]) * PANEL[0] for i in range(3)] + [1.0]
+            if edge and HILITE[0] > 0 and n.z > 0.3 and max(col[:3]) > 0.25: c = [c[i] + (1.0 - c[i]) * 0.55 * HILITE[0] for i in range(3)] + [1.0]
+            elif edge and PANEL[0] > 0: c = [c[i] + (0.004 - c[i]) * PANEL[0] for i in range(3)] + [1.0]
             elif edge: c = [c[i] + (metal[i] - c[i]) * 0.6 * w for i in range(3)] + [1.0]
             g = max(0.0, 0.35 - t) / 0.35 * 0.55 * w
             c = [c[i] + (grime[i] - c[i]) * g for i in range(3)] + [1.0]

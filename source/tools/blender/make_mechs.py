@@ -34,7 +34,7 @@ def marks(torso, armL, armR, kind, c):
     sh = 0.52 if kind != 'boss' else 0.62
     if kind == 'kestrel':
         # "07" painted on the top of the right shoulder pad, read from the chase camera (x right, -z up)
-        D, th, y = 0x1e2128, 0.03, 0.392   # 0.16: on top of the taller pauldron
+        D, th, y = 0x1e2128, 0.04, 0.392   # 0.16: on top of the taller pauldron (0.18: bolder strokes)
         def bar(x, z, w, d, r=0): P(armR, w, 0.012, d, x, y, z, D, bevel=0, rot=(0, r, 0))
         # the chase camera sits behind the frame, so screen-right is the frame's -x and screen-up its +z
         x0, x1 = 0.2, 0.05   # digit centres: "0" on the left of the screen, "7" on the right
@@ -56,32 +56,45 @@ def seam(par, w, h, d, x, y, z, rot=(0, 0, 0)):
 
 def frame(kind):
     KIND[0] = kind
+    ns_kit.HILITE[0] = 1.0 if kind == 'kestrel' else 0.0   # 0.18: cel highlight edges on the hero only
     WEAR[0] = 0.8 if kind == 'kestrel' else 0.85   # 0.17: the Kestrel's paint is as battered as the title art's
     c = PAL[kind]; M, S2, T, K = c['main'], c['second'], c['trim'], c['joint']
     heavy = kind != 'kestrel'
     root = J(kind, None, 0, 0, 0)
     # 0.16: the Kestrel stands taller on longer legs, like the title art (the game reads the hip height from here)
     hips = J('hips', root, 0, 1.52 if kind == 'kestrel' else 1.38, 0)
-    P(hips, 0.6, 0.3, 0.42, 0, 0, 0, S2, taper=(1.12, 1))
+    kes0 = kind == 'kestrel'
+    P(hips, 0.5 if kes0 else 0.6, 0.3, 0.42, 0, 0, 0, S2, taper=(1.12, 1))
     # skirt armour hangs from hinges so it can swing and lift when skating (moving armour)
     skF = J('skirtF', hips, 0, 0.04, 0.23)
-    P(skF, 0.28, 0.36, 0.1, 0, -0.18, 0, M, taper=(0.7, 1), rot=(0.12, 0, 0))
-    if not heavy: P(skF, 0.12, 0.2, 0.04, 0, -0.14, 0.06, T)
+    if kes0:
+        # 0.18: a bigger front skirt with a large orange plate; long side skirts splayed out (the title art's V shape)
+        P(skF, 0.32, 0.42, 0.1, 0, -0.2, 0, M, taper=(0.68, 1), rot=(0.14, 0, 0), bevel=0.03)
+        P(skF, 0.2, 0.3, 0.05, 0, -0.18, 0.06, T, taper=(0.7, 1), rot=(0.14, 0, 0), bevel=0.015)
+        seam(skF, 0.012, 0.24, 0.012, 0, -0.16, 0.09, rot=(0.14, 0, 0))
+    else:
+        P(skF, 0.28, 0.36, 0.1, 0, -0.18, 0, M, taper=(0.7, 1), rot=(0.12, 0, 0))
     for s in (-1, 1):
-        sk = J('skirt' + ('L' if s < 0 else 'R'), hips, s * 0.36, 0.06, 0)
-        P(sk, 0.2, 0.44, 0.36, s * 0.04, -0.2, 0, M, taper=(0.8, 0.9), rot=(0, 0, s * 0.18))
-        P(sk, 0.04, 0.3, 0.2, s * 0.15, -0.22, 0.02, S2, rot=(0, 0, s * 0.18))
+        sk = J('skirt' + ('L' if s < 0 else 'R'), hips, s * (0.3 if kes0 else 0.36), 0.06, 0)
+        if kes0:
+            P(sk, 0.2, 0.56, 0.4, s * 0.1, -0.26, 0, M, taper=(0.75, 0.85), rot=(0, 0, s * 0.32), bevel=0.05)
+            P(sk, 0.04, 0.36, 0.22, s * 0.215, -0.28, 0.02, S2, rot=(0, 0, s * 0.32), bevel=0.01)
+            P(sk, 0.03, 0.14, 0.3, s * 0.2, -0.47, 0, T, rot=(0, 0, s * 0.32), bevel=0.01)
+        else:
+            P(sk, 0.2, 0.44, 0.36, s * 0.04, -0.2, 0, M, taper=(0.8, 0.9), rot=(0, 0, s * 0.18))
+            P(sk, 0.04, 0.3, 0.2, s * 0.15, -0.22, 0.02, S2, rot=(0, 0, s * 0.18))
         if kind == 'kestrel' and s < 0:   # 0.17: the beam saber hilt hangs ready on the left hip
-            CY(sk, 0.045, 0.045, 0.3, s * 0.2, -0.24, 0.1, K, rot=(0.35, 0, 0), seg=8)
-            CY(sk, 0.058, 0.058, 0.05, s * 0.2, -0.1, 0.15, 0xb0b0b0, rot=(0.35, 0, 0), seg=8)
-            P(sk, 0.05, 0.08, 0.12, s * 0.18, -0.2, 0.1, S2, bevel=0.01)
+            CY(sk, 0.045, 0.045, 0.3, s * 0.28, -0.24, 0.1, K, rot=(0.35, 0, 0), seg=8)
+            CY(sk, 0.058, 0.058, 0.05, s * 0.28, -0.1, 0.15, 0xb0b0b0, rot=(0.35, 0, 0), seg=8)
+            P(sk, 0.05, 0.08, 0.12, s * 0.255, -0.2, 0.1, S2, bevel=0.01)
         if heavy:   # Sable skirts end in a hooked spike
             CY(sk, 0.05, 0.004, 0.22, s * 0.1, -0.5, 0.1, T, rot=(0.4, 0, s * 0.3), seg=6)
     skB = J('skirtB', hips, 0, 0.07, -0.24)
     P(skB, 0.36, 0.3, 0.12, 0, -0.15, 0, S2)
     torso = J('torso', hips, 0, 0.18, 0)
-    P(torso, 0.44, 0.3, 0.34, 0, 0.12, 0, K, taper=(1.3, 1.2))
-    for i in range(3): P(torso, 0.5 - i * 0.02, 0.05, 0.36, 0, 0.04 + i * 0.08, 0, K, bevel=0.015)
+    wz = 0.8 if kind == 'kestrel' else 1.0   # 0.18: the Kestrel's waist is pinched in
+    P(torso, 0.44 * wz, 0.3, 0.34, 0, 0.12, 0, K, taper=(1.3 / wz if kind == 'kestrel' else 1.3, 1.2))
+    for i in range(3): P(torso, (0.5 - i * 0.02) * wz, 0.05, 0.36, 0, 0.04 + i * 0.08, 0, K, bevel=0.015)
     if kind == 'kestrel':
         # 0.16 (title art): a slate chest core with chamfered light armour either side in a V, an orange
         # belly plate, a high back collar behind the head
@@ -144,12 +157,20 @@ def frame(kind):
             hf = J('vent' + ('L' if s < 0 else 'R'), torso, s * 0.2, 0.83, -0.32 - 0.06)
             P(hf, 0.26, 0.04, 0.3, 0, 0.02, -0.15, S2)
     for s in (-1, 1):
-        noz = J('noz' + ('L' if s < 0 else 'R'), torso, s * 0.22, 0.38, -0.62 - (0.06 if heavy else 0))
-        CY(noz, 0.12, 0.17, 0.26, 0, 0, 0, K, rot=(-1.93, 0, 0), seg=14)
-        CY(noz, 0.105, 0.105, 0.02, 0, -0.045, -0.125, 0x60c8ff if kind == 'kestrel' else 0xff8040, rot=(-1.93, 0, 0), seg=14)
+        noz = J('noz' + ('L' if s < 0 else 'R'), torso, s * (0.26 if kind == 'kestrel' else 0.22), 0.38, -0.62 - (0.06 if heavy else 0))
+        if kind == 'kestrel':
+            # 0.18: big angled booster blocks on the backpack, a wide bell and a glowing throat each
+            P(torso, 0.26, 0.52, 0.3, s * 0.27, 0.6, -0.62, M, taper=(0.85, 0.8), rot=(-0.3, 0, -s * 0.08), bevel=0.06)
+            P(torso, 0.05, 0.3, 0.24, s * 0.41, 0.62, -0.62, T, rot=(-0.3, 0, -s * 0.08), bevel=0.012)
+            seam(torso, 0.2, 0.012, 0.012, s * 0.27, 0.72, -0.79, rot=(-0.3, 0, 0))
+            CY(noz, 0.15, 0.21, 0.26, 0, 0, 0, K, rot=(-1.93, 0, 0), seg=16)
+            CY(noz, 0.15, 0.15, 0.02, 0, -0.045, -0.125, 0x60c8ff, rot=(-1.93, 0, 0), seg=16)
+            CY(noz, 0.23, 0.23, 0.05, 0, 0.06, 0.03, 0x1a1a1c, rot=(-1.93, 0, 0), seg=16)
+        else:
+            CY(noz, 0.12, 0.17, 0.26, 0, 0, 0, K, rot=(-1.93, 0, 0), seg=14)
+            CY(noz, 0.105, 0.105, 0.02, 0, -0.045, -0.125, 0xff8040, rot=(-1.93, 0, 0), seg=14)
         E('flame' + ('L' if s < 0 else 'R'), noz, 0, -0.08, -0.12, rot=(-1.1 + math.pi, 0, 0))
         if kind == 'kestrel':
-            CY(noz, 0.19, 0.19, 0.05, 0, 0.06, 0.03, 0x1a1a1c, rot=(-1.93, 0, 0), seg=14)
             wg = J('wing' + ('L' if s < 0 else 'R'), torso, s * 0.34, 0.8, -0.56)
             P(wg, 0.46, 0.06, 0.26, s * 0.22, 0, -0.06, M, taper=(0.55, 0.7), top=(s * 0.08, -0.05))
             P(wg, 0.36, 0.08, 0.08, s * 0.2, 0.02, 0.05, S2)
@@ -234,13 +255,24 @@ def frame(kind):
             for k in range(n_sp):
                 zz = (k - (n_sp - 1) / 2) * 0.2
                 CY(pad, 0.07, 0.004, ln, s * 0.14, 0.04 + ln * 0.4, zz, T if kind == 'elite' else K, rot=(0, 0, -s * 0.55), seg=6)
-        P(arm, 0.2, 0.46, 0.22, s * 0.04, -0.28, 0, K, taper=(1.1, 1.1))
-        fore = J('fore' + nm, arm, s * 0.04, -0.52, 0)
+        if kind == 'kestrel':
+            # 0.18: longer arms: an armoured upper arm with an inked seam
+            P(arm, 0.2, 0.56, 0.22, s * 0.04, -0.33, 0, K, taper=(1.1, 1.1))
+            P(arm, 0.26, 0.3, 0.28, s * 0.05, -0.4, 0.01, M, taper=(0.92, 0.92), bevel=0.05)
+            seam(arm, 0.012, 0.22, 0.012, s * 0.05, -0.4, 0.152)
+            fore = J('fore' + nm, arm, s * 0.04, -0.62, 0)
+        else:
+            P(arm, 0.2, 0.46, 0.22, s * 0.04, -0.28, 0, K, taper=(1.1, 1.1))
+            fore = J('fore' + nm, arm, s * 0.04, -0.52, 0)
         fw = 0.26 if not heavy else 0.34
         P(fore, fw, 0.5, fw + 0.04, 0, -0.24, 0, M if heavy else S2, taper=(0.85, 0.85))
         if kind == 'kestrel':
             P(fore, fw + 0.06, 0.4, fw + 0.1, 0, -0.26, 0.02, M, taper=(0.86, 0.86), bevel=0.06)
             seam(fore, 0.26, 0.012, 0.012, 0, -0.32, 0.205)
+            # 0.18: an elbow guard pointing back, and a second layered plate over the top of the forearm
+            P(fore, 0.2, 0.18, 0.16, 0, 0.0, -0.13, M, taper=(0.7, 0.5), top=(0, -0.05), bevel=0.04)
+            P(fore, fw + 0.03, 0.14, fw + 0.06, 0, -0.06, 0.03, M, taper=(0.9, 0.9), bevel=0.04)
+            P(fore, 0.04, 0.12, 0.1, s * (fw / 2 + 0.04), -0.06, 0.03, T, bevel=0.01)
         if kind == 'kestrel':
             # 0.17: chunky jointed hands: palm, knuckle guard, four curled fingers and a thumb
             P(fore, 0.19, 0.15, 0.2, 0, -0.54, 0, K, bevel=0.02)

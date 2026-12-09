@@ -20,7 +20,7 @@ import { Opening } from './opening';
 import { OVA } from './render/mechs';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.17.0';
+const VERSION = '0.18.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -94,6 +94,7 @@ function newGame() {
   if (game) { game.fx.clear(); }
   game = new Game(events, save.quality, hardRun, prof.level);
   game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
+  { const v = new THREE.Vector3(); audio.ear = (x, y, z) => { v.set(x, y, z).project(camera); const p = game.p; return { pan: Math.max(-1, Math.min(1, v.x)), dist: Math.hypot(x - p.x, z - p.z) }; }; } // 0.18.0: sounds pan by where they are on screen
   game.onHurt = (dmg: number) => { post.hurt = 1; input.rumble(0.8, 0.5, 180); if (dmg >= 90) post.flash = Math.max(post.flash, 0.28); };
   input.screenToGround = (x, y) => {
     const v = new THREE.Vector3((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1, 0.5).unproject(camera);
@@ -154,7 +155,7 @@ function openBay(intro: boolean, hard: boolean) {
   bay.setSub(prof.startSub); bay.focus = 'ALL';
   hud.show(false); document.body.classList.remove('playing'); $('cine').classList.remove('on'); $('bigmap').style.display = 'none'; $('bossbar').classList.remove('on');
   $('title').classList.remove('on'); $('landmarks').innerHTML = '';
-  audio.ambience(false); audio.hold('jetLoop', 0); audio.song('title');
+  audio.ambience(false); audio.hold('jetLoop', 0); audio.hold('servoLoop', 0); audio.song('title');
   camera.near = 0.3; camera.fov = window.innerWidth / window.innerHeight < 1 ? 62 : 40;
   screen = 'bay'; bayView();
   bayMenu();
@@ -341,7 +342,7 @@ function applyQuality() { post.enabled = save.quality === 'high'; renderer.shado
 function showTitle() {
   closeBay();
   if (game?.prof) { syncProfile(game, prof); store(); }
-  screen = 'title'; audio.ambience(false); audio.hold('jetLoop', 0); document.getElementById('landmarks')!.innerHTML = '';
+  screen = 'title'; audio.ambience(false); audio.hold('jetLoop', 0); audio.hold('servoLoop', 0); document.getElementById('landmarks')!.innerHTML = '';
   hud.show(false); document.body.classList.remove('playing'); $('cine').classList.remove('on'); $('bigmap').style.display = 'none';
   $('title').classList.add('on');
   audio.song('title');
@@ -364,7 +365,7 @@ function showHelp() {
 }
 function pause() {
   if (screen !== 'play') return;
-  screen = 'pause'; audio.duck(true); audio.hold('jetLoop', 0); store();
+  screen = 'pause'; audio.duck(true); audio.hold('jetLoop', 0); audio.hold('servoLoop', 0); store();
   const items: MenuItem[] = [
     { label: 'RESUME', act: resume },
     { label: 'LOADOUT', act: () => { store(); menu.show('LOADOUT', 'PARTS FITTED TO THE KESTREL · CHANGE AND TUNE THEM IN THE HANGAR BETWEEN SORTIES', [{ label: 'BACK', act: pauseMenu }], '', hangarHtml(game) + pilotBar()); } },

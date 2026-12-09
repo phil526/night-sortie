@@ -184,13 +184,18 @@ export class Mech {
       fl.geometry.translate(0, -0.55, 0); fl.geometry.rotateX(Math.PI);
       fl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); fl.position.copy(dir).multiplyScalar(0.12); fl.scale.setScalar(0.001);
       noz.add(fl); this.flames.push(fl);
+      if (kind === 'kestrel') { // 0.18: a white-hot core and a soft outer sheath ride inside the long jet
+        const core = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.8, 8, 1, true), glowMat(0xeaf8ff, 1)); core.geometry.translate(0, -0.4, 0); core.geometry.rotateX(Math.PI); fl.add(core);
+        const sheath = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.25, 10, 1, true), glowMat(0x2f7cff, 0.32)); sheath.geometry.translate(0, -0.62, 0); sheath.geometry.rotateX(Math.PI); fl.add(sheath);
+      }
     }
     const hilt = n('hilt');
-    const bladeCol = kind === 'kestrel' ? 0x9ce8ff : 0xff7090, hero = kind === 'kestrel';
+    const bladeCol = kind === 'kestrel' ? 0x6ae0ff : 0xff7090, hero = kind === 'kestrel';
     this.blade = new THREE.Mesh(cyl(hero ? 0.09 : 0.06, hero ? 0.13 : 0.09, hero ? 2.2 : 1.9, 8), glowMat(bladeCol, hero ? 1 : 0.95));
     this.blade.geometry.rotateX(Math.PI / 2); this.blade.geometry.translate(0, 0, hero ? 1.25 : 1.1);
-    const core = new THREE.Mesh(cyl(hero ? 0.04 : 0.025, hero ? 0.06 : 0.04, hero ? 2.1 : 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const core = new THREE.Mesh(cyl(hero ? 0.06 : 0.025, hero ? 0.085 : 0.04, hero ? 2.1 : 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     core.geometry.rotateX(Math.PI / 2); core.geometry.translate(0, 0, hero ? 1.22 : 1.08); this.blade.add(core);
+    if (hero) { const sh = new THREE.Mesh(cyl(0.2, 0.26, 2.35, 10), glowMat(0x2cb8ff, 0.3)); sh.geometry.rotateX(Math.PI / 2); sh.geometry.translate(0, 0, 1.25); this.blade.add(sh); } // 0.18: a soft cyan edge round the white-hot core
     if (hero) { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0x80d8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.7 })); h.scale.set(1.6, 1.6, 1); h.position.set(0, 0, 1.2); this.blade.add(h); this.bladeTip.position.set(0, 0, 2.35); }
     this.blade.visible = false; hilt.add(this.blade);
     if (kind === 'boss') { this.blade.scale.setScalar(0.001); }
@@ -266,7 +271,11 @@ export class Mech {
       put(this.pads[0] ?? null, decalTex('halcyon'), 0.34, 0.26, -0.29, -0.22, 0, 'x-', [1.16, 1.04, 1.12]);
       put(this.torso, decalTex('caution'), 0.56, 0.1, 0, 0.74, -0.6, 'z-', T);
       put(this.torso, decalTex('stencil:AV-7  KESTREL  07'), 0.52, 0.07, 0, 0.62, -0.6, 'z-', T);
-      put(this.torso, decalTex('stencil:NO STEP'), 0.2, 0.05, 0.2, 0.44, 0.36, 'z+', T);
+      put(this.torso, decalTex('stencil:NO STEP'), 0.2, 0.05, 0.29, 0.44, 0.346, 'z+', T);
+      // 0.18: small stencils on the thighs and forearm, like the title art's markings
+      put(this.legL, decalTex('stencil:AV-7'), 0.18, 0.05, -0.02, -0.42, 0.284, 'z+', [1, 1, 1]);
+      put(this.legR, decalTex('stencil:07'), 0.12, 0.06, 0.02, -0.42, 0.284, 'z+', [1, 1, 1]);
+      put(this.foreL, decalTex('stencil:HALCYON'), 0.2, 0.045, 0, -0.42, 0.205, 'z+', [1, 1, 1]);
       const k = killTex(); this.killCv = k.image as HTMLCanvasElement; this.killTex = k; this.setKills(0);
       put(wing('wingL'), k, 0.26, 0.13, -0.3, 0.036, -0.11, 'y+');
       put(wing('wingR'), decalTex('chevron'), 0.16, 0.12, 0.3, 0.036, -0.11, 'y+');
@@ -343,6 +352,12 @@ export class Mech {
       this.hips.position.y -= 0.035 * st; this.hips.rotation.x += 0.1 * st;
       this.legL.rotation.x -= 0.24 * st; this.legR.rotation.x -= 0.17 * st; this.shinL.rotation.x += 0.44 * st; this.shinR.rotation.x += 0.33 * st;
       this.legL.rotation.z -= 0.07 * st; this.legR.rotation.z += 0.07 * st;
+      // 0.18: the title-art lunge while skating: left leg far forward, right leg trailing with the knee near the sand
+      if (b > 0.01 && this.air < 0.5) {
+        this.legL.rotation.x -= b * 0.35; this.shinL.rotation.x += b * 0.15;
+        this.legR.rotation.x += b * 1.05; this.shinR.rotation.x += b * 0.6;
+        this.hips.position.y -= b * 0.14; this.hips.rotation.x += b * 0.12;
+      }
       this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.hips.rotation.x; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.hips.rotation.x;
       this.footL.rotation.z = 0.07 * st; this.footR.rotation.z = -0.07 * st;
     }
@@ -374,7 +389,8 @@ export class Mech {
       this.torso.rotation.y = yr + this.slashDir * (k - 0.5) * 0.9;
       this.blade.visible = true;
     } else {
-      this.armL.rotation.set(s * 0.4 * w - b * 0.5, 0, -0.18 - b * 0.25); this.foreL.rotation.set(-0.3 - b * 0.4, 0, 0);
+      if (this.kind === 'kestrel') { this.armL.rotation.set(s * 0.4 * w + b * 0.95, 0, -0.18 - b * 0.55); this.foreL.rotation.set(-0.3 - b * 0.25, 0, 0); } // 0.18: left arm swept back in the boost
+      else { this.armL.rotation.set(s * 0.4 * w - b * 0.5, 0, -0.18 - b * 0.25); this.foreL.rotation.set(-0.3 - b * 0.4, 0, 0); }
       // harpoon: the left arm comes up level to shoot the anchor, then drops back
       this.aimL = Math.max(0, this.aimL - dt); this.aimLK += ((this.aimL > 0 ? 1 : 0) - this.aimLK) * Math.min(1, dt * 14);
       if (this.aimLK > 0.01) { const k = this.aimLK; this.armL.rotation.x += (-1.5 - this.armL.rotation.x) * k; this.armL.rotation.z += (0.12 - this.armL.rotation.z) * k; this.foreL.rotation.x += (-0.08 - this.foreL.rotation.x) * k; }
@@ -384,7 +400,8 @@ export class Mech {
     this.flare = Math.max(0, this.flare - dt * 4);
     const pilot = this.kind === 'kestrel' && !this.dead ? 0.16 + Math.random() * 0.06 : 0;
     const fl = Math.max(pilot, b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0) + this.flare * 1.1;
-    for (const f of this.flames) f.scale.set(0.7 + fl * 0.5, fl * 1.3 + 0.001, 0.7 + fl * 0.5);
+    { const hero = this.kind === 'kestrel', len = hero ? 2.6 : 1.3, wid = hero ? 0.7 : 0.5; // 0.18: the Kestrel's big boosters throw long jets
+      for (const f of this.flames) f.scale.set(0.7 + fl * wid, fl * len + 0.001, 0.7 + fl * wid); }
     { const v = this.dead ? 0 : Math.max(b * (0.6 + Math.random() * 0.4), this.flare * 0.9, this.crouch > 0 ? 0.5 : 0); for (let i = 0; i < this.verniers.length; i++) { const e = Math.max(v, this.vern[i % 2] * (0.85 + Math.random() * 0.3)); this.verniers[i].scale.set(1 + e * 0.4, e + 0.001, 1 + e * 0.4); } this.vern[0] = Math.max(0, this.vern[0] - dt * 5); this.vern[1] = Math.max(0, this.vern[1] - dt * 5); }
     // ---- moving armour: shoulder pads lag and flare, skirts lift when skating or airborne, vents dump heat
     { const k = Math.min(1, dt * 10);
