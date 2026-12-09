@@ -63,7 +63,7 @@ export class Immerse {
   private crackT = 0; private cracks: THREE.InstancedMesh; private crackN = 0;
   private hoses: { e: Enemy; line: THREE.Line; bx: number; bz: number }[] = [];
   private spine: THREE.Sprite[] = []; private mastLamp: THREE.Sprite;
-  private area = -1; private devilSaid = false;
+  area = -1; private devilSaid = false;
   private lm: HTMLElement[] = [];
 
   constructor(private g: Game) {

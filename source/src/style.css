@@ -87,6 +87,7 @@ body.touch #feed { top: 190px; }
 #radio.on { opacity: 1; transform: translate(0, 0); }
 #radio.kroll { border-color: rgba(255,80,100,.7); } #radio.box { border-color: rgba(255,176,48,.8); } #radio.sable { border-color: rgba(255,58,64,.5); } #radio.box #radiowho { color: #ffb030; } #radio.sable #radiowho { color: #ff5a60; } #radio.sable p { color: #f0c8c8; font-style: italic; } #radio.mira { border-color: rgba(255,154,60,.7); }
 #radio .tv { position: relative; width: 44px; height: 50px; flex: none; border: 2px solid #3c434c; border-radius: 6px / 8px; overflow: hidden; background: #000; box-shadow: inset 0 0 8px #000; }
+#radio.jam #radioface, #radio.jam p { animation: rjam .23s steps(2) infinite; } @keyframes rjam { 0% { transform: translateX(0); filter: none; } 50% { transform: translateX(1.5px); filter: brightness(1.4) contrast(1.6) hue-rotate(20deg); } }
 #radioface { width: 100%; height: 100%; object-fit: cover; display: block; filter: contrast(1.1) saturate(.9); }
 #radio .tv::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(rgba(0,0,0,.28) 0 1px, transparent 1px 3px), var(--noise) 0 0 / 64px 64px; mix-blend-mode: screen; opacity: .35; animation: noise .2s steps(4) infinite; pointer-events: none; }
 #radio.tvon .tv::after { animation: noise .2s steps(4) infinite, tvon .45s ease-out; }

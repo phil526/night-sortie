@@ -40,7 +40,7 @@ export class Hud {
   private gauge = $('gauge') as HTMLCanvasElement; private gg = this.gauge.getContext('2d')!;
   private mini = $('minimap') as HTMLCanvasElement; private mg = this.mini.getContext('2d')!;
   private big = $('bigmap') as HTMLCanvasElement; private bg = this.big.getContext('2d')!;
-  private radioQ: [Who, string][] = []; private radioT = 0; private radioText = ''; private radioShown = 0;
+  private radioQ: [Who, string][] = []; private radioWho = ''; private radioT = 0; private radioText = ''; private radioShown = 0;
   private bannerT = 0;
   private labels: HTMLElement[] = [];
   private feed: { el: HTMLElement; t: number }[] = [];
@@ -54,14 +54,16 @@ export class Hud {
     x.putImageData(im, 0, 0); document.documentElement.style.setProperty('--noise', `url(${n.toDataURL()})`);
   }
   show(on: boolean) { this.root.classList.toggle('on', on); }
-  reset() { this.zoneImg = null; this.fogImg = null; this.radioQ = []; this.radioText = ''; $('radio').classList.remove('on'); for (const f of this.feed) f.el.remove(); this.feed = []; }
+  reset() { this.zoneImg = null; this.fogImg = null; this.radioQ = []; this.radioText = ''; this.radioWho = ''; audio.radio(false); $('radio').classList.remove('on'); for (const f of this.feed) f.el.remove(); this.feed = []; }
   radio(who: Who, lines: string[]) { for (const l of lines) this.radioQ.push([who, l]); if (!this.radioText) this.nextLine(); }
   private nextLine() {
     const n = this.radioQ.shift();
-    if (!n) { if (this.radioText) audio.play('fizz', 0.35); this.radioText = ''; $('radio').classList.remove('on'); return; }
+    if (!n) { if (this.radioText) audio.play('fizz', 0.35); this.radioText = ''; $('radio').classList.remove('on'); audio.radio(false); this.radioWho = ''; return; }
     const [who, l] = n;
+    if (this.radioWho && this.radioWho !== who) audio.radio(false); // 0.18.0: each speaker keys their own mic: click off, squelch on
+    audio.radio(true); this.radioWho = who;
     ($('radioface') as HTMLImageElement).src = FACES[who][0]; $('radiowho').textContent = FACES[who][1];
-    $('radio').className = 'on ' + who; void $('radio').offsetWidth; $('radio').classList.add('tvon');
+    $('radio').className = 'on ' + who; void $('radio').offsetWidth; $('radio').classList.add('tvon'); $('radio').classList.toggle('jam', audio.interf > 0.3);
     audio.play('fizz', 0.25, 1.3);
     this.radioText = l; this.radioShown = 0; this.radioT = 2.4 + l.length * 0.045;
     audio.play('tick', 0.6, 0.7);
@@ -98,6 +100,7 @@ export class Hud {
     if (this.radioText) {
       this.radioShown = Math.min(this.radioText.length, this.radioShown + dt * 55);
       $('radiotext').textContent = this.radioText.slice(0, Math.floor(this.radioShown));
+      audio.radioTick(dt);
       this.radioT -= dt; if (this.radioT <= 0) this.nextLine();
     }
     if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) $('banner').classList.remove('on'); }

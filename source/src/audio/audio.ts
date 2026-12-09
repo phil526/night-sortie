@@ -52,14 +52,33 @@ function makeSfx(): Record<string, Buf> {
     thunder: done(drive(mix([amp(filt(noise(4, r, 'brown'), 'lp', slide(900, 90, 0.8)), (t: number) => Math.min(1, t * 6) * Math.exp(-t / 1.4) * (0.6 + 0.4 * Math.sin(t * 9))), 1], [amp(osc(4, slide(60, 30, 1.5)), pluck(0.1, 1.2)), 0.5]), 1.4), 0.85),
     crunch: done(amp(mix([filt(noise(0.18, r), 'hp', 2500), 0.8], [grains(0.18, 18, r, { f0: 1500, f1: 5000 }), 0.6]), decay(0.05)), 0.4),
     flyby: done(mix([amp(filt(noise(6, r, 'pink'), 'lp', (t: number) => 300 + 900 * Math.exp(-Math.pow((t - 2.6) / 1.2, 2))), (t: number) => Math.exp(-Math.pow((t - 2.6) / 1.6, 2))), 1], [amp(osc(6, (t: number) => 55 * (1.06 - 0.12 / (1 + Math.exp(-(t - 2.6) * 2))), 'saw'), (t: number) => Math.exp(-Math.pow((t - 2.6) / 1.5, 2))), 0.35]), 0.8),
+    // 0.18.0: radio key-up squelch and key-down click, the spotted swell, the ace stinger
+    squelch: done(mix([amp(filt(noise(0.16, r), 'bp', slide(2600, 1200, 0.1), 1.4), (t: number) => Math.min(1, t * 200) * Math.exp(-t / 0.05)), 0.9], [amp(osc(0.16, 1150, 'sq'), (t: number) => (t < 0.035 ? 1 : 0)), 0.25]), 0.5),
+    rclick: done(mix([amp(osc(0.05, 1800, 'sq'), (t: number) => (t < 0.008 ? 1 : 0)), 0.5], [amp(filt(noise(0.05, r), 'hp', 3000), decay(0.008)), 0.6]), 0.4),
+    swell: done(mix([amp(filt(noise(1.3, r, 'pink'), 'bp', slide(400, 5200, 1.1), 1.1), (t: number) => Math.pow(Math.min(1, t / 1.1), 2.2) * (t < 1.12 ? 1 : Math.exp(-(t - 1.12) / 0.05))), 0.8], [amp(osc(1.3, slide(110, 220, 1.1), 'saw'), (t: number) => Math.pow(Math.min(1, t / 1.1), 2) * (t < 1.12 ? 1 : Math.exp(-(t - 1.12) / 0.12))), 0.35], [amp(osc(1.3, slide(55, 55, 1)), (t: number) => (t > 1.1 ? Math.exp(-(t - 1.1) / 0.15) : 0)), 0.9]), 0.8),
+    stingAce: done(drive(mix([amp(osc(1.6, 207.7, 'saw'), pluck(0.004, 0.7)), 0.35], [amp(osc(1.6, 293.7, 'saw'), pluck(0.004, 0.7)), 0.3], [amp(osc(1.6, 311.1, 'saw'), pluck(0.004, 0.7)), 0.28], [amp(osc(1.6, 103.8, 'sq'), pluck(0.004, 0.9)), 0.3], [amp(filt(noise(1.6, r), 'hp', 5000), pluck(0.002, 0.5)), 0.2]), 1.6), 0.8),
+    // 0.18.0 mech weight and surface hits (synth; recorded takes can replace any of them later)
+    servoLoop: (() => { const x = mix([amp(osc(2, (t: number) => 520 + 40 * Math.sin(t * 3.14 * 3), 'saw'), 0.5), 1], [amp(filt(noise(2, r), 'bp', 1900, 4), 1), 0.5], [amp(osc(2, (t: number) => 1040 + 80 * Math.sin(t * 3.14 * 3), 'sq'), 1), 0.12]); return norm(filt(filt(x, 'bp', 900, 0.9), 'hp', 200), 0.6); })(),
+    sand: done(mix([amp(filt(noise(0.22, r, 'pink'), 'bp', 900, 0.7), pluck(0.01, 0.1)), 0.9], [grains(0.2, 22, r, { f0: 1800, f1: 5200 }), 0.45], [amp(osc(0.15, slide(70, 40, 0.08)), pluck(0.003, 0.08)), 0.5]), 0.55),
+    land: done(mix([amp(clang(1.1, 140, [1, 1.53, 2.37, 3.6], 0.5, r), (t: number) => Math.min(1, t * 40) * Math.exp(-t / 0.35) * (0.7 + 0.3 * Math.sin(t * 31))), 0.6], [amp(filt(noise(1.1, r), 'hp', 3500), (t: number) => (t > 0.18 ? Math.min(1, (t - 0.18) * 20) * Math.exp(-(t - 0.18) / 0.32) : 0)), 0.45], [amp(osc(0.4, slide(80, 35, 0.15)), pluck(0.003, 0.2)), 0.8]), 0.7),
+    heavyStep: done(mix([amp(osc(0.5, slide(65, 28, 0.15)), pluck(0.004, 0.22)), 1], [amp(filt(noise(0.5, r, 'brown'), 'lp', 420), pluck(0.004, 0.2)), 0.9], [amp(clang(0.4, 210, [1, 1.9, 3.1], 0.06, r), decay(0.05)), 0.25]), 0.85),
+    armour: done(comb(amp(clang(0.3, 1250, [1, 2.76, 5.4, 8.9], 0.06, r), decay(0.05)), 0.003, 0.35), 0.4),
+    rico: done(mix([amp(osc(0.35, slide(3800, 1400, 0.3), 'tri'), (t: number) => Math.min(1, t * 300) * Math.exp(-t / 0.12)), 0.6], [amp(filt(noise(0.06, r), 'hp', 4000), decay(0.01)), 0.6]), 0.4),
+    puff: done(amp(filt(noise(0.25, r, 'pink'), 'lp', slide(2200, 500, 0.1)), pluck(0.004, 0.09)), 0.45),
+    whizz: done(amp(filt(noise(0.35, r), 'bp', slide(4200, 1400, 0.3), 3), (t: number) => Math.pow(Math.sin(Math.min(1, t / 0.3) * Math.PI), 2)), 0.45),
+    lowAp: done(mix([amp(osc(0.36, 1320, 'sq'), (t: number) => (t < 0.12 ? 1 : 0)), 0.5], [amp(osc(0.36, 990, 'sq'), (t: number) => (t > 0.18 && t < 0.3 ? 1 : 0)), 0.5]), 0.3),
     tick: menuTick(), chime: menuChime(),
   };
 }
 
-const VOL: Record<string, number> = { creak: 0.35, pa: 0.3, bubble: 0.25, flap: 0.3, thunder: 0.55, crunch: 0.18, flyby: 0.6, missile: 0.35, saber: 0.45, slash: 0.5, reload: 0.4, dash: 0.35, rare: 0.5, levelup: 0.45, thud: 0.6, shot: 0.22, shotBig: 0.3, foeShot: 0.22, foeRing: 0.3, hit: 0.2, clank: 0.25, boom: 0.7, pop: 0.45, roll: 0.3, hurt: 0.55, pulse: 0.6, surge: 0.75, zap: 0.35, pickup: 0.45, door: 0.4, alarm: 0.35, lift: 0.5, bite: 0.4, charge: 0.35, spawn: 0.18, tick: CHIME_LEVEL.tick, chime: CHIME_LEVEL.chime };
+const VOL: Record<string, number> = { servoLoop: 0.12, sand: 0.2, land: 0.5, heavyStep: 0.55, armour: 0.16, rico: 0.2, puff: 0.18, whizz: 0.3, lowAp: 0.28, squelch: 0.24, rclick: 0.12, swell: 0.45, stingAce: 0.4, creak: 0.35, pa: 0.3, bubble: 0.25, flap: 0.3, thunder: 0.55, crunch: 0.18, flyby: 0.6, missile: 0.35, saber: 0.45, slash: 0.5, reload: 0.4, dash: 0.35, rare: 0.5, levelup: 0.45, thud: 0.6, shot: 0.22, shotBig: 0.3, foeShot: 0.22, foeRing: 0.3, hit: 0.2, clank: 0.25, boom: 0.7, pop: 0.45, roll: 0.3, hurt: 0.55, pulse: 0.6, surge: 0.75, zap: 0.35, pickup: 0.45, door: 0.4, alarm: 0.35, lift: 0.5, bite: 0.4, charge: 0.35, spawn: 0.18, tick: CHIME_LEVEL.tick, chime: CHIME_LEVEL.chime };
 
 /** Levels of the recordings (all were peak-levelled to the same height, so these set the mix). Matched to the loudness of the synth sound each replaces (measured, not listened to). */
 const REC_VOL: Record<string, number> = { shot: 0.18, missile: 0.22, boom: 0.64, pop: 0.25, slash: 0.6, hit: 0.1, reload: 0.2, dash: 0.22, thud: 0.48, step: 0.22, foeShot: 0.09, hurt: 0.37, crunch: 0.2, flyby: 0.44, catapult: 0.5, surge: 1.2, door: 0.34, boostOn: 0.2, railCharge: 0.31, rail: 0.54, bazooka: 0.35, harpoon: 0.3, reel: 0.22, bits: 0.1, shield: 0.15, collapse: 0.4, jetLoop: 0.14 };
+/** 0.18.0: synth loops hold() may play when no recording replaces them. */
+const SYNTH_HOLD = new Set(['servoLoop']);
+/** 0.18.0: how much of each big sound the canyon walls throw back. */
+const ECHO: Record<string, number> = { boom: 0.5, pop: 0.35, collapse: 0.45, bazooka: 0.4, rail: 0.4, shotBig: 0.35, missile: 0.25, foeShot: 0.2, thunder: 0.4, thud: 0.2 };
 /** Most copies of one recording sounding at once (rifle fire, foe shots). */
 const MAX_VOICES = 5;
 
@@ -74,6 +93,12 @@ export class Audio {
   private recMusic: RecMusic | null = null;
   /** RECORDED (Higgsfield) or CLASSIC (synth) sound set; OPTIONS > SOUND SET. */
   recorded = true;
+  // 0.18.0 positional sound: the game sets `ear` (world point -> screen pan and distance from the frame); `from()` places the next play()
+  ear: ((x: number, y: number, z: number) => { pan: number; dist: number }) | null = null;
+  private pos: [number, number, number] | null = null;
+  private echoIn!: GainNode; private musMix!: GainNode; private musLp!: BiquadFilterNode;
+  /** The next play() happens at this world point: panned by where it is on screen, quieter and duller far away, with a canyon echo for big sounds. */
+  from(x: number, y: number, z: number) { this.pos = [x, y, z]; return this; }
 
   /** Must run inside a user gesture the first time. */
   unlock() {
@@ -82,7 +107,14 @@ export class Audio {
       if (!AC) return;
       this.ctx = new AC();
       this.sfxGain = this.ctx.createGain(); this.sfxGain.connect(this.ctx.destination);
-      this.musGain = this.ctx.createGain(); this.musGain.connect(this.ctx.destination);
+      this.musGain = this.ctx.createGain();
+      // 0.18.0: music goes through a mix gain (adaptive intensity) and a low-pass (muffled when paused)
+      this.musMix = this.ctx.createGain(); this.musLp = this.ctx.createBiquadFilter(); this.musLp.type = 'lowpass'; this.musLp.frequency.value = 20000; this.musLp.Q.value = 0.5;
+      this.musGain.connect(this.musMix); this.musMix.connect(this.musLp); this.musLp.connect(this.ctx.destination);
+      // the canyon echo: two slapbacks off the walls, darker each time
+      { const c = this.ctx; this.echoIn = c.createGain(); const d1 = c.createDelay(1), d2 = c.createDelay(1), lp = c.createBiquadFilter(), fb = c.createGain(), out = c.createGain();
+        d1.delayTime.value = 0.29; d2.delayTime.value = 0.47; lp.type = 'lowpass'; lp.frequency.value = 1500; fb.gain.value = 0.3; out.gain.value = 0.55;
+        this.echoIn.connect(lp); lp.connect(d1); lp.connect(d2); d1.connect(fb); fb.connect(lp); d1.connect(out); d2.connect(out); out.connect(this.sfxGain); }
       this.setVol(this.sfxVol, this.musVol);
       const raw = makeSfx();
       for (const [k, b] of Object.entries(raw)) { const ab = this.ctx.createBuffer(1, b.length, SR); ab.copyToChannel(b as Float32Array<ArrayBuffer>, 0); this.bufs[k] = ab; }
@@ -100,6 +132,7 @@ export class Audio {
   }
   setVol(s: number, m: number) { this.sfxVol = s; this.musVol = m; if (this.ctx) { this.sfxGain.gain.value = s; this.musGain.gain.value = m * 0.5; } }
   play(name: string, vol = 1, rate = 1, pan = 0) {
+    const at = this.pos; this.pos = null;
     if (!this.ctx) return;
     const rec = this.recorded ? this.rec[name] : undefined, buf = rec ?? this.bufs[name];
     if (!buf) return;
@@ -110,22 +143,25 @@ export class Audio {
     const s = this.ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
     if (rec) { this.live[name] = (this.live[name] ?? 0) + 1; s.onended = () => { this.live[name]--; }; }
     const g = this.ctx.createGain(); g.gain.value = (rec ? REC_VOL[name] ?? 0.4 : VOL[name] ?? 0.4) * vol;
-    let node: AudioNode = g;
+    let node: AudioNode = g, first: AudioNode = g, dist = 0;
+    if (at && this.ear) { const e = this.ear(at[0], at[1], at[2]); pan = e.pan * 0.85; dist = e.dist; g.gain.value *= Math.max(0.06, Math.min(1, 1.15 - dist / 95)); }
+    if (dist > 28) { const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(450, 9000 * Math.exp(-(dist - 28) / 22)); lp.connect(g); first = lp; } // far explosions arrive muffled
     if (pan && this.ctx.createStereoPanner) { const p = this.ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(p); node = p; }
-    s.connect(g); node.connect(this.sfxGain); s.start();
+    s.connect(first); node.connect(this.sfxGain); s.start();
+    if (at && ECHO[name] && this.echoIn) { const eg = this.ctx.createGain(); eg.gain.value = g.gain.value * ECHO[name] * (0.6 + Math.min(1, dist / 40)); node.connect(eg); eg.connect(this.echoIn); }
   }
   /** A held, looping recording (the jets while boosting): its level follows `level` (0 = silent). */
   private holds: Record<string, { g: GainNode; s: AudioBufferSourceNode; rate: number }> = {};
   hold(name: string, level: number, rate = 1) {
     if (!this.ctx) return;
     let h = this.holds[name];
-    const buf = this.recorded ? this.rec[name] : undefined;
+    const rb = this.recorded ? this.rec[name] : undefined, synth = !rb && !!this.bufs[name] && SYNTH_HOLD.has(name), buf = rb ?? (synth ? this.bufs[name] : undefined);
     if (!h) {
       if (!buf || level <= 0) return;
       const s = this.ctx.createBufferSource(); s.buffer = buf; s.loop = true; const g = this.ctx.createGain(); g.gain.value = 0;
       s.connect(g); g.connect(this.sfxGain); s.start(); h = this.holds[name] = { g, s, rate: 1 };
     }
-    const lv = buf ? level * (REC_VOL[name] ?? 0.4) : 0;
+    const lv = buf ? level * (rb ? REC_VOL[name] ?? 0.4 : VOL[name] ?? 0.4) : 0;
     h.g.gain.setTargetAtTime(lv, this.ctx.currentTime, lv > h.g.gain.value ? 0.04 : 0.15);
     if (Math.abs(rate - h.rate) > 0.01) { h.rate = rate; h.s.playbackRate.setTargetAtTime(rate, this.ctx.currentTime, 0.1); }
   }
@@ -139,7 +175,7 @@ export class Audio {
   private playSong(n: SongName | null, atBar = false) { if (this.recorded && this.recMusic) { this.music?.play(null); this.recMusic.play(n); } else this.music?.play(n, atBar); }
   /** 'zone' plays the current area's tune; area changes swap tunes on the next bar (crossfade when recorded). */
   private areaSong: SongName = 'zone'; private songName: SongName | null = null;
-  song(name: SongName | null) { this.songName = name; this.playSong(name === 'zone' ? this.areaSong : name); }
+  song(name: SongName | null) { if (name !== 'zone' && name !== 'boss') this.mood('calm'); this.songName = name; this.playSong(name === 'zone' ? this.areaSong : name); }
   setArea(i: number) {
     const s = (['zone', 'ridge', 'wreck', 'outpost', 'kiln'] as SongName[])[Math.max(0, Math.min(4, i))];
     if (s === this.areaSong) return; this.areaSong = s;
@@ -180,7 +216,39 @@ export class Audio {
     else if (a === 4) { this.play('bubble', 0.5 + Math.random() * 0.5, 0.7 + Math.random() * 0.6, (Math.random() - 0.5) * 1.6); this.ambT = 0.6 + Math.random() * 1.6; }
     else this.ambT = 4;
   }
-  duck(on: boolean) { if (this.ctx) this.musGain.gain.setTargetAtTime(on ? this.musVol * 0.2 : this.musVol * 0.5, this.ctx.currentTime, 0.2); }
+  duck(on: boolean) { if (!this.ctx) return; const t = this.ctx.currentTime; this.musGain.gain.setTargetAtTime(on ? this.musVol * 0.32 : this.musVol * 0.5, t, 0.2); this.musLp.frequency.setTargetAtTime(on ? 520 : 20000, t, on ? 0.12 : 0.3); if (on && this.crackle) this.crackle.gain.setTargetAtTime(0, t, 0.05); } // 0.18.0: paused = muffled, as if heard through the cockpit wall
+  // ---- 0.18.0 adaptive music: 'calm' (no one near), 'tense' (frames near that have not seen you: the score drops back and a heartbeat layer creeps in), 'fight'
+  private moodNow = 'calm'; private tense: GainNode | null = null;
+  mood(m: 'calm' | 'tense' | 'fight') {
+    if (!this.ctx || m === this.moodNow) return; const prev = this.moodNow; this.moodNow = m;
+    if (!this.tense) { const c = this.ctx, r = rng(31), n = 8, beat = (t: number) => { const ph = t % 1.0; return Math.exp(-ph / 0.08) + 0.6 * (ph > 0.24 ? Math.exp(-(ph - 0.24) / 0.08) : 0); };
+      const b = norm(mix([amp(osc(n, 48), beat), 1], [amp(filt(noise(n, r, 'brown'), 'lp', 140), beat), 0.6], [amp(filt(noise(n, r), 'bp', (t: number) => 3200 + 600 * Math.sin(t * 0.785), 14), (t: number) => 0.5 + 0.5 * Math.sin(t * 0.785 * 2) * Math.sin(t * 40)), 0.22], [amp(osc(n, 98, 'tri'), (t: number) => 0.4 + 0.3 * Math.sin(t * 0.785)), 0.15]), 0.8);
+      const ab = c.createBuffer(1, b.length, SR); ab.copyToChannel(b as Float32Array<ArrayBuffer>, 0); const src = c.createBufferSource(); src.buffer = ab; src.loop = true; this.tense = c.createGain(); this.tense.gain.value = 0; src.connect(this.tense); this.tense.connect(this.musGain); src.start(); }
+    const t = this.ctx.currentTime;
+    this.tense.gain.setTargetAtTime(m === 'tense' ? 0.55 : 0, t, m === 'tense' ? 1.2 : 0.25);
+    this.musMix.gain.cancelScheduledValues(t); this.musMix.gain.setValueAtTime(this.musMix.gain.value, t);
+    if (m === 'fight' && prev !== 'fight') { this.musMix.gain.linearRampToValueAtTime(1.15, t + 0.9); this.musMix.gain.setTargetAtTime(1, t + 1, 2); this.play('swell', 0.8); } // spotted: the score swells back in
+    else this.musMix.gain.setTargetAtTime(m === 'tense' ? 0.55 : 0.9, t, m === 'tense' ? 1.0 : 1.5);
+  }
+  /** A stinger over the score (level-up, an ace): the music dips under it for a moment. */
+  stinger(name: string, vol = 1) { if (!this.ctx) return; this.play(name, vol); const t = this.ctx.currentTime; this.musMix.gain.cancelScheduledValues(t); this.musMix.gain.setValueAtTime(this.musMix.gain.value, t); this.musMix.gain.linearRampToValueAtTime(0.4, t + 0.05); this.musMix.gain.setTargetAtTime(this.moodNow === 'tense' ? 0.55 : 1, t + 0.9, 0.4); }
+  // ---- 0.18.0 radio: a crackle bed under every message, worse with low armour or near the Directorate jammers
+  interf = 0; private crackle: GainNode | null = null; private radioOn = false; private popT = 0;
+  radio(on: boolean) {
+    if (!this.ctx) return;
+    if (!this.crackle) { const c = this.ctx, r = rng(57), n = 4, out = new Float32Array(Math.floor(n * SR)); const h = norm(filt(noise(n, r), 'bp', 2400, 0.7), 0.25);
+      for (let i = 0; i < out.length; i++) out[i] = h[i] * (0.5 + 0.5 * Math.sin(i / SR * 9.3)) + (r() < 0.0009 ? (r() - 0.5) * 1.6 : 0);
+      const b = filt(out as unknown as Buf, 'hp', 600); const ab = c.createBuffer(1, b.length, SR); ab.copyToChannel(b as Float32Array<ArrayBuffer>, 0); const src = c.createBufferSource(); src.buffer = ab; src.loop = true; this.crackle = c.createGain(); this.crackle.gain.value = 0; src.connect(this.crackle); this.crackle.connect(this.sfxGain); src.start(); }
+    if (on === this.radioOn) return; this.radioOn = on;
+    this.play(on ? 'squelch' : 'rclick', on ? 0.9 + this.interf * 0.4 : 1, on ? 1 : 0.9);
+    this.crackle.gain.setTargetAtTime(on ? 0.05 + this.interf * 0.14 : 0, this.ctx.currentTime, 0.04);
+  }
+  /** Called each frame while a message shows: interference adds pops and dropouts. */
+  radioTick(dt: number) {
+    if (!this.ctx || !this.radioOn || !this.crackle) return;
+    this.crackle.gain.setTargetAtTime(0.05 + this.interf * 0.14, this.ctx.currentTime, 0.2);
+    this.popT -= dt; if (this.interf > 0.15 && this.popT <= 0) { this.popT = 0.25 + Math.random() * (1.6 - this.interf); this.play('fizz', 0.15 + this.interf * 0.35, 0.8 + Math.random() * 0.8, (Math.random() - 0.5) * 0.4); }
+  }
   update() { this.music?.schedule(); }
   /** Prefetches the recorded score (compressed; decoded only when a tune is wanted). */
   preload() { this.recMusic?.fetchAll(); }

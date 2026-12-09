@@ -172,13 +172,13 @@ class Ribbons {
   clear() { this.ribs.length = 0; }
   update(dt: number, cam: THREE.Vector3) {
     this.clock += dt;
-    const life = 2.6;
+    const life = 4.2; // 0.18: the smoke hangs in the air longer
     let v = 0, n = 0;
     for (const r of this.ribs) {
       if (this.clock - r.last > 0.12) r.ended = true;
       while (r.pts.length && this.clock - r.pts[0].t > (r.big ? life * 1.4 : life)) r.pts.shift();
       // the smoke hangs, rises a little and curls
-      for (const q of r.pts) { const age = this.clock - q.t; q.y += dt * 0.35; q.x += Math.sin(age * 2.2 + r.seed + q.t * 3) * dt * 0.45; q.z += Math.cos(age * 1.7 + r.seed * 1.3 + q.t * 2) * dt * 0.45; }
+      for (const q of r.pts) { const age = this.clock - q.t; const c = 0.45 + Math.min(1.2, age * 0.5); q.y += dt * 0.4; q.x += Math.sin(age * 2.2 + r.seed + q.t * 3) * dt * c; q.z += Math.cos(age * 1.7 + r.seed * 1.3 + q.t * 2) * dt * c; }
     }
     this.ribs = this.ribs.filter(r => r.pts.length > 1 || !r.ended);
     const P = this.pos, tmp = new THREE.Vector3(), d = new THREE.Vector3(), side = new THREE.Vector3();
@@ -193,7 +193,7 @@ class Ribbons {
         const age = this.clock - q.t, k = age / L;
         const w = (r.big ? 0.4 : 0.16) + Math.sqrt(age) * (r.big ? 0.8 : 0.42);
         const al = Math.pow(Math.max(0, 1 - k), 1.4) * (r.big ? 0.8 : 0.62) * Math.min(1, (pts.length - 1 - i + 1) * 0.5 + 0.2);
-        const hot = Math.max(0, 1 - age / 0.07);
+        const hot = Math.max(0, 1 - age / 0.1) * (0.75 + Math.random() * 0.5);
         for (const sgn of [-1, 1]) {
           P[v * 3] = q.x + side.x * w * sgn; P[v * 3 + 1] = q.y + side.y * w * sgn; P[v * 3 + 2] = q.z + side.z * w * sgn;
           this.aA[v] = al; this.aV[v] = sgn * (side.y >= 0 ? 1 : -1); this.aH[v] = hot; v++;
@@ -260,6 +260,8 @@ export class Fx {
   private later: { t: number; fn: () => void }[] = []; private clock = 0;
   private chunks: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hot: number }[] = [];
   private arcs: { x: number; y: number; z: number; a0: number; a1: number; r: number; t: number; max: number; col: number }[] = [];
+  private flashes: { x: number; y: number; z: number; yaw: number; t: number; max: number; s: number; spin: number }[] = [];
+  private cases!: { mesh: THREE.InstancedMesh; list: { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; wx: number; wy: number; t: number }[]; m: THREE.Matrix4; q: THREE.Quaternion; e: THREE.Euler; p: THREE.Vector3; s: THREE.Vector3 };
   constructor(scene: THREE.Scene, private quality: 'high' | 'low') {
     const hi = quality === 'high';
     this.smoke = new Particles(scene, softPuff(), hi ? 3200 : 1600, false, 4);
@@ -285,6 +287,8 @@ export class Fx {
       const mesh = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: holeTex(), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -4 }), 220);
       mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); this.holes = { mesh, n: 0 }; }
     this.ribbons = new Ribbons(scene, hi ? 48 : 24);
+    { const g = new THREE.CylinderGeometry(0.035, 0.035, 0.13, 6); const mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xe0b050, emissive: 0x3a2408 }), 70); mesh.count = 0; mesh.frustumCulled = false; scene.add(mesh);
+      this.cases = { mesh, list: [], m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), p: new THREE.Vector3(), s: new THREE.Vector3() }; }
     for (let i = 0; i < (hi ? 5 : 2); i++) { const l = new THREE.PointLight(0xffa040, 0, 26, 1.6); scene.add(l); this.lights.push({ l, t: 0, max: 1, i: 0 }); }
   }
   setScale(s: number) { for (const p of [this.smoke, this.fire, this.glow, this.stars, this.boom, this.cel, this.cross, this.shards]) p.mat.uniforms.uScale.value = s; }
@@ -318,9 +322,21 @@ export class Fx {
     this.glow.emit(x, y, z, 0, 0, 0, 0.08, 1.4, 0.6, 0xffc060, 0xff8020, 0.8);
     if (Math.random() < 0.4) this.flashLight(x, y + 0.8, z, 0xffa050, 6, 0.09);
   }
-  muzzle(x: number, y: number, z: number, dx: number, dz: number, col = 0xffc060) {
+  muzzle(x: number, y: number, z: number, dx: number, dz: number, col = 0xffc060, star = false) {
     if (Math.random() < 0.6) this.flashLight(x + dx, y + 0.6, z + dz, col, 9, 0.07);
     this.glow.emit(x, y, z, dx * 4, 0, dz * 4, 0.07, 2.6, 1.2, col, 0xff6020, 1, 6);
+    if (star) this.flashes.push({ x: x + dx * 0.5, y, z: z + dz * 0.5, yaw: Math.atan2(dx, dz), t: 0, max: 0.06, s: 0.85 + Math.random() * 0.4, spin: Math.random() < 0.5 ? 0 : Math.PI / 4 });
+  }
+  /** 0.18: a spent brass casing that tumbles out, bounces and lies on the sand for a while. */
+  casing(x: number, y: number, z: number, vx: number, vy: number, vz: number) {
+    const C = this.cases; if (C.list.length >= 70) C.list.shift();
+    C.list.push({ x, y, z, vx, vy, vz, rx: Math.random() * 6, ry: Math.random() * 6, wx: (Math.random() - 0.5) * 40, wy: (Math.random() - 0.5) * 30, t: 2.6 + Math.random() });
+  }
+  /** 0.18: a rooster tail of sand thrown off a boosting foot (dx,dz = away from travel), bigger on turns and skids. */
+  rooster(x: number, z: number, dx: number, dz: number, sp: number, big = 1) {
+    const n = Math.round(1 + big * 1.2);
+    for (let i = 0; i < n; i++) { const sx = (Math.random() - 0.5) * 3 * big, f = sp * (0.25 + Math.random() * 0.2); this.cel.emit(x, 0.25, z, dx * f - dz * sx, 3.5 + Math.random() * 4 * Math.min(2, big), dz * f + dx * sx, 0.55 + Math.random() * 0.35, 0.35 * big, (1.1 + Math.random() * 0.6) * Math.min(2, big), 0xdcc8a6, 0x8a7a6a, 0.8, 1.8, -16); }
+    if (Math.random() < 0.4 * big) this.stars.emit(x, 0.3, z, dx * sp * 0.4 + (Math.random() - 0.5) * 3, 4 + Math.random() * 4, dz * sp * 0.4 + (Math.random() - 0.5) * 3, 0.5, 0.22, 0.18, 0xe8dcc4, 0x9a8a7a, 1, 1, -22, 10);
   }
   /** Grey-brown cel puffs, the trail a boosting frame kicks up. */
   dust(x: number, z: number, vx: number, vz: number, s = 1) {
@@ -343,7 +359,9 @@ export class Fx {
   trail(x: number, y: number, z: number, big = false, key?: object) {
     if (key) this.ribbons.push(key, x, y, z, big);
     if (!key || Math.random() < 0.3) { const k = 0.8 + Math.random() * 0.5; this.smoke.emit(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.6, 0.2 + Math.random() * 0.3, (Math.random() - 0.5) * 0.6, (big ? 3 : 2.2) * k, (big ? 1.3 : 0.95) * k, (big ? 3.6 : 2.4) * k, 0xeeeef0, 0x8a8e9c, 0.22 + Math.random() * 0.15, 0.8, 0.1, (Math.random() - 0.5) * 2); }
-    this.glow.emit(x, y, z, 0, 0, 0, 0.05, 0.8, 0.4, 0xffe0a0, 0xff8020, 0.95);
+    // 0.18: a flickering orange exhaust flame at the tail
+    const fk = 0.55 + Math.random() * 0.75; this.glow.emit(x, y, z, 0, 0, 0, 0.05, (big ? 1.4 : 0.9) * fk, 0.3, Math.random() < 0.3 ? 0xfff0b0 : 0xffb050, 0xff5010, 0.95);
+    if (Math.random() < 0.35) this.fire.emit(x, y, z, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, 0.1 + Math.random() * 0.06, 0.55 * fk, 0.15, 0xffc050, 0xff4010, 0.9);
   }
   sparks(x: number, y: number, z: number, n: number, col = 0xffb040) {
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, sp = 6 + Math.random() * 10; this.glow.emit(x, y, z, Math.cos(a) * sp, 3 + Math.random() * 7, Math.sin(a) * sp, 0.3 + Math.random() * 0.4, 0.45, 0.15, col, 0xff4010, 1, 2, -18); }
@@ -443,11 +461,15 @@ export class Fx {
     this.kick = Math.max(this.kick, 0.4);
   }
   /** A saber swing: a fading arc of light drawn round (x,z) from angle a0 to a1. */
-  arc(x: number, y: number, z: number, a0: number, a1: number, r: number, col = 0xb8f4ff) { this.arcs.push({ x, y, z, a0, a1, r, t: 0, max: 0.3, col }); }
+  arc(x: number, y: number, z: number, a0: number, a1: number, r: number, col = 0x5ce0ff) { this.arcs.push({ x, y, z, a0, a1, r, t: 0, max: 0.42, col }); if (this.quality === 'high') for (let i = 0; i < 5; i++) { const u = i / 4, a = a0 + (a1 - a0) * u; this.after(u * 0.08, () => this.haze(x + Math.sin(a) * r, y, z + Math.cos(a) * r, 1.6, 0.8)); } }
   /** A fire that keeps burning on a wreck; it lights the ground under it. */
-  burn(x: number, y: number, z: number, s = 1) {
+  burn(x: number, y: number, z: number, s = 1, wreck = false) {
     if (Math.random() < 0.5) this.fire.emit(x + (Math.random() - 0.5) * s, y, z + (Math.random() - 0.5) * s, 0, 2 + Math.random() * 2, 0, 0.5 + Math.random() * 0.3, 1 * s, 0.3 * s, 0xffd060, 0xc02010, 0.95, 1, 1);
-    if (Math.random() < 0.2) this.cel.emit(x, y + 1, z, 0.8, 2.2, -0.4, 2.6 + Math.random() * 1.6, 1.2 * s, 4.4 * s, 0x6e6674, 0x3c3844, 0.6, 0.5, 0.25);
+    if (wreck) { // 0.18: hand-drawn flame tongues (painted puffs that lick up and shrink) and a tall black smoke column
+      for (let i = 0; i < 2; i++) if (Math.random() < 0.6) this.cel.emit(x + (Math.random() - 0.5) * s * 1.6, y + 0.5 + Math.random() * 0.6, z + (Math.random() - 0.5) * s * 1.6, (Math.random() - 0.5) * 0.8, 3.2 + Math.random() * 2.8, (Math.random() - 0.5) * 0.8, 0.42 + Math.random() * 0.25, 1.5 * s, 0.35 * s, 0xffe070, 0xf05a18, 1, 1, 1.5);
+      if (Math.random() < 0.5) this.glow.emit(x + (Math.random() - 0.5) * s, y + 0.9, z + (Math.random() - 0.5) * s, 0, 2.5, 0, 0.3, 2.2 * s, 0.8 * s, 0xffa040, 0xff3010, 0.55);
+      if (Math.random() < 0.3) this.cel.emit(x, y + 1.2, z, 0.5 + Math.random() * 0.4, 3.6 + Math.random() * 1.4, -0.3, 4.2 + Math.random() * 1.8, 1.3 * s, 6.5 * s, 0x221e24, 0x3e3a44, 0.85, 0.25, 0.15);
+    } else if (Math.random() < 0.2) this.cel.emit(x, y + 1, z, 0.8, 2.2, -0.4, 2.6 + Math.random() * 1.6, 1.2 * s, 4.4 * s, 0x6e6674, 0x3c3844, 0.6, 0.5, 0.25);
     if (Math.random() < 0.06) this.stars.emit(x, y + 0.5, z, (Math.random() - 0.5) * 1.5, 3 + Math.random() * 2, (Math.random() - 0.5) * 1.5, 1.4, 0.16, 0.08, 0xffb050, 0xff4010, 1, 0.6, 0.4, 2);
     this.ground.add(x, 0.12, z, 7 * s + 1.5, 7 * s + 1.5, 0, 0xff6a20, 0.3 + Math.sin(this.clock * 17 + x) * 0.06 + Math.random() * 0.06);
   }
@@ -462,16 +484,31 @@ export class Fx {
     this.waves = this.waves.filter(w => (w.t += dt) < w.max);
     this.arcs = this.arcs.filter(a => (a.t += dt) < a.max);
     for (const a of this.arcs) {
-      const k = a.t / a.max, n = 12;
+      // 0.18: a curved swing trail: a wide cyan edge, a white-hot core, and a soft smear on the inside of the curve
+      const k = a.t / a.max, n = 20, sweep = Math.min(1, a.t / 0.08);
       for (let i = 0; i < n; i++) {
-        const u = i / (n - 1), ang = a.a0 + (a.a1 - a.a0) * u, head = u > 1 - k * 1.4 ? 1 : 0.55;
-        const fade = (1 - k) * (0.35 + u * 0.65);
+        const u = i / (n - 1); if (u > sweep) break;
+        const ang = a.a0 + (a.a1 - a.a0) * u, head = u > sweep - 0.25 ? 1 : 0.6;
+        const fade = (1 - k) * (0.25 + u * 0.75);
         const px = a.x + Math.sin(ang) * a.r, pz = a.z + Math.cos(ang) * a.r;
-        this.streaks.add(px, a.y, pz, 0.9 * head + 0.3, a.r * 0.34, ang + Math.PI / 2, a.col, 2.4 * fade);
-        this.streaks.add(px, a.y, pz, 0.18, a.r * 0.3, ang + Math.PI / 2, 0xffffff, 3 * fade);
+        this.streaks.add(px, a.y, pz, 1.25 * head + 0.35, a.r * 0.26, ang + Math.PI / 2, a.col, 2.6 * fade);
+        this.streaks.add(px, a.y, pz, 0.32 * head + 0.1, a.r * 0.24, ang + Math.PI / 2, 0xf4fdff, 3.4 * fade);
+        const ix = a.x + Math.sin(ang) * a.r * 0.7, iz = a.z + Math.cos(ang) * a.r * 0.7;
+        this.streaks.add(ix, a.y - 0.05, iz, a.r * 0.55, a.r * 0.24, ang + Math.PI / 2, 0x2a90d0, 0.9 * fade);
       }
     }
+    // 0.18: star-shaped muzzle flashes (gold, a long spike down the barrel, a short cross, small diagonal points)
+    this.flashes = this.flashes.filter(f => (f.t += dt) < f.max);
+    for (const f of this.flashes) { const k = 1 - f.t / f.max, s = f.s * (0.7 + k * 0.5);
+      this.streaks.add(f.x, f.y, f.z, 0.42 * s, 3.0 * s, f.yaw, 0xffd070, 3.2 * k); this.streaks.add(f.x, f.y, f.z, 0.14 * s, 2.4 * s, f.yaw, 0xfff4c8, 3 * k);
+      this.streaks.add(f.x, f.y, f.z, 0.32 * s, 1.5 * s, f.yaw + Math.PI / 2, 0xffc050, 2.6 * k);
+      this.streaks.add(f.x, f.y, f.z, 0.2 * s, 0.95 * s, f.yaw + Math.PI / 4 + f.spin, 0xffa040, 2 * k); this.streaks.add(f.x, f.y, f.z, 0.2 * s, 0.95 * s, f.yaw - Math.PI / 4 + f.spin, 0xffa040, 2 * k); }
+    { const C = this.cases; let i = 0;
+      for (const c of C.list) { c.t -= dt;
+        if (c.y > 0.06 || c.vy > 0) { c.vy -= 24 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.rx += c.wx * dt; c.ry += c.wy * dt; if (c.y < 0.06) { c.y = 0.06; if (c.vy < -3) { c.vy *= -0.35; c.vx *= 0.5; c.vz *= 0.5; c.wx *= 0.5; } else { c.vy = 0; c.vx = c.vz = 0; c.rx = Math.PI / 2; } } }
+        const sc = Math.min(1, c.t * 2); C.e.set(c.rx, c.ry, 0); C.q.setFromEuler(C.e); C.m.compose(C.p.set(c.x, c.y, c.z), C.q, C.s.set(sc, sc, sc)); C.mesh.setMatrixAt(i++, C.m); }
+      C.list = C.list.filter(c => c.t > 0); C.mesh.count = i; C.mesh.instanceMatrix.needsUpdate = true; }
     this.streaks.end(); this.rings.end(); this.marks.end(); this.ground.end();
   }
-  clear() { for (const p of [this.smoke, this.fire, this.glow, this.stars, this.boom, this.cel, this.cross, this.shards]) p.clear(); this.shock = []; this.waves = []; this.chunks = []; this.arcs = []; this.later = []; this.ribbons.clear(); }
+  clear() { for (const p of [this.smoke, this.fire, this.glow, this.stars, this.boom, this.cel, this.cross, this.shards]) p.clear(); this.shock = []; this.waves = []; this.chunks = []; this.arcs = []; this.later = []; this.flashes = []; this.cases.list = []; this.cases.mesh.count = 0; this.ribbons.clear(); }
 }
