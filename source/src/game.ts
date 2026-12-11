@@ -30,7 +30,7 @@ export interface Enemy {
   job?: 'weld' | 'fuel' | 'scan'; jx?: number; jz?: number;
 }
 interface Bullet { x: number; y: number; z: number; vx: number; vz: number; life: number; dmg: number; mine: boolean; col: number; len: number; w: number; whiz?: boolean }
-interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean; wob?: number; age?: number }
+interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean }
 interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: number; mine?: boolean }
 export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair' | 'flare' | 'weapon'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string; sub?: Sub; obj?: THREE.Object3D | null }
 const inert = (e: { kind: Kind }) => e.kind === 'crate' || e.kind === 'gen';
@@ -474,9 +474,9 @@ export class Game {
       v.t -= dt;
       if (v.t <= 0) {
         m.root.updateMatrixWorld(true); m.pod.getWorldPosition(v3);
-        const side = (v.n % 2 ? 1 : -1) * (0.7 + v.n * 0.22), a = p.aimYaw + side * 1.15; // 0.18: wider spread so the volley loops and crosses
+        const side = (v.n % 2 ? 1 : -1) * (0.6 + v.n * 0.25), a = p.aimYaw + side * 0.9;
         this.fx.launch(v3.x, v3.y, v3.z, Math.sin(a), Math.cos(a));
-        this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 10, vy: 7 + Math.random() * 3, vz: Math.cos(a) * 10, life: 3.6, dmg: 60 * (1 + st.misDmg / 100) * p.dmgLv, mine: true, target: p.lock, arm: 0.3, speed: 10, turn: 3.4, trailT: 0, big: false, wob: (v.n % 2 ? 1 : -1) * (1 + Math.random() * 0.5), age: 0 });
+        this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 10, vy: 7 + Math.random() * 3, vz: Math.cos(a) * 10, life: 3.6, dmg: 60 * (1 + st.misDmg / 100) * p.dmgLv, mine: true, target: p.lock, arm: 0.22, speed: 10, turn: 4.2, trailT: 0, big: false });
         audio.play('missile', 0.7);
       }
     }
@@ -950,9 +950,7 @@ export class Game {
       let tx: number, ty: number, tz: number;
       const tg = m.mine ? (m.target && !m.target.dead ? m.target : null) : null;
       if (m.big) { tx = m.x; ty = m.y + 10; tz = m.z - 10; }
-      else if (m.mine) { if (tg) { tx = tg.x; ty = tg.kind === 'drone' ? 2.2 : 1.6; tz = tg.z;
-          if (m.wob) { const lx = tx - m.x, lz = tz - m.z, ll = Math.hypot(lx, lz) || 1, f = Math.max(0, Math.min(1, (ll - 3) / 12)) * m.wob * 8; tx += (-lz / ll) * f; tz += (lx / ll) * f; } // 0.18: aim past the far side first so the volley criss-crosses
-        } else { tx = m.x + m.vx; ty = 1.6; tz = m.z + m.vz; } }
+      else if (m.mine) { if (tg) { tx = tg.x; ty = tg.kind === 'drone' ? 2.2 : 1.6; tz = tg.z; } else { tx = m.x + m.vx; ty = 1.6; tz = m.z + m.vz; } }
       else { tx = p.x; ty = 1.6; tz = p.z; }
       const dx = tx - m.x, dy = ty - m.y, dz = tz - m.z, dl = Math.hypot(dx, dy, dz) || 1;
       if (m.arm <= 0) {
@@ -961,8 +959,6 @@ export class Game {
         cur.lerp(want, step).normalize();
         m.vx = cur.x * m.speed; m.vy = cur.y * m.speed; m.vz = cur.z * m.speed;
       } else { m.vy -= 6 * dt; }
-      // 0.18: player missiles weave across each other on the way in (the volley criss-crosses), steadier near the target
-      if (m.wob) { m.age = (m.age ?? 0) + dt; m.turn = Math.min(7, m.turn + dt * 2.5); const sp = Math.hypot(m.vx, m.vz) || 1, wv = Math.sin(m.age * 7 + m.wob * 3) * 2.2 * Math.min(1, dl / 10); m.x += (-m.vz / sp) * wv * dt; m.z += (m.vx / sp) * wv * dt; }
       m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
       m.trailT -= dt;
       while (m.trailT <= 0) { m.trailT += 0.016; const k = m.trailT / 0.016; this.fx.trail(m.x - m.vx * 0.016 * k, m.y - m.vy * 0.016 * k, m.z - m.vz * 0.016 * k, m.big, m); }
