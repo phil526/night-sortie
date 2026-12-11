@@ -10,6 +10,7 @@ import { prop } from './render/models';
 import { audio } from './audio/audio';
 import { rollPart } from './loot';
 import { CELL } from './world';
+import { ST } from './stages';
 
 const v3 = new THREE.Vector3();
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -79,7 +80,7 @@ export class Level {
       for (const o of g.foes) if (o.kind === 'crate' && Math.hypot(o.x - pk.x, o.z - pk.z) < 3) { o.dead = true; o.hp = 0; }
       const e = g.spawn('elite', pk.x, pk.z, 2, 800 + this.acesTotal);
       e.duel = true; e.hp = e.maxHp = e.maxHp * 1.25; e.hx = pk.x; e.hz = pk.z; this.acesTotal++;
-      e.name = ['ASHEN BLADE', 'THE SALT WIDOW', 'HOLLOW LANCE', 'RED HERON'][Math.floor(r() * 4)];
+      e.name = ST.aces[Math.floor(r() * ST.aces.length)];
       for (const s of [-1, 1]) { const gp = prop('gatepost'); if (gp) { gp.position.set(pk.x + s * pk.r * 0.8, 0, pk.z + pk.r * 0.6); g.scene.add(gp); } }
       const ring = new THREE.Mesh(new THREE.RingGeometry(pk.r - 0.4, pk.r, 48), glowMat(0xffc840, 0.35)); ring.rotation.x = -Math.PI / 2; ring.position.set(pk.x, 0.09, pk.z); g.scene.add(ring);
     }
@@ -112,9 +113,9 @@ export class Level {
     // 2: sandstorm over the Wreck Field
     { const want = prog > 0.56 && prog < 0.69 ? 1 : 0; this.storm += (want - this.storm) * Math.min(1, dt * 0.6);
       const fog = g.scene.fog as THREE.Fog; fog.near = 110 - this.storm * 85; fog.far = 230 - this.storm * 160;
-      if (this.storm > 0.05) { fog.color.lerp(new THREE.Color(0.2, 0.15, 0.1), this.storm * 0.6);
-        for (let i = 0; i < Math.round(this.storm * 6); i++) { const x = p.x - 38 + Math.random() * 20, z = p.z + (Math.random() - 0.6) * 48; g.fx.smoke.emit(x, 0.5 + Math.random() * 6, z, 22 + Math.random() * 10, 0.5, (Math.random() - 0.5) * 3, 2.5 + Math.random(), 3, 7, 0xc8a880, 0x8a6a50, (0.12 + Math.random() * 0.1) * this.storm, 0.1, 0); }
-        if (!g.flags.has('storm')) { g.flags.add('storm'); g.ev.banner('SANDSTORM', 'RADAR RANGE HALVED · WATCH THE SWEEP'); g.ev.radio('okafor', ['Sandstorm rolling over the wrecks. You will be flying blind, Kestrel.', 'Trust the radar. Every sweep paints what is out there.']); }
+      if (this.storm > 0.05) { fog.color.lerp(new THREE.Color(...ST.storm.fog), this.storm * 0.6);
+        for (let i = 0; i < Math.round(this.storm * 6); i++) { const x = p.x - 38 + Math.random() * 20, z = p.z + (Math.random() - 0.6) * 48; g.fx.smoke.emit(x, 0.5 + Math.random() * 6, z, 22 + Math.random() * 10, 0.5, (Math.random() - 0.5) * 3, 2.5 + Math.random(), 3, 7, ST.storm.c0, ST.storm.c1, (0.12 + Math.random() * 0.1) * this.storm, 0.1, 0); }
+        if (!g.flags.has('storm')) { g.flags.add('storm'); g.ev.banner(ST.storm.name, ST.storm.sub); g.ev.radio('okafor', ST.storm.lines); }
         // radar pings: foes the sweep passes get a red ring on the sand
         const sw = sweepAt(g.t), range = (84 / 3.2) * CELL;
         for (const e of g.foes) {
@@ -156,7 +157,7 @@ export class Level {
     if (this.uplink >= 1) {
       this.uplinkOn = false; g.checkpoint = true; audio.play('chime'); audio.play('rare', 0.6);
       g.ev.banner('RELAY BEACON LINKED', 'CHECKPOINT');
-      g.ev.radio('okafor', ['Uplink complete. If your frame goes down, we will drop a fresh one here.', 'The extraction beacon is north, past the Wreck Field and their outpost. Their commander is waiting.']);
+      g.ev.radio('okafor', ST.txt.uplink);
     }
   }
   private dropPods(wave: number) {
@@ -248,7 +249,7 @@ export class Level {
     g.addLoot(e.x, e.z + 1.5, 'part', 3, rollPart(g.r, 3, g.p.level));
     g.ev.banner('DUEL WON', e.name); audio.play('rare');
   }
-  duelStart(e: Enemy) { this.g.ev.banner('DUEL', `${e.name} · SABER TO SABER`); this.g.ev.radio('kroll', ['One of my best is waiting for you, Lieutenant. Do try to make it interesting.']); }
+  duelStart(e: Enemy) { this.g.ev.banner('DUEL', `${e.name} · SABER TO SABER`); this.g.ev.radio('kroll', [ST.boss.duel]); }
 
   // ------------------------------------------------------------------ 6: fire support
   pickFlare() {
@@ -273,7 +274,7 @@ export class Level {
   raiseAlarm() {
     const g = this.g; if (this.alarm || g.outpostOpen) return; this.alarm = true;
     g.ev.banner('ALARM', 'THE OUTPOST IS ON ALERT'); audio.play('alarm');
-    g.ev.radio('kroll', ['Intruder at the narrows! All units, wake up!']);
+    g.ev.radio('kroll', [ST.boss.alarm]);
     for (const o of g.foes) if (o.post && !o.dead) o.aggro = true;
     const og = g.world.outpostGate;
     for (let i = 0; i < 5; i++) { const x = og.x0 + 4 + ((og.x1 - og.x0 - 8) * i) / 4, z = og.z + 4; const e = g.spawn(i % 2 ? 'drone' : 'grunt', x, z, 0, 650); e.aggro = true; e.post = true; }
@@ -313,7 +314,7 @@ export class Level {
   private walkerDown() {
     const g = this.g, w = this.walker!; w.dead = true; w.hp = 0;
     g.fx.explode(w.x, 2, w.z, 1.8); audio.play('boom'); w.mech.wreck();
-    g.ev.banner('WALKER LOST', 'THE CACHE IS GONE'); g.ev.radio('okafor', ['We lost the walker. Damn it.', 'Keep moving, Kestrel. Nothing more you can do for them.']);
+    g.ev.banner('WALKER LOST', 'THE CACHE IS GONE'); g.ev.radio('okafor', ST.txt.lost);
   }
   private updateWalker(dt: number, prog: number) {
     const g = this.g, p = g.p, w = this.walker, W = g.world; if (!w) return;
@@ -323,9 +324,9 @@ export class Level {
       w.mech.animate(dt, 0, false, 0, 0); w.mech.root.rotation.y = w.yaw;
       if (Math.random() < 0.2) g.fx.smoke.emit(w.x, 4, w.z, 0.3, 1.8, 0, 2, 0.8, 3, 0x3a3438, 0x1c1a1e, 0.5, 0.5, 0.2);
       if (prog > 0.5 && Math.hypot(p.x - w.x, p.z - w.z) < 26) {
-        w.started = true; g.ev.banner('ESCORT', 'GET THE WALKER THROUGH THE WRECK FIELD');
-        g.ev.radio('mira', ['There is a frame moving in the wrecks. One of ours!']);
-        this.after(3, () => g.ev.radio('okafor', ['Salvage walker from the first sortie. It is carrying a supply cache.', 'Escort it through, Kestrel. Their patrols will go for it.']));
+        w.started = true; g.ev.banner('ESCORT', ST.txt.escort[0]);
+        g.ev.radio('mira', [ST.txt.escort[1]]);
+        this.after(3, () => g.ev.radio('okafor', ST.txt.escort[2]));
       }
       return;
     }
@@ -366,8 +367,8 @@ export class Level {
     const g = this.g, k = e.hp / e.maxHp;
     if (e.phase === 0 && k < 0.66) {
       e.phase = 1; audio.play('alarm'); g.shake = Math.max(g.shake, 0.8);
-      g.ev.banner('THE KILN WAKES', 'WATCH THE GLOWING VENTS');
-      g.ev.radio('kroll', ['You want heat, Lieutenant? The whole basin is a furnace.']);
+      g.ev.banner(ST.boss.wake[0], ST.boss.wake[1]);
+      g.ev.radio('kroll', [ST.boss.wake[2]]);
       for (const v of this.vents) { g.fx.explode(v.x, 0.4, v.z, 0.8, true); g.world.scorch.add(v.x, v.z, 7, g.r() * 6); }
     }
     if (e.phase === 1 && k < 0.33) {
@@ -375,7 +376,7 @@ export class Level {
       e.shield = 900; e.misOnly = true;
       if (e.shieldMesh) { const u = (e.shieldMesh.material as THREE.ShaderMaterial).uniforms; if (u?.uCol) u.uCol.value.setHex(0xff6040); }
       g.ev.banner('MISSILE SHIELD', 'ONLY MISSILES BREAK IT');
-      g.ev.radio('kroll', ['Hornets, swarm it! I will not lose to a single frame!']);
+      g.ev.radio('kroll', [ST.boss.shield]);
       this.after(3, () => g.ev.radio('okafor', ['That shield shrugs off rifle rounds. Hit it with missiles!']));
       for (let i = 0; i < 4; i++) { const d = g.spawn('drone', e.x + (i - 1.5) * 4, e.z - 6, 0, e.pack); d.aggro = true; }
       g.p.missiles = Math.max(g.p.missiles, 18);

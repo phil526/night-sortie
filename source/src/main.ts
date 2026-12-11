@@ -17,15 +17,16 @@ import { Bay } from './bay';
 import { GRADE_COL, GRADE_NAME, type Slot } from './loot';
 import { loadProfile, applyProfile, syncProfile, SLOTS, fitted, tuned, slotParts, isFitted, partHtml, compareHtml, tuneCost, scrapValue, scrapPart, xpNeed, TUNE_MAX, STASH_MAX, LEVEL_MAX, gradeBonus, type Kept } from './profile';
 import { Opening } from './opening';
+import { STAGES, ST, setStage } from './stages';
 import { OVA } from './render/mechs';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.18.1';
+const VERSION = '0.19.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings and save
-interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown }
+interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; ops?: Record<string, { clears: number; best: number; grade: string }> }
 const SAVE_KEY = 'nightsortie.v1';
 const save: Save = { night2: false, bestGrade: '', best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
@@ -92,7 +93,9 @@ let hardRun = false;
 function newGame() {
   OVA.ink = save.quality === 'high';
   if (game) { game.fx.clear(); }
+  setStage(save.op ?? 0);
   game = new Game(events, save.quality, hardRun, prof.level);
+  $('zone').textContent = ST.title; ($('bossbar').querySelector('span') as HTMLElement).textContent = `${ST.boss.name} · '${ST.boss.short}'`;
   game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
   { const v = new THREE.Vector3(); audio.ear = (x, y, z) => { v.set(x, y, z).project(camera); const p = game.p; return { pan: Math.max(-1, Math.min(1, v.x)), dist: Math.hypot(x - p.x, z - p.z) }; }; } // 0.18.0: sounds pan by where they are on screen
   game.onHurt = (dmg: number) => { post.hurt = 1; input.rumble(0.8, 0.5, 180); if (dmg >= 90) post.flash = Math.max(post.flash, 0.28); };
@@ -111,6 +114,7 @@ function newGame() {
 function startSortie(intro: boolean, hard = false) {
   audio.unlock(); hardRun = hard;
   closeBay();
+  if ((save.op ?? 0) !== 0) intro = false; // 0.19: the opening film belongs to the Dry Sea
   newGame();
   applyProfile(game, prof); prof.sorties++; store();
   menu.hide(); $('title').classList.remove('on'); hud.show(false);
@@ -129,13 +133,12 @@ function beginPlay(drop: boolean) {
   audio.song('zone'); audio.ambience(true);
   game.p.mech.root.visible = true;
   dropT = drop ? 0 : -1;
-  if (hardRun) setTimeout(() => hud.banner('NIGHT 2', 'THE DIRECTORATE IS WAITING'), 1400);
+  if (ST.id !== 'drysea' && drop) setTimeout(() => hud.banner(ST.title, ST.sub), 600);
+  if (hardRun) setTimeout(() => hud.banner('NIGHT 2', 'THE DIRECTORATE IS WAITING'), ST.id !== 'drysea' && drop ? 4200 : 1400);
   save.seenIntro = true; store();
   setTimeout(() => {
     if (game.t < 30) {
-      hud.radio('okafor', ['Kestrel, Halcyon. You are down in the Dry Sea. The moon is up, so they see you as well as you see them.']);
-      hud.radio('mira', ['Copy. Frame is green. Where is the relay?']);
-      hud.radio('okafor', ['North, past the mesas. Link the relay beacon, then make for extraction. Directorate frames all along the route.']);
+      for (const [w, l] of ST.txt.intro) hud.radio(w, [l]);
     }
   }, 1600);
 }
@@ -199,12 +202,21 @@ function bayMenu(sel = 0) {
     hover: () => { B.focus = 'SPECIAL'; },
     act: () => cycleSub(1), left: () => cycleSub(-1), right: () => cycleSub(1),
   });
-  const toggleIntro = () => { bayIntro = !bayIntro; };
+  const toggleIntro = () => { if ((save.op ?? 0) === 0) bayIntro = !bayIntro; };
+  const cycleOp = (d: number) => { save.op = ((save.op ?? 0) + d + STAGES.length) % STAGES.length; if (save.op !== 0) bayIntro = false; audio.play('tick', 0.8); store(); };
+  items.push({
+    label: 'OPERATION',
+    value: () => { const S = STAGES[save.op ?? 0]; return `${S.op} · ${S.title}`; },
+    info: () => { const S = STAGES[save.op ?? 0], rec = save.ops?.[S.id] ?? (S.id === 'drysea' && save.clears ? { clears: save.clears, best: save.best, grade: save.bestGrade } : null);
+      return `<div class="pname">${S.title}${rec ? '' : ' <i class="newtag">NEW</i>'}</div><div class="pstats">${S.sub}<br>${S.blurb}${rec ? `<br><b>CLEARED ${rec.clears}× · BEST ${fmt(rec.best)}${rec.grade ? ' · RANK ' + rec.grade : ''}</b>` : ''}</div><div class="pspare">← → TO CHOOSE · ${STAGES.length} OPERATIONS</div>`; },
+    hover: () => { B.focus = 'LAUNCH'; },
+    act: () => cycleOp(1), left: () => cycleOp(-1), right: () => cycleOp(1),
+  });
   items.push(
     {
       label: hardRun ? 'LAUNCH · NIGHT 2' : 'LAUNCH', cls: 'launch',
-      value: () => (bayIntro ? 'WITH THE OPENING' : 'QUICK DROP'),
-      info: () => `<div class="pname">${hardRun ? 'NIGHT 2 · THE DRY SEA' : 'THE DRY SEA'}</div><div class="pstats">SORTIE ${prof.sorties + 1}${prof.level > 1 ? `<br>Directorate frames scale with your level: +${Math.round((prof.level - 1) * 4.5)}% armour` : ''}<br>← → opening on or off</div>`,
+      value: () => (bayIntro && (save.op ?? 0) === 0 ? 'WITH THE OPENING' : 'QUICK DROP'),
+      info: () => `<div class="pname">${hardRun ? 'NIGHT 2 · ' : ''}${STAGES[save.op ?? 0].title}</div><div class="pstats">SORTIE ${prof.sorties + 1}${prof.level > 1 ? `<br>Directorate frames scale with your level: +${Math.round((prof.level - 1) * 4.5)}% armour` : ''}${(save.op ?? 0) === 0 ? '<br>← → opening on or off' : ''}</div>`,
       hover: () => { B.focus = 'LAUNCH'; },
       left: toggleIntro, right: toggleIntro,
       act: () => {
@@ -375,7 +387,7 @@ function pause() {
     { label: 'QUIT TO TITLE', act: showTitle },
   ];
   if (ARCADE) items.push({ label: 'BACK TO ARCADE', act: goToArcade });
-  function pauseMenu() { menu.show('PAUSED', 'THE DRY SEA', items); }
+  function pauseMenu() { menu.show('PAUSED', ST.title, items); }
   pauseMenu();
 }
 function resume() { menu.hide(); screen = 'play'; audio.duck(false); }
@@ -393,6 +405,8 @@ function showClear() {
   save.clears++; save.best = save.best ? Math.min(save.best, game.timeTaken) : game.timeTaken;
   const L = game.level, gr = L.grade(), order = 'DCBAS';
   if (!save.bestGrade || order.indexOf(gr.letter) > order.indexOf(save.bestGrade)) save.bestGrade = gr.letter;
+  // 0.19: every operation keeps its own record
+  { const ops = (save.ops ??= {}), o = (ops[ST.id] ??= { clears: 0, best: 0, grade: '' }); o.clears++; o.best = o.best ? Math.min(o.best, game.timeTaken) : game.timeTaken; if (!o.grade || order.indexOf(gr.letter) > order.indexOf(o.grade)) o.grade = gr.letter; }
   const unlock = !save.night2 && order.indexOf(gr.letter) >= 2;
   if (unlock) save.night2 = true;
   // 0.15.0: the Halcyon pays out scrap for the rank (more on Night 2)
@@ -402,8 +416,8 @@ function showClear() {
   $('bossbar').classList.remove('on');
   const bar = (k: number) => '■'.repeat(Math.round(k * 10)) + '□'.repeat(10 - Math.round(k * 10));
   const rows = `TIME ${fmt(game.timeTaken)} ${bar(gr.time)}<br>DAMAGE TAKEN ${Math.round(L.dmgTaken)} ${bar(gr.dmg)}<br>ACES ${L.aces} / ${L.acesTotal} ${bar(gr.aces)}<br>BEST BOOST COMBO ×${L.bestCombo} ${bar(gr.combo)}`;
-  const extras = [`BLACK BOXES ${game.imm.boxesFound} / ${game.imm.boxes.length}`, `SECRET PATHS ${game.imm.secretsFound} / ${game.world.secrets.length}`, L.silent ? 'SILENT ENTRY' : '', L.walker?.safe ? 'WALKER SAVED' : '', L.duelsWon ? `DUELS WON ${L.duelsWon}` : ''].filter(Boolean).join(' · ');
-  menu.show(hardRun ? 'NIGHT 2 CLEAR' : 'ZONE CLEAR', `<div class="grade ${gr.letter}">${gr.letter}</div>${rows}${extras ? '<br>' + extras : ''}<br>WRECKS ${game.kills} · PARTS ${game.found} · PILOT LV ${game.p.level}<br><b style="color:#ffd84a">RANK BONUS +${bonus} SCRAP</b> · SCRAP ${prof.scrap}${unlock ? '<br><br><b style="color:#ffd84a">NIGHT 2 UNLOCKED · tougher frames, more aces</b>' : save.night2 ? '' : '<br><br>Rank B or better unlocks Night 2.'}`, [
+  const extras = [`${ST.txt.wreckBox === 'BLACK BOX' ? 'BLACK BOXES' : ST.txt.wreckBox + 'S'} ${game.imm.boxesFound} / ${game.imm.boxes.length}`, `SECRET PATHS ${game.imm.secretsFound} / ${game.world.secrets.length}`, L.silent ? 'SILENT ENTRY' : '', L.walker?.safe ? 'WALKER SAVED' : '', L.duelsWon ? `DUELS WON ${L.duelsWon}` : ''].filter(Boolean).join(' · ');
+  menu.show(hardRun ? 'NIGHT 2 CLEAR' : 'ZONE CLEAR', `<b>${ST.op} · ${ST.title}</b><div class="grade ${gr.letter}">${gr.letter}</div>${rows}${extras ? '<br>' + extras : ''}<br>WRECKS ${game.kills} · PARTS ${game.found} · PILOT LV ${game.p.level}<br><b style="color:#ffd84a">RANK BONUS +${bonus} SCRAP</b> · SCRAP ${prof.scrap}${unlock ? '<br><br><b style="color:#ffd84a">NIGHT 2 UNLOCKED · tougher frames, more aces</b>' : save.night2 ? '' : '<br><br>Rank B or better unlocks Night 2.'}`, [
     { label: 'BACK TO THE HANGAR', act: () => openBay(false, hardRun) },
     ...(save.night2 && !hardRun ? [{ label: 'NIGHT 2 · HARD', act: () => openBay(false, true) }] : []),
     { label: 'TITLE', act: showTitle },
@@ -523,6 +537,7 @@ function boot() {
   window.addEventListener('popstate', () => { if (screen === 'play') pause(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play') pause(); });
   $('loading').remove();
+  if (qs.has('op')) save.op = Math.max(0, Math.min(STAGES.length - 1, Number(qs.get('op')) || 0));
   if (qs.has('autostart')) startSortie(false);
   else if (qs.has('bay')) openBay(false, false);
   else showTitle();

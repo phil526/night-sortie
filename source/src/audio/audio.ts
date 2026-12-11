@@ -4,6 +4,7 @@ import { type Buf, SR, amp, decay, drive, fade, filt, fm, grains, mix, noise, no
 import { CHIME_LEVEL, menuChime, menuTick } from './chimes';
 import { RECS } from './recs';
 import MUSIC_META from './music.json';
+import { ST } from '../stages';
 
 const done = (x: Buf, peak = 0.9) => fade(norm(filt(x, 'hp', 30), peak), 0.001, 0.02);
 
@@ -192,6 +193,8 @@ export class Audio {
       whistle: loopify(norm(amp(filt(noise(8, r), 'bp', (t: number) => 1500 + 300 * Math.sin(t * 1.57), 9), (t: number) => 0.4 + 0.6 * Math.pow(Math.sin(t * 0.785), 2)), 0.6), 0.5),
       hum: norm(mix([osc(2, 50), 0.6], [osc(2, 100), 0.35], [osc(2, 150, 'tri'), 0.2], [filt(noise(2, r), 'bp', 2400, 3), 0.05]), 0.5),
       rumble: loopify(norm(drive(filt(noise(6, r, 'brown'), 'lp', 130), 1.5), 0.8), 0.6),
+      // 0.19: rain on leaves and water (the Green Dark)
+      rain: loopify(norm(mix([filt(noise(6, r), 'hp', 1800), 0.7], [amp(filt(noise(6, r, 'pink'), 'bp', 600, 0.6), (t: number) => 0.6 + 0.4 * Math.sin(t * 1.05)), 0.5]), 0.7), 0.5),
     };
     for (const [k, b] of Object.entries(beds)) { const src = c.createBufferSource(); src.buffer = L(b); src.loop = true; const g = c.createGain(); g.gain.value = 0; src.connect(g); g.connect(this.sfxGain); src.start(); this.amb[k] = g; }
     this.ambOn = true; this.ambLevels();
@@ -201,7 +204,7 @@ export class Audio {
   private ambLevels() {
     if (!this.ambOn || !this.ctx) return;
     const a = this.ambArea, on = this.ambPlaying ? 1 : 0, st = this.storm;
-    const lv: Record<string, number> = { wind: [0.5, 0.42, 0.35, 0.22, 0.12][a] + st * 0.6, whistle: a === 1 ? 0.22 : 0, hum: a === 3 ? 0.3 : 0, rumble: a === 4 ? 0.6 : 0 };
+    const A = ST.amb, lv: Record<string, number> = { wind: ([0.5, 0.42, 0.35, 0.22, 0.12][a] + st * 0.6) * A.wind + (A.wind === 0 ? 0 : 0), whistle: (a === 1 ? 0.22 : 0) * A.whistle, hum: (a === 3 ? 0.3 : ST.walls === 'moon' ? 0.12 : ST.walls === 'colony' ? 0.08 : 0) * A.hum, rumble: (a === 4 ? 0.6 : 0) * A.rumble, rain: A.rain * (0.45 + st * 0.5) };
     for (const [k, g] of Object.entries(this.amb)) g.gain.setTargetAtTime((lv[k] ?? 0) * on * 0.35, this.ctx.currentTime, 0.8);
   }
   private ambT = 3;

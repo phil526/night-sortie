@@ -10,33 +10,13 @@ import { glowMat } from './render/toon';
 import { glow as glowTex } from './render/textures';
 import { audio } from './audio/audio';
 import { AREAS, CLOUD_K, rng, type Breakable, type Ledge } from './world';
+import { ST } from './stages';
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const v3 = new THREE.Vector3();
 type Line = [Who, string];
 
-/** Raven Squadron's flight recorders, in route order (the second one waits in the hidden crevice). */
-const BOXES: { t: number; secret?: 'crevice'; lines: Line[]; after?: Line[] }[] = [
-  { t: 0.09, lines: [['box', 'RAVEN 4: Landing Flats, clear... no. Movement on the ridge. They knew we were coming.']], after: [['mira', 'A black box. This frame is one of ours.'], ['okafor', 'Raven Squadron. The first sortie. Pull every recorder you find, Kestrel.']] },
-  { t: 0.15, secret: 'crevice', lines: [['box', 'RAVEN LEAD: Halcyon, the relay on the ridge is bait. Sable will hit whoever links it.'], ['box', 'RAVEN LEAD: Hold it for thirty seconds and the uplink is ours. Do not let them break it.']] },
-  { t: 0.3, lines: [['box', 'RAVEN 2: Red lasers on the cliff edge. Snipers! Break, break...'], ['box', 'RAVEN 2: Leg is gone. Lead, go on without me.']], after: [['mira', 'Raven Two... that was Jun.']] },
-  { t: 0.445, lines: [['box', 'RAVEN 3: Relay linked! Halcyon, do you copy?'], ['box', 'RAVEN 3: ...Nothing. They are jamming everything past the wrecks.']] },
-  { t: 0.62, lines: [['box', 'RAVEN LEAD: The walker is down, the crew is alive. I am staying with them.'], ['box', "RAVEN LEAD: Kroll's frames are everywhere. If anyone hears this, keep the walker moving north."]] },
-  { t: 0.785, lines: [['box', 'RAVEN LEAD: The outpost lamps see heat. Go cold. Walk, do not boost.'], ['box', 'RAVEN LEAD: ...She is here. The Censer. Tell Okafor I am sorry.']], after: [['mira', 'Captain Varga. I will finish it for you.']] },
-];
-/** Sable radio the Halcyon picks up along the way. */
-const CHATTER: { t: number; lines: Line[] }[] = [
-  { t: 0.05, lines: [['sable', 'Patrol Four to Outpost: something came down on the flats. Debris, probably.'], ['sable', 'Outpost: Check it anyway, Four.']] },
-  { t: 0.36, lines: [['sable', 'Convoy Seven, ore run to the Kiln. Lights low. A Halcyon frame is loose on the ridge.']] },
-  { t: 0.53, lines: [['sable', 'All units: the relay has been linked. Lady Kroll wants that frame in pieces.']] },
-  { t: 0.7, lines: [['sable', 'Outpost watch: lamps sweeping. Heat only. Nothing boosts past us.']] },
-  { t: 0.855, lines: [['sable', 'Kiln control: the Censer is on the field. Seal the basin when the Kestrel enters.']] },
-];
-const LEDGE_LINES: Record<string, Line[]> = {
-  'RELAY RIDGE': [['mira', 'Relay mast on the ridge. Snipers dug in all along the edge.']],
-  'THE WRECK FIELD': [['mira', 'The wreck field... frames as far as I can see. It is the first sortie.'], ['okafor', 'A walker survived down there. Find it.']],
-  'THE KILN': [['mira', 'Smoke over the basin. That is where she is.']],
-};
+const BOXES = () => ST.boxes, CHATTER = () => ST.chatter, LEDGE_LINES = () => ST.ledge;
 
 interface Box { x: number; z: number; mech: Mech | null; lamp: THREE.Sprite; done: boolean; i: number }
 interface Bird { x: number; y: number; z: number; vx: number; vy: number; vz: number; fly: boolean; gone: boolean; yaw: number; hop: number }
@@ -70,7 +50,7 @@ export class Immerse {
     const W = g.world, r = rng(515), sc = g.scene;
     // ---- 1: Raven Squadron's wrecked Kestrels, each with its flight recorder blinking amber
     const lampMat = new THREE.SpriteMaterial({ map: glowTex(), color: 0xffa020, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-    BOXES.forEach((b, i) => {
+    BOXES().forEach((b, i) => {
       let x: number, z: number;
       if (b.secret) { const s = W.secrets.find(q => q.kind === b.secret); if (!s) { this.boxes.push({ x: 1e5, z: 1e5, mech: null, lamp: new THREE.Sprite(), done: true, i }); return; } const p = s.pts[Math.round(s.pts.length * 0.62)]; x = p.x; z = p.z; }
       else {
@@ -118,10 +98,10 @@ export class Immerse {
       const n = 120, flap = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); geo.setAttribute('aFlap', flap);
       const mat = new THREE.ShaderMaterial({ uniforms: { uT: this.birdU }, side: THREE.DoubleSide,
         vertexShader: 'attribute float aWing; attribute float aFlap; uniform float uT; void main(){ vec3 p = position; float ph = instanceMatrix[3].x * 1.7 + instanceMatrix[3].z * 2.3; p.y += aWing * sin(uT * 15.0 + ph) * 0.6 * aFlap; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0); }',
-        fragmentShader: 'void main(){ gl_FragColor = vec4(0.012, 0.01, 0.016, 1.0); }' });
+        fragmentShader: `void main(){ gl_FragColor = vec4(${[(ST.life.birds >> 16) & 255, (ST.life.birds >> 8) & 255, ST.life.birds & 255].map(v => (v / 255 * 0.4 + 0.004).toFixed(3)).join(', ')}, 1.0); }` });
       this.birds = new THREE.InstancedMesh(geo, mat, n); this.birds.count = 0; this.birds.frustumCulled = false; sc.add(this.birds);
       let total = 0;
-      for (const t of [0.04, 0.13, 0.205, 0.28, 0.37, 0.455, 0.52, 0.73, 0.8]) {
+      for (const t of ST.life.birds ? [0.04, 0.13, 0.205, 0.28, 0.37, 0.455, 0.52, 0.73, 0.8] : []) {
         const p = W.routeAt(t); let fx = p.x, fz = p.z;
         for (let k = 0; k < 10; k++) { fx = p.x + (r() - 0.5) * p.w * 0.8; fz = p.z + (r() - 0.5) * 10; if (W.distAt(fx, fz) < -3 && !W.rockAt(fx, fz, 3)) break; }
         const birds: Bird[] = []; const m = 6 + Math.floor(r() * 6);
@@ -129,7 +109,7 @@ export class Immerse {
         this.flocks.push({ x: fx, z: fz, birds, up: false });
       } }
     // ---- 7: dust devils wandering across the open stretches
-    for (const t of [0.135, 0.33, 0.425, 0.775]) this.devils.push({ t, ph: r() * 6, x: 0, z: 0, in: false });
+    for (const t of ST.life.devils ? [0.135, 0.33, 0.425, 0.775] : []) this.devils.push({ t, ph: r() * 6, x: 0, z: 0, in: false });
     // ---- 4: salt crust cracks under a skating frame
     { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d')!;
       x.strokeStyle = 'rgba(255,255,255,0.95)'; x.lineCap = 'round';
@@ -137,17 +117,17 @@ export class Immerse {
       for (let k = 0; k < 6; k++) branch(64, 64, (k / 6) * Math.PI * 2 + Math.random() * 0.5, 22, 3);
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
       const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
-      this.cracks = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: 0x2a2420, opacity: 0.7, polygonOffset: true, polygonOffsetFactor: -3 }), 140);
+      this.cracks = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: ST.life.cracks || 0x2a2420, opacity: 0.7, polygonOffset: true, polygonOffsetFactor: -3 }), 140);
       this.cracks.count = 0; this.cracks.frustumCulled = false; this.cracks.renderOrder = 2; sc.add(this.cracks); }
     // ---- 7: loose scraps and dry brush the wind bowls across
-    for (let k = 0; k < 6; k++) { const o = prop(k % 2 ? 'scrub2' : 'plate' + (k % 3)); if (!o) break; o.scale.setScalar(k % 2 ? 0.9 : 0.45); sc.add(o); this.scraps.push({ o, x: 1e5, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0 }); }
+    for (let k = 0; k < (ST.life.scraps ? 6 : 0); k++) { const o = prop(k % 2 ? 'scrub2' : 'plate' + (k % 3)); if (!o) break; o.scale.setScalar(k % 2 ? 0.9 : 0.45); sc.add(o); this.scraps.push({ o, x: 1e5, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0 }); }
     // ---- 8: landmarks: blinking lights along the crashed carrier's spine, a red lamp on the relay mast
     { const red = new THREE.SpriteMaterial({ map: glowTex(), color: 0xff3020, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
       const h = W.hullAt; for (let k = 0; k < 6; k++) { const s = new THREE.Sprite(red); s.position.set(h.x + (k - 2.5) * 4.2, 6 + Math.sin(k) * 0.8, h.z + (k - 2.5) * 1.2); s.scale.setScalar(2.4); sc.add(s); this.spine.push(s); }
       this.mastLamp = new THREE.Sprite(red); this.mastLamp.position.set(W.waypoint.x + 7, 9.4, W.waypoint.z); this.mastLamp.scale.setScalar(4); sc.add(this.mastLamp); }
     // ---- landmark glows on the screen edge (beyond the steep camera's view)
     const host = document.getElementById('landmarks');
-    if (host) { host.innerHTML = ''; for (const [c, label] of [['96,255,176', 'RELAY'], ['255,176,64', 'WRECK'], ['255,90,30', 'KILN'], ['255,208,80', 'EXTRACTION']]) { const d = document.createElement('div'); d.className = 'lm'; d.style.setProperty('--c', c); d.innerHTML = `<i>${label}</i>`; host.appendChild(d); this.lm.push(d); } }
+    if (host) { host.innerHTML = ''; for (const [c, label] of [['96,255,176', ST.lm[0]], ['255,176,64', ST.lm[1]], ['255,90,30', ST.lm[2]], ['255,208,80', ST.lm[3]]]) { const d = document.createElement('div'); d.className = 'lm'; d.style.setProperty('--c', c); d.innerHTML = `<i>${label}</i>`; host.appendChild(d); this.lm.push(d); } }
   }
 
   // ------------------------------------------------------------------ hits from shots and blasts
@@ -216,12 +196,12 @@ export class Immerse {
       b.lamp.material.opacity = 0.5 + 0.5 * Math.max(0, Math.sin(g.t * 5 + b.i));
       if (Math.hypot(p.x - b.x, p.z - b.z) < 5 && !p.dead) {
         b.done = true; b.lamp.visible = false; this.boxesFound++;
-        audio.play('pickup'); g.ev.pickup('BLACK BOX', `RAVEN SQUADRON · ${this.boxesFound} / ${this.boxes.length}`, '#ffb030');
-        const B = BOXES[b.i]; for (const [w, l] of B.lines) g.ev.radio(w, [l]); if (B.after) for (const [w, l] of B.after) g.ev.radio(w, [l]);
+        audio.play('pickup'); g.ev.pickup(ST.txt.wreckBox, `${ST.boxLabel} · ${this.boxesFound} / ${this.boxes.length}`, '#ffb030');
+        const B = BOXES()[b.i]; for (const [w, l] of B.lines) g.ev.radio(w, [l]); if (B.after) for (const [w, l] of B.after) g.ev.radio(w, [l]);
       }
     }
     // Sable chatter
-    for (let i = 0; i < CHATTER.length; i++) if (prog > CHATTER[i].t && !g.flags.has('ch' + i)) { g.flags.add('ch' + i); for (const [w, l] of CHATTER[i].lines) g.ev.radio(w, [l]); if (i === 1) this.startConvoy(); }
+    const CH = CHATTER(); for (let i = 0; i < CH.length; i++) if (prog > CH[i].t && !g.flags.has('ch' + i)) { g.flags.add('ch' + i); for (const [w, l] of CH[i].lines) g.ev.radio(w, [l]); if (i === 1) this.startConvoy(); }
     // ---- 2: lookouts and the sniper's nest
     const L = W.ledgeAt(p.x, p.z), up = L && p.y > L.h - 0.4 ? L : null;
     if (up !== this.ledge) {
@@ -229,7 +209,7 @@ export class Immerse {
       if (up && !this.seenLedges.has(up)) {
         this.seenLedges.add(up); audio.play('chime');
         if (up.kind === 'nest') g.ev.banner("SNIPER'S NEST", 'OVERWATCH · RIFLE DAMAGE +50%');
-        else { g.ev.banner('LOOKOUT', up.name); for (const [w, l] of LEDGE_LINES[up.name] ?? []) g.ev.radio(w, [l]); }
+        else { g.ev.banner('LOOKOUT', up.name); for (const [w, l] of LEDGE_LINES()[up.name] ?? []) g.ev.radio(w, [l]); }
         W.reveal(up.look.x, up.look.z, 70);
       }
     }
@@ -240,7 +220,7 @@ export class Immerse {
     // ---- 10: secret paths found
     for (const s of W.secrets) if (!s.found && Math.hypot(p.x - s.mid.x, p.z - s.mid.z) < 9) {
       s.found = true; this.secretsFound++; audio.play('rare');
-      g.ev.banner('SECRET PATH', s.kind === 'crevice' ? 'A HIDDEN CREVICE' : s.kind === 'nest' ? "A SABLE SNIPER'S NEST" : 'THE LAVA TUBE');
+      g.ev.banner('SECRET PATH', ST.secretNames[s.kind === 'crevice' ? 0 : s.kind === 'nest' ? 1 : 2]);
     }
     for (const a of W.arches) { const near = Math.hypot(p.x - a.position.x, p.z - a.position.z) < 8; if (a.userData.near !== near) { a.userData.near = near; a.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; if (!m.userData.own) { m.material = (m.material as THREE.Material).clone(); m.userData.own = true; } const mt = m.material as THREE.MeshStandardMaterial; mt.transparent = near; mt.opacity = near ? 0.3 : 1; mt.depthWrite = !near; }); } }
     // ---- 4: pillars falling
@@ -254,7 +234,12 @@ export class Immerse {
     }
     // salt crust cracks under a skating frame
     const sp = Math.hypot(p.vx, p.vz);
-    if (p.boosting && sp > 12 && W.saltAt(p.x, p.z) > 0.45) { this.crackT -= dt; if (this.crackT <= 0) { this.crackT = 0.16; this.crack(p.x - p.vx * 0.04, p.z - p.vz * 0.04, 2.4 + Math.random() * 1.8); if (Math.random() < 0.5) audio.play('crunch', 0.8, 0.8 + Math.random() * 0.4); } }
+    if (ST.life.cracks && p.boosting && sp > 12 && W.saltAt(p.x, p.z) > 0.45) { this.crackT -= dt; if (this.crackT <= 0) { this.crackT = 0.16;
+      if (ST.walls === 'trees') { // 0.19: shallow water sprays up instead of cracking
+        for (let k = 0; k < 6; k++) g.fx.cel.emit(p.x + (Math.random() - 0.5) * 2, 0.3, p.z + (Math.random() - 0.5) * 2, -p.vx * 0.2 + (Math.random() - 0.5) * 5, 3 + Math.random() * 4, -p.vz * 0.2 + (Math.random() - 0.5) * 5, 0.6, 0.5, 1.4, 0xd0f0e8, 0x6a9a90, 0.6, 1, 12);
+        g.fx.rings.add(p.x, 0.08, p.z, 3, 3, 0, 0x9ad0c0, 0.4); if (Math.random() < 0.4) audio.play('fizz', 0.25, 0.6);
+      } else if (ST.walls === 'moon') { g.fx.dust(p.x - p.vx * 0.05, p.z - p.vz * 0.05, -p.vx * 0.3, -p.vz * 0.3, 1.4); }
+      else { this.crack(p.x - p.vx * 0.04, p.z - p.vz * 0.04, 2.4 + Math.random() * 1.8); if (Math.random() < 0.5) audio.play('crunch', 0.8, 0.8 + Math.random() * 0.4); } } }
     // ---- 3: enemies at work
     for (const e of g.foes) {
       if (!e.job || e.dead) continue;
@@ -270,17 +255,17 @@ export class Immerse {
     for (const h of this.hoses) { const on = !h.e.dead && !h.e.aggro && h.line.visible; if (!on) { h.line.visible = false; continue; } const at = h.line.geometry.attributes.position as THREE.BufferAttribute; at.setXYZ(1, h.e.x, 1, h.e.z); at.needsUpdate = true; }
     this.updateConvoy(dt);
     // ---- 5: the night: cloud over the moon, far lightning, dawn near the Kiln
-    this.coverT -= dt;
-    if (this.coverT <= 0 && this.coverLeft <= 0) { this.coverLeft = 13 + Math.random() * 8; this.coverT = 55 + Math.random() * 30; if (!g.flags.has('moon')) { g.flags.add('moon'); g.ev.radio('mira', ["Cloud over the moon. I can barely see the ground."]); g.ev.radio('okafor', ['Their eyes are as blind as yours. Use it.']); } }
+    if (ST.life.clouds) this.coverT -= dt;
+    if (this.coverT <= 0 && this.coverLeft <= 0) { this.coverLeft = 13 + Math.random() * 8; this.coverT = 55 + Math.random() * 30; if (!g.flags.has('moon')) { g.flags.add('moon'); for (const [w, l] of ST.txt.cloud) g.ev.radio(w, [l]); } }
     this.coverLeft -= dt;
     this.cover += ((this.coverLeft > 0 ? 1 : 0) - this.cover) * Math.min(1, dt * 0.35);
-    this.lightT -= dt;
+    if (ST.life.lightning) this.lightT -= dt;
     if (this.lightT <= 0) { this.lightT = 16 + Math.random() * 20; this.bolt = 0.4; this.boltN = 0; setTimeout(() => audio.play('thunder', 0.6 + Math.random() * 0.4, 0.8 + Math.random() * 0.3, (Math.random() - 0.5)), 1500 + Math.random() * 2000); }
     let flick = 0; if (this.bolt > 0) { this.bolt -= dt; const t = 0.4 - this.bolt; flick = (t < 0.06 ? 1 : t > 0.14 && t < 0.2 ? 0.7 : 0); }
     this.skyFlash = flick;
     this.dawn = clamp01((prog - 0.72) / 0.2);
-    g.sun.intensity = 2.6 * (1 - 0.62 * this.cover) + flick * 2.2;
-    g.sun.color.setHex(0xccd4e8).lerp(new THREE.Color(0xffc49a), this.dawn * 0.55); if (flick) g.sun.color.lerp(new THREE.Color(0xd8e0ff), 0.6);
+    g.sun.intensity = ST.sun[1] * (1 - 0.62 * this.cover) + flick * 2.2;
+    g.sun.color.setHex(ST.sun[0]).lerp(new THREE.Color(ST.dawn), this.dawn * 0.55); if (flick) g.sun.color.lerp(new THREE.Color(0xd8e0ff), 0.6);
     CLOUD_K.value = 0.09 + this.cover * 0.28;
     // ---- 7: dust devils hide the player
     this.hide = 1 - this.cover * 0.3;
@@ -291,12 +276,12 @@ export class Immerse {
       const d = Math.hypot(p.x - dv.x, p.z - dv.z); if (d > 75) continue;
       for (let k = 0; k < 5; k++) {
         const a = Math.random() * 6.28, y = Math.random() * 11, rr = 0.8 + y * 0.28 + Math.random() * 0.8;
-        g.fx.smoke.emit(dv.x + Math.cos(a) * rr, y, dv.z + Math.sin(a) * rr, -Math.sin(a) * 7, 1.5 + Math.random() * 2, Math.cos(a) * 7, 1.2, 1 + y * 0.12, 2.6 + y * 0.2, 0xcab496, 0x8a7458, 0.38, 0.6);
+        g.fx.smoke.emit(dv.x + Math.cos(a) * rr, y, dv.z + Math.sin(a) * rr, -Math.sin(a) * 7, 1.5 + Math.random() * 2, Math.cos(a) * 7, 1.2, 1 + y * 0.12, 2.6 + y * 0.2, ST.life.devils, new THREE.Color(ST.life.devils).multiplyScalar(0.65).getHex(), 0.38, 0.6);
       }
       if (Math.random() < dt * 3) g.fx.dust(dv.x, dv.z, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, 1.2);
       if (d < 6) inDevil = true;
     }
-    if (inDevil) { this.hide = 0.3; if (!this.devilSaid) { this.devilSaid = true; g.ev.pickup('HIDDEN', 'INSIDE THE DUST DEVIL · THEY CANNOT SEE YOU', '#cab496'); } }
+    if (inDevil) { this.hide = 0.3; if (!this.devilSaid) { this.devilSaid = true; g.ev.pickup('HIDDEN', ST.txt.hide, '#cab496'); } }
     else if (this.devilSaid && Math.random() < dt * 0.05) this.devilSaid = false;
     // ---- 7: birds
     this.updateBirds(dt);
@@ -309,14 +294,14 @@ export class Immerse {
       s.o.position.set(s.x, s.y, s.z); s.o.rotation.x += s.spin * dt; s.o.rotation.z += s.spin * 0.6 * dt;
     }
     // ---- 6: the Halcyon passes over: at the start, when the relay links, when the outpost falls
-    if (!g.flags.has('hal0') && g.t > 5) { g.flags.add('hal0'); this.flyOver(false); g.ev.radio('okafor', ["Halcyon passing over you. We'll light your way as far as the ridge."]); }
+    if (!g.flags.has('hal0') && g.t > 5) { g.flags.add('hal0'); this.flyOver(false); g.ev.radio('okafor', [ST.txt.halcyon]); }
     if (g.checkpoint && !g.flags.has('hal1')) { g.flags.add('hal1'); this.flyOver(true); }
     if (g.outpostOpen && !g.flags.has('hal2')) { g.flags.add('hal2'); this.flyOver(true); }
     this.updateShip(dt);
     // ---- 8: landmarks
     for (let i = 0; i < this.spine.length; i++) this.spine[i].material.opacity = Math.max(0, Math.sin(g.t * 3 - i * 0.6)) ** 4;
     this.mastLamp.material.opacity = g.checkpoint ? 0 : (Math.sin(g.t * 4) > 0.3 ? 1 : 0.15);
-    if (Math.hypot(p.x - W.bossPos.x, p.z - W.bossPos.z) < 110 && Math.random() < dt * 14) {
+    if (ST.walls !== 'moon' && Math.hypot(p.x - W.bossPos.x, p.z - W.bossPos.z) < 110 && Math.random() < dt * 14) {
       const b = W.bossPos; g.fx.smoke.emit(b.x + (Math.random() - 0.5) * 8, 2 + Math.random() * 3, b.z + (Math.random() - 0.5) * 6, 1 + Math.random(), 4 + Math.random() * 2, 2 + Math.random() * 2, 6, 4, 12, 0x4a3a36, 0x1e1a1e, 0.35, 0.3, 0.4);
     }
   }

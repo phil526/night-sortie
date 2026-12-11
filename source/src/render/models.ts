@@ -6,8 +6,9 @@ import unitsUrl from '../../assets/models/ns_units.glb';
 import propsUrl from '../../assets/models/ns_props.glb';
 import cineUrl from '../../assets/models/ns_cine.glb';
 import worldUrl from '../../assets/models/ns_world.glb';
+import stagesUrl from '../../assets/models/ns_stages.glb';
 
-export const MODELS: { units: THREE.Object3D | null; props: THREE.Object3D | null; cine: THREE.Object3D | null; world: THREE.Object3D | null } = { units: null, props: null, cine: null, world: null };
+export const MODELS: { units: THREE.Object3D | null; props: THREE.Object3D | null; cine: THREE.Object3D | null; world: THREE.Object3D | null; stages: THREE.Object3D | null } = { units: null, props: null, cine: null, world: null, stages: null };
 
 function bytes(url: string): ArrayBuffer {
   const b64 = url.slice(url.indexOf(',') + 1), bin = atob(b64), u = new Uint8Array(bin.length);
@@ -26,6 +27,7 @@ export async function loadModels() {
   MODELS.props = await parse(propsUrl);
   MODELS.cine = await parse(cineUrl);
   MODELS.world = await parse(worldUrl);
+  MODELS.stages = await parse(stagesUrl);
   if (MODELS.world) MODELS.world.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   if (MODELS.props) MODELS.props.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
   if (MODELS.units) MODELS.units.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
@@ -36,12 +38,12 @@ export function unit(name: string): THREE.Object3D | null {
   return t ? t.clone(true) : null;
 }
 export function prop(name: string): THREE.Object3D | null {
-  const t = MODELS.props?.getObjectByName(name) ?? MODELS.world?.getObjectByName(name);
+  const t = MODELS.props?.getObjectByName(name) ?? MODELS.world?.getObjectByName(name) ?? MODELS.stages?.getObjectByName(name);
   return t ? t.clone(true) : null;
 }
 /** The first mesh of a prop (for instancing many copies). */
 export function propMesh(name: string): THREE.Mesh | null {
-  const t = MODELS.props?.getObjectByName(name); let m: THREE.Mesh | null = null;
+  const t = MODELS.props?.getObjectByName(name) ?? MODELS.stages?.getObjectByName(name); let m: THREE.Mesh | null = null;
   t?.traverse(o => { if (!m && (o as THREE.Mesh).isMesh) m = o as THREE.Mesh; });
   return m;
 }
