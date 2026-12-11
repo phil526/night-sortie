@@ -8,6 +8,8 @@ import { audio } from './audio/audio';
 import type { Game, Who, Enemy } from './game';
 import { sweepAt } from './level';
 import { CELL } from './world';
+import { ST } from './stages';
+import { bossFace } from './faces';
 import { GRADE_COL, MOD_TEXT, describe, type Slot } from './loot';
 import { SUB_INFO } from './arms';
 import type { MenuInput } from './input';
@@ -62,14 +64,15 @@ export class Hud {
     const [who, l] = n;
     if (this.radioWho && this.radioWho !== who) audio.radio(false); // 0.18.0: each speaker keys their own mic: click off, squelch on
     audio.radio(true); this.radioWho = who;
-    ($('radioface') as HTMLImageElement).src = FACES[who][0]; $('radiowho').textContent = FACES[who][1];
+    const face = who === 'kroll' ? [bossFace(krollImg), ST.boss.label] : FACES[who];
+    ($('radioface') as HTMLImageElement).src = face[0]; $('radiowho').textContent = face[1];
     $('radio').className = 'on ' + who; void $('radio').offsetWidth; $('radio').classList.add('tvon'); $('radio').classList.toggle('jam', audio.interf > 0.3);
     audio.play('fizz', 0.25, 1.3);
     this.radioText = l; this.radioShown = 0; this.radioT = 2.4 + l.length * 0.045;
     audio.play('tick', 0.6, 0.7);
   }
   banner(text: string, sub = '') {
-    const kana = KANA[text];
+    const kana = KANA[text] ?? ST.kanaAreas[text] ?? (text === ST.title ? ST.kana : undefined);
     const el = $('banner');
     el.className = '';
     if (kana) el.innerHTML = `<div class="card"><em>${kana}</em><b>${text}</b>${sub ? `<i>${sub}</i>` : ''}</div>`;

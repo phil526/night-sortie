@@ -6,6 +6,9 @@ import { part, toon, grp, glowMat, addRim } from './render/toon';
 import { sandTex, saltTex, rockTex, blob, glow as glowTex } from './render/textures';
 import { Mech, Crawler } from './render/mechs';
 import { prop, propMesh } from './render/models';
+import { ST, AREAS } from './stages';
+import { dressStage, WALL_TINT } from './dress';
+export { AREAS };
 
 export const CELL = 2;
 /** Time for the drifting cloud shadows on the ground (the game advances it). */
@@ -22,11 +25,6 @@ export interface Breakable { kind: 'pillar' | 'rubble' | 'fuel'; x: number; z: n
 export interface Ledge { x: number; z: number; yaw: number; h: number; kind: 'lookout' | 'nest'; obj: THREE.Object3D | null; look: THREE.Vector3; name: string }
 /** An energy barrier across the route. keep = which side of z bodies are held on (+1 = the near side, -1 = beyond). */
 export interface Gate { z: number; x0: number; x1: number; keep: 1 | -1; closed: boolean; field: THREE.Mesh; mat: THREE.ShaderMaterial; fade: number }
-/** Named stretches of the zone, announced as the player enters them. */
-export const AREAS: [number, string, string][] = [
-  [0.0, 'THE LANDING FLATS', 'DRY SEA · SECTOR 1'], [0.2, 'RELAY RIDGE', 'DRY SEA · SECTOR 2'], [0.53, 'THE WRECK FIELD', 'WHERE THE FIRST SORTIE FELL'],
-  [0.7, 'SABLE OUTPOST', 'DIRECTORATE GARRISON'], [0.86, 'THE KILN', "CENSER'S BASIN"],
-];
 
 /** Seeded random numbers, so the zone is the same every visit. */
 export function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -36,12 +34,14 @@ function vnoise(seed: number) {
   return (x: number, y: number) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi; const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf); return (h(xi, yi) * (1 - u) + h(xi + 1, yi) * u) * (1 - v) + (h(xi, yi + 1) * (1 - u) + h(xi + 1, yi + 1) * u) * v; };
 }
 
-// Control points of the route: z only ever decreases (the way on is always ahead, up the screen).
-const CONTROL: [number, number, number][] = [
-  [0, 30, 30], [-6, -30, 26], [-14, -80, 30], [18, -135, 40], [52, -190, 28], [58, -245, 30],
-  [34, -300, 40], [-12, -350, 28], [-48, -405, 44], [-50, -465, 30], [-16, -520, 26], [22, -575, 32],
-  [30, -630, 30], [4, -690, 52], [0, -742, 16], [0, -770, 16],
-];
+
+/** 0.19: the Blender rock props (ledges, pillars, rubble, arches) take the stage's stone colour. */
+function tintRock(o: THREE.Object3D | null) {
+  if (!o || ST.walls === 'rock') return o;
+  const t = WALL_TINT[ST.walls].stone;
+  o.traverse(c => { const m = c as THREE.Mesh; if (!m.isMesh) return; const mm = m.material as THREE.MeshStandardMaterial; if (!mm.vertexColors) return; const k = mm.clone(); k.color.setRGB(...t); m.material = k; });
+  return o;
+}
 
 export class World {
   scene: THREE.Scene;
@@ -55,7 +55,7 @@ export class World {
   beaconLight!: THREE.Mesh; exitBeam!: THREE.Mesh; exitRing!: THREE.Mesh; wpRing!: THREE.Mesh;
   explored: Uint8Array;
   secrets: Secret[] = []; breaks: Breakable[] = []; ledges: Ledge[] = []; salt: Float32Array; arches: THREE.Object3D[] = [];
-  gates: Gate[] = []; outpostGate!: Gate; arenaGate!: Gate; gens: THREE.Vector3[] = []; hullAt = new THREE.Vector3(); flares: THREE.Vector3[] = []; flareSprites: THREE.Sprite[] = []; floods: THREE.SpotLight[] = []; uCloud = { value: 0 };
+  stoneMat: THREE.MeshStandardMaterial | null = null; gates: Gate[] = []; outpostGate!: Gate; arenaGate!: Gate; gens: THREE.Vector3[] = []; hullAt = new THREE.Vector3(); flares: THREE.Vector3[] = []; flareSprites: THREE.Sprite[] = []; floods: THREE.SpotLight[] = []; uCloud = { value: 0 };
 
   constructor(scene: THREE.Scene, quality: 'high' | 'low') {
     this.scene = scene;
@@ -72,16 +72,18 @@ export class World {
     this.buildProps();
     this.buildSetPieces();
     this.buildSecretsAndLedges();
+    dressStage(this, quality);
     this.seedMarks();
   }
 
   // ------------------------------------------------------------------ layout
   private buildRoute() {
+    const CONTROL = ST.control;
     const curve = new THREE.CatmullRomCurve3(CONTROL.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'catmullrom', 0.5);
     const pts = curve.getSpacedPoints(420);
     const wAt = (z: number) => { for (let i = 0; i < CONTROL.length - 1; i++) { const a = CONTROL[i], b = CONTROL[i + 1]; if (z <= a[1] && z >= b[1]) { const t = (a[1] - z) / (a[1] - b[1]); const s = t * t * (3 - 2 * t); return a[2] + (b[2] - a[2]) * s; } } return 20; };
     this.route = pts.map(p => ({ x: p.x, z: p.z, w: wAt(p.z) }));
-    const r = rng(11);
+    const r = rng(11 + ST.seed * 1013);
     // side clearings, off to one side of the way (never behind it)
     for (let i = 40; i < this.route.length - 70; i += 34 + Math.floor(r() * 16)) {
       const p = this.route[i], q = this.route[Math.min(this.route.length - 1, i + 4)];
@@ -145,10 +147,10 @@ export class World {
   }
   /** Secret canyons' seals and dressing, lookout ledges, and the stone pillars that topple. */
   private buildSecretsAndLedges() {
-    const r = rng(303), R = this.route, N = R.length - 1;
+    const r = rng(303 + ST.seed * 1013), R = this.route, N = R.length - 1;
     const headAt = (pts: RoutePt[], k: number) => { const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)]; return Math.atan2(b.x - a.x, b.z - a.z); };
     const addLedge = (x: number, z: number, yaw: number, kind: Ledge['kind'], look: THREE.Vector3, name: string) => {
-      const o = prop('ledge'); if (o) { o.position.set(x, 0, z); o.rotation.y = yaw; this.scene.add(o); }
+      const o = tintRock(prop('ledge')); if (o) { o.position.set(x, 0, z); o.rotation.y = yaw; this.scene.add(o); }
       const c = Math.cos(yaw), s = Math.sin(yaw);
       for (let k = 0; k < 12; k++) { const ph = (k / 12) * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(ph), Math.cos(ph))) < 0.5) continue; const lx = Math.sin(ph) * 5.4, lz = Math.cos(ph) * 5.4; this.rocks.push({ x: x + lx * c + lz * s, z: z - lx * s + lz * c, r: 1.5, h: 1.0 }); }
       this.ledges.push({ x, z, yaw, h: 3.25, kind, obj: o, look, name });
@@ -160,19 +162,19 @@ export class World {
       const brk: Breakable = { kind: 'rubble', x: sc.seal.x, z: sc.seal.z, hp: 420, maxHp: 420, obj: g, rocks: [], dir: 0, fall: 0, done: false, secret: sc };
       for (const s of [-1, 1]) {
         const x = sc.seal.x + ax * s * 2.3, z = sc.seal.z + az * s * 2.3;
-        const o = prop('rubble'); if (o) { o.position.set(x, 0, z); o.rotation.y = r() * 6.28; o.scale.setScalar(0.95 + r() * 0.2); g.add(o); }
+        const o = tintRock(prop('rubble')); if (o) { o.position.set(x, 0, z); o.rotation.y = r() * 6.28; o.scale.setScalar(0.95 + r() * 0.2); g.add(o); }
         const rk: Rock = { x, z, r: 3.1, h: 3, brk }; this.rocks.push(rk); brk.rocks.push(rk);
       }
       this.breaks.push(brk);
       const km = Math.round(sc.pts.length / 2);
       if (sc.kind === 'tube') {
         // the lava tube: rock arches overhead, glowing cracks underfoot, a few small fires
-        const lava = glowMat(0xff5a10, 0.55);
-        for (const f of [0.3, 0.42, 0.58, 0.7]) { const k = Math.round(sc.pts.length * f), p = sc.pts[k]; const o = prop('arch'); if (!o) break; o.position.set(p.x, 0, p.z); o.rotation.y = headAt(sc.pts, k); this.scene.add(o); this.arches.push(o); }
+        const lava = glowMat(ST.lava, 0.55);
+        for (const f of [0.3, 0.42, 0.58, 0.7]) { const k = Math.round(sc.pts.length * f), p = sc.pts[k]; const o = tintRock(prop('arch')); if (!o) break; o.position.set(p.x, 0, p.z); o.rotation.y = headAt(sc.pts, k); this.scene.add(o); this.arches.push(o); }
         for (let k = 14; k < sc.pts.length - 14; k += 2) {
           const p = sc.pts[k], h = headAt(sc.pts, k);
           const m = new THREE.Mesh(new THREE.PlaneGeometry(0.35 + r() * 0.3, 2.5 + r() * 3), lava); m.rotation.set(-Math.PI / 2, 0, h + (r() - 0.5) * 0.9); m.position.set(p.x + (r() - 0.5) * 5, 0.06, p.z + (r() - 0.5) * 2); m.renderOrder = 2; this.scene.add(m);
-          if (k % 8 === 0) this.fires.push({ x: p.x + (r() - 0.5) * 6, y: 0.4, z: p.z, s: 0.35 });
+          if (k % 8 === 0 && ST.walls === 'rock') this.fires.push({ x: p.x + (r() - 0.5) * 6, y: 0.4, z: p.z, s: 0.35 });
         }
       }
       if (sc.kind === 'nest' && sc.window) {
@@ -204,7 +206,7 @@ export class World {
       let x = p.x + nx * (p.w * 0.5 - 3.5), z = p.z + nz * (p.w * 0.5 - 3.5);
       for (let k = 0; k < 6 && this.distAt(x, z) > -2.2; k++) { x -= nx; z -= nz; }
       if (this.rockAt(x, z, 3) || Math.hypot(x - this.hullAt.x, z - this.hullAt.z) < 26 || Math.hypot(x - this.waypoint.x, z - this.waypoint.z) < 16) continue;
-      const o = prop('pillar'); if (!o) break;
+      const o = tintRock(prop('pillar')); if (!o) break;
       o.position.set(x, -0.2, z); o.scale.set(1.7, 10.5, 1.7); o.rotation.y = r() * 6.28; o.userData.q0 = o.quaternion.clone(); this.scene.add(o);
       const brk: Breakable = { kind: 'pillar', x, z, hp: 300, maxHp: 300, obj: o, rocks: [], dir: Math.atan2(-nx, -nz), fall: 0, done: false };
       const rk: Rock = { x, z, r: 1.8, h: 10, brk }; this.rocks.push(rk); brk.rocks.push(rk); this.breaks.push(brk);
@@ -212,7 +214,7 @@ export class World {
   }
   private idx(i: number, j: number) { return j * this.nx + i; }
   private buildField() {
-    const n1 = vnoise(3), n2 = vnoise(8);
+    const n1 = vnoise(3 + ST.seed * 97), n2 = vnoise(8 + ST.seed * 97);
     for (let j = 0; j < this.nz; j++) {
       const z = this.maxZ - j * CELL;
       for (let i = 0; i < this.nx; i++) {
@@ -243,7 +245,8 @@ export class World {
     // chunks along z so the camera only draws what is near
     const chunkRows = 40;
     const mat = terrainMaterial();
-    const nSalt = vnoise(21), nTone = vnoise(5), nGrav = vnoise(33);
+    const fieldSalt = ST.walls === 'colony';
+    const nSalt = vnoise(21 + ST.seed * 97), nTone = vnoise(5 + ST.seed * 97), nGrav = vnoise(33 + ST.seed * 97);
     for (let j0 = 0; j0 < this.nz - 1; j0 += chunkRows) {
       const j1 = Math.min(this.nz - 1, j0 + chunkRows);
       const rows = j1 - j0 + 1;
@@ -252,13 +255,20 @@ export class World {
       for (let jj = 0; jj < rows; jj++) for (let i = 0; i < this.nx; i++) {
         const j = j0 + jj, k = jj * this.nx + i, x = this.minX + i * CELL, z = this.maxZ - j * CELL, h = this.hgt[this.idx(i, j)], d = this.dist[this.idx(i, j)];
         pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
-        const s = Math.max(0, Math.min(1, (nSalt(x * 0.022, z * 0.022) * 0.8 + nSalt(x * 0.07 + 9, z * 0.07) * 0.2 - 0.33) * 2.4));
+        const s = fieldSalt ? 0 : Math.max(0, Math.min(1, (nSalt(x * 0.022, z * 0.022) * 0.8 + nSalt(x * 0.07 + 9, z * 0.07) * 0.2 - (ST.walls === 'moon' ? 0.5 : 0.33)) * 2.4));
         salt[k] = s; this.salt[this.idx(i, j)] = s;
         const nearRock = this.rockShade(x, z);
         rock[k] = Math.max(0, Math.min(1, (d + 0.5) / 3)) * 0.8 + nearRock * 0.45 * (d <= 0 ? 1 : 0);
         rock[k] = Math.min(1, rock[k] + Math.max(0, Math.min(1, (nGrav(x * 0.035, z * 0.035) - 0.7) * 6)) * 0.4 * (1 - s));
-        const tone = 0.9 + nTone(x * 0.02, z * 0.02) * 0.16;
+        const tone = (0.9 + nTone(x * 0.02, z * 0.02) * 0.16) * ST.tone;
         c.setRGB(tone, tone, tone);
+        if (ST.walls === 'colony') {
+          // farm plots: crop fields in tidy rectangles, each its own crop colour, with darker rows across them
+          const fx = Math.floor((x + 400) / 26), fz = Math.floor((z + 800) / 34), h = ((fx * 73856093) ^ (fz * 19349663)) >>> 0, kind = h % 5;
+          const plot: [number, number, number] = kind === 0 ? [1.5, 1.25, 0.55] : kind === 1 ? [0.85, 1.12, 0.75] : kind === 2 ? [1.25, 0.95, 0.7] : kind === 3 ? [0.75, 1.05, 0.6] : [1.1, 1.1, 0.8];
+          const row = 0.82 + 0.18 * (Math.floor(x / 2) % 2 === 0 ? 1 : 0), edge = (x + 400) % 26 < 2 || (z + 800) % 34 < 2 ? 0.55 : 1;
+          c.setRGB(c.r * plot[0] * row * edge, c.g * plot[1] * row * edge, c.b * plot[2] * row * edge);
+        }
         // dark rough ground around outcrops and along the banks (scree and old burns)
         c.multiplyScalar(1 - nearRock * 0.22);
         if (d > -1.5 && d < 1.5) c.multiplyScalar(0.93 + Math.min(1, Math.abs(d) / 1.5) * 0.07);
@@ -276,7 +286,7 @@ export class World {
   }
   private buildRocks() {
     if (propMesh('rock0')) return this.buildRockModels();
-    const mat = toon(0xa07a6a, 0, rockTex()), top = toon(0xb89480), r = rng(41);
+    const mat = toon(0xa07a6a, 0, rockTex()), top = toon(0xb89480), r = rng(41 + ST.seed * 1013);
     const rubbleGeo = new THREE.DodecahedronGeometry(0.5, 0);
     const rubble = new THREE.InstancedMesh(rubbleGeo, toon(0x6a5050), 900); let rn = 0;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
@@ -310,10 +320,12 @@ export class World {
   }
   /** Blender outcrops (flat sandstone with strata and fallen slabs), boulders and scrub. */
   private buildRockModels() {
-    const r = rng(41), nClump = vnoise(77);
+    const r = rng(41 + ST.seed * 1013), nClump = vnoise(77 + ST.seed * 97);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
-    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
-    addRim(stone, 0x9fb0d0, 0.35);
+    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: ST.walls === 'ice' ? 0.45 : 0.82, metalness: 0 });
+    stone.color.setRGB(...WALL_TINT[ST.walls].stone);
+    addRim(stone, ST.rimC, 0.35);
+    this.stoneMat = stone;
     for (const rk of this.rocks) {
       const o = prop('rock' + Math.floor(r() * 4))!;
       o.traverse(c => { const m = c as THREE.Mesh; if (m.isMesh) { m.material = stone; m.castShadow = true; m.receiveShadow = true; } });
@@ -322,15 +334,15 @@ export class World {
     }
     // cliff walls: layered rock blocks stood shoulder to shoulder along the canyon edge, so the edge reads
     // as a wall with a lit face and a shadowed face instead of a soft dark slope
-    { const rc = rng(57), geos = [0, 1, 2, 3].map(i => propMesh('rock' + i)?.geometry).filter(Boolean) as THREE.BufferGeometry[];
-      if (geos.length) {
+    { const rc = rng(57 + ST.seed * 1013), geos = [0, 1, 2, 3].map(i => propMesh('rock' + i)?.geometry).filter(Boolean) as THREE.BufferGeometry[];
+      if (geos.length && ST.walls !== 'city' && ST.walls !== 'colony') {
         const ims = geos.map(g => { const im = new THREE.InstancedMesh(g, stone, 700); im.count = 0; im.castShadow = true; im.receiveShadow = true; this.scene.add(im); return im; });
         const mm = new THREE.Matrix4(), qq = new THREE.Quaternion(), ss = new THREE.Vector3(), pp = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
         const used = new Set<string>();
         for (let j = 0; j < this.nz; j += 1) for (let i = 0; i < this.nx; i += 1) {
           const d = this.dist[this.idx(i, j)]; if (d < 0.4 || d > 2.4) continue;
           const x = this.minX + i * CELL, z = this.maxZ - j * CELL, key = Math.floor(x / 5.5) + ',' + Math.floor(z / 5.5);
-          if (used.has(key) || rc() < 0.12) continue; used.add(key);
+          if (used.has(key) || rc() < (ST.walls === 'trees' ? 0.6 : 0.12)) continue; used.add(key);
           const e = 1, gx = this.distAt(x + e, z) - this.distAt(x - e, z), gz = this.distAt(x, z + e) - this.distAt(x, z - e);
           const ang = Math.atan2(gx, gz), h = 2.8 + rc() * 2.4, w = 3.4 + rc() * 2;
           qq.setFromAxisAngle(up, ang + (rc() - 0.5) * 0.5);
@@ -342,6 +354,7 @@ export class World {
     const inst = (name: string, n: number, mat: THREE.Material) => { const g = propMesh(name)!.geometry; const im = new THREE.InstancedMesh(g, mat, n); im.count = 0; im.castShadow = true; im.receiveShadow = true; this.scene.add(im); return im; };
     const bould = [0, 1, 2, 3].map(i => inst('boulder' + i, 420, stone));
     const brush = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+    brush.color.setRGB(...WALL_TINT[ST.walls].brush);
     const scrubs = [0, 1, 2].map(i => inst('scrub' + i, 480, brush));
     const put = (im: THREE.InstancedMesh, x: number, y: number, z: number, sc: number, sy = sc) => { if (im.count >= (im.instanceMatrix.count)) return; e.set(0, r() * 6.28, 0); q.setFromEuler(e); im.setMatrixAt(im.count++, m4.compose(p.set(x, y, z), q, s.set(sc, sy, sc))); };
     // stones around each outcrop
@@ -359,12 +372,12 @@ export class World {
       if (edge && clump < 0.4) continue;
       const y = this.heightAt(x, z);
       if (r() < 0.4) { const sc = 0.15 + r() * (edge ? 0.6 : 0.3); put(bould[Math.floor(r() * 4)], x, y - 0.05, z, sc, sc * 0.7); }
-      else { const sc = 0.6 + r() * 0.9; put(scrubs[Math.floor(r() * 3)], x, y, z, sc); }
+      else if (ST.scrub > 0) { const sc = (0.6 + r() * 0.9) * ST.scrub; put(scrubs[Math.floor(r() * 3)], x, y, z, sc); }
     }
     for (const im of [...bould, ...scrubs]) im.instanceMatrix.needsUpdate = true;
   }
   private buildProps() {
-    const r = rng(77);
+    const r = rng(77 + ST.seed * 1013);
     // wrecks of an earlier battle: frames and crawlers, some still burning
     for (let i = 0; i < 14; i++) {
       const k = 12 + Math.floor(r() * (this.route.length - 70)), p = this.route[k];
@@ -431,13 +444,14 @@ export class World {
   }
   /** The zone's landmarks: the fallen carrier, the Directorate outpost and its barrier, the Censer's basin. */
   private buildSetPieces() {
-    const r = rng(91);
+    const r = rng(91 + ST.seed * 1013);
     // the crashed carrier in the wreck field, lying along the left bank
     { const x = this.hullAt.x, z = this.hullAt.z, ang = this.hullAt.y; this.hullAt.y = 0;
       const h = prop('hull');
-      if (h) { h.position.set(x, -1.1, z); h.rotation.order = 'YXZ'; h.rotation.set(0.3, ang + Math.PI / 2 + 0.25, -0.05); this.scene.add(h);
-        const yaw = h.rotation.y; for (let k = -12; k <= 14; k += 4.5) this.rocks.push({ x: x + Math.cos(yaw) * k, z: z - Math.sin(yaw) * k, r: 3.8, h: 6 });
-        for (const k of [-12.8, -10, 6, 10]) this.fires.push({ x: x + Math.cos(yaw) * k, y: 2 + r() * 2, z: z - Math.sin(yaw) * k, s: 1.2 });
+      if (h) { const W = WALL_TINT[ST.walls], hs = W.hullScale; h.position.set(x, W.hullY, z); h.rotation.order = 'YXZ'; h.rotation.set(0.3, ang + Math.PI / 2 + 0.25, -0.05); h.scale.setScalar(hs); this.scene.add(h);
+        if (ST.walls !== 'rock') h.traverse(o => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mm = (m.material as THREE.MeshStandardMaterial).clone(); if (mm.color) mm.color.multiply(new THREE.Color().setRGB(...W.hull)); m.material = mm; });
+        const yaw = h.rotation.y; for (let k = -12; k <= 14; k += 4.5) this.rocks.push({ x: x + Math.cos(yaw) * k * hs, z: z - Math.sin(yaw) * k * hs, r: 3.8 * hs, h: 6 * hs });
+        if (W.hullFire) for (const k of [-12.8, -10, 6, 10]) this.fires.push({ x: x + Math.cos(yaw) * k * hs, y: (2 + r() * 2) * hs, z: z - Math.sin(yaw) * k * hs, s: 1.2 });
         for (let k = 0; k < 10; k++) this.scorch.add(x + (r() - 0.5) * 30, z + (r() - 0.5) * 16, 3 + r() * 5, r() * 6);
       }
     }
@@ -456,7 +470,8 @@ export class World {
     { const jm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.3 });
       const kinds = ['crater0', 'crater1', 'plate0', 'plate1', 'plate2', 'barrel', 'casings'];
       const ims: Record<string, THREE.InstancedMesh> = {};
-      for (const k of kinds) { const pm = propMesh(k); if (!pm) continue; const im = new THREE.InstancedMesh(pm.geometry, k.startsWith('crater') ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }) : jm, 120); im.count = 0; im.castShadow = !k.startsWith('crater'); im.receiveShadow = true; this.scene.add(im); ims[k] = im; }
+      for (const k of kinds) { const pm = propMesh(k); if (!pm) continue; const cm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }); cm.color.setRGB(...WALL_TINT[ST.walls].crater);
+        const im = new THREE.InstancedMesh(pm.geometry, k.startsWith('crater') ? cm : jm, 120); im.count = 0; im.castShadow = !k.startsWith('crater'); im.receiveShadow = true; this.scene.add(im); ims[k] = im; }
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion();
       const put = (k: string, x: number, z: number, s: number, y = 0, lean = 0) => { const im = ims[k]; if (!im || im.count >= 120) return; q.setFromAxisAngle(up, r() * 6.28); if (lean) q.multiply(tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), lean)); im.setMatrixAt(im.count++, m4.compose(ps.set(x, y, z), q, sc.set(s, s, s))); };
       const spot = (t0: number, t1: number, spread = 0.8): [number, number] | null => { for (let k = 0; k < 8; k++) { const p = this.routeAt(t0 + r() * (t1 - t0)); const x = p.x + (r() - 0.5) * p.w * spread, z = p.z + (r() - 0.5) * 8; if (this.distAt(x, z) < -2 && !this.rockAt(x, z, 2.5)) return [x, z]; } return null; };
@@ -471,13 +486,13 @@ export class World {
     }
     // the Kiln: braziers ring the commander's basin; the way back seals once the fight starts
     { const b = this.bossPos;
-      for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; const x = b.x + Math.cos(a) * 22, z = b.z + Math.sin(a) * 15; if (this.distAt(x, z) > -1.5) continue; const o = prop('brazier'); if (!o) break; o.position.set(x, 0, z); this.scene.add(o); this.fires.push({ x, y: 3.7, z, s: 0.55 }); this.rocks.push({ x, z, r: 0.8, h: 3.8 }); }
+      for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; const x = b.x + Math.cos(a) * 22, z = b.z + Math.sin(a) * 15; if (this.distAt(x, z) > -1.5) continue; const lit = WALL_TINT[ST.walls].braziers; const o = prop(lit ? 'brazier' : 'lamp'); if (!o) break; o.position.set(x, 0, z); if (!lit) o.rotation.y = Math.atan2(b.x - x, b.z - z) + Math.PI; this.scene.add(o); if (lit) this.fires.push({ x, y: 3.7, z, s: 0.55 }); else { const g = prop('lamp_glow'); if (g) { g.position.copy(o.position); g.rotation.copy(o.rotation); this.scene.add(g); } } this.rocks.push({ x, z, r: 0.8, h: 3.8 }); }
       this.arenaGate = this.makeGate(b.z + 30, -1, 0xff7a20); this.arenaGate.closed = false; this.arenaGate.fade = 0;
     }
   }
   /** Old boost-skid loops on the sand, like a battle has already raged here. */
   private seedMarks() {
-    const r = rng(5);
+    const r = rng(5 + ST.seed * 1013);
     for (let n = 0; n < 70; n++) { const p = this.route[Math.floor(r() * (this.route.length - 10))]; const x = p.x + (r() - 0.5) * p.w * 0.8, z = p.z + (r() - 0.5) * 8; if (this.distAt(x, z) < -2) this.scorch.add(x, z, 1.6 + r() * 2.6, r() * 6); }
     for (let n = 0; n < 170; n++) {
       const k = Math.floor(r() * (this.route.length - 20)), p = this.route[k];
@@ -584,7 +599,8 @@ function tex(url: string, srgb: boolean) {
   return t;
 }
 function terrainMaterial(): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.92, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: ST.walls === 'ice' ? 0.7 : 0.92, metalness: 0 });
+  const G = ST.ground, v3s = (c: number[]) => `vec3(${c.map(x => x.toFixed(4)).join(', ')})`;
   const U = { tMacro: { value: tex(macroA, true) }, tSaltA: { value: tex(saltA, true) }, tSaltN: { value: tex(saltN, false) }, tSandA: { value: tex(sandA, true) }, tSandN: { value: tex(sandN, false) }, tGritA: { value: tex(gritA, true) }, tGritN: { value: tex(gritN, false) }, tVar: { value: blob() } , uCloudT: CLOUD_T, uCloudK: CLOUD_K };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
@@ -606,11 +622,11 @@ function terrainMaterial(): THREE.MeshStandardMaterial {
           // each ground texture normalised to the same average brightness, then tinted: the materials differ
           // in pattern and hue, never in overall value (unequal values read as dirty smudges from above)
           vec3 sa = mix(texture2D(tSaltA, uS).rgb, texture2D(tSaltA, uS2).rgb, big) / 0.398;
-          sa = mix(vec3(dot(sa, vec3(0.33))), sa, 0.55);
+          sa = mix(vec3(dot(sa, vec3(0.33))), sa, ${G.sat.toFixed(3)});
           { float lu = dot(sa, vec3(0.33)); sa *= mix(0.4, 1.12, smoothstep(0.45, 1.0, lu)); }
-          sa *= vec3(0.29, 0.30, 0.325);
-          vec3 sd = tri(tSandA, uD).rgb / 0.306 * vec3(0.31, 0.29, 0.265);
-          vec3 gr = tri(tGritA, uG).rgb / 0.232 * vec3(0.29, 0.275, 0.26);
+          sa *= ${v3s(G.salt)};
+          vec3 sd = tri(tSandA, uD).rgb / 0.306; sd = mix(vec3(dot(sd, vec3(0.33))), sd, ${Math.min(1, G.sat * 1.82).toFixed(3)}) * ${v3s(G.sand)};
+          vec3 gr = tri(tGritA, uG).rgb / 0.232; gr = mix(vec3(dot(gr, vec3(0.33))), gr, ${Math.min(1, G.sat * 1.82).toFixed(3)}) * ${v3s(G.grit)};
           vec3 a = sa * wSalt + sd * wSand + gr * wRock;
           a *= 0.77 + (texture2D(tMacro, vWP.xz / 31.0).g - 0.79) * 0.25;
           a *= 1.0 - smoothstep(0.55, 0.85, texture2D(tMacro, vWP.xz / 210.0 + vec2(uCloudT * 0.004, uCloudT * 0.0015)).r) * uCloudK;

@@ -3,6 +3,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { World, rng, AREAS, CLOUD_T } from './world';
+import { ST } from './stages';
+import { stageSky } from './sky';
+import { Weather } from './weather';
+import { WINDOW } from './dress';
 import { prop } from './render/models';
 import { Mech, Drone, Crawler, stampGhost, type Ghost } from './render/mechs';
 import { Fx, shieldMat, shieldHit } from './render/fx';
@@ -41,6 +45,8 @@ const STAT0: Record<Stat, number> = { rifleDmg: 0, rifleRate: 0, mag: 0, reload:
 const angDiff = (a: number, b: number) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 const v3 = new THREE.Vector3();
 const FLIP = 0.42;
+/** A hex read as linear values (the fog colours were always set that way). */
+const lin = (c: THREE.Color, h: number) => c.setRGB(((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255);
 
 export class Player {
   x = 0; y = 0; z = 0; vx = 0; vz = 0; yaw = Math.PI; aimYaw = Math.PI; turnRate = 0;
@@ -99,13 +105,14 @@ export class Game {
   level!: Level; imm!: Immerse; arms!: Arms;
   /** 0.15.0: the pilot's lasting profile (level, scrap, hangar). Parts found go into its stash. */
   prof: Profile | null = null;
+  weather: Weather;
   constructor(public ev: Events, public quality: 'high' | 'low', public hard = false, public pilotLv = 1) {
     const sc = this.scene;
-    sc.background = nightSky();
-    sc.fog = new THREE.Fog(0x10141f, 110, 230);
-    // moonlight: cool blue-white from the upper left, long soft shadows; a blue sky fill
-    sc.add(new THREE.HemisphereLight(0x8090b0, 0x1c1c22, 0.2));
-    this.sun = new THREE.DirectionalLight(0xccd4e8, 2.6);
+    sc.background = stageSky(ST.sky) ?? nightSky();
+    sc.fog = new THREE.Fog(ST.fog[0], ST.fog[1], ST.fog[2]);
+    // moonlight: cool blue-white from the upper left, long soft shadows; a blue sky fill (0.19: per operation)
+    sc.add(new THREE.HemisphereLight(ST.hemi[0], ST.hemi[1], ST.hemi[2]));
+    this.sun = new THREE.DirectionalLight(ST.sun[0], ST.sun[1]);
     this.sun.position.set(-34, 50, 18);
     if (quality === 'high') {
       this.sun.castShadow = true; this.sun.shadow.mapSize.set(4096, 4096);
@@ -114,8 +121,9 @@ export class Game {
     }
     sc.add(this.sun, this.sun.target);
     // a cool rim light from behind and the right, so frames read against the ground
-    const rim = new THREE.DirectionalLight(0x9fb8ff, 1.1); rim.position.set(30, 25, -40); sc.add(rim);
+    const rim = new THREE.DirectionalLight(ST.rim[0], ST.rim[1]); rim.position.set(30, 25, -40); sc.add(rim);
     this.world = new World(sc, quality);
+    this.weather = new Weather(sc, ST.weather, quality);
     this.fx = new Fx(sc, quality);
     const p = this.p;
     p.x = this.world.start.x; p.z = this.world.start.z; p.yaw = p.aimYaw = Math.PI;
@@ -209,7 +217,7 @@ export class Game {
     for (const pk of W.pockets) if (r() < 0.8 && !pk.use) this.spawn('crate', pk.x, pk.z, 0, -1);
     // the commander in the last basin
     pack++;
-    const b = this.spawn('boss', W.bossPos.x, W.bossPos.z, 3, pack, ['SHIELDED']); b.name = "VASHTI KROLL · 'CENSER'"; b.shield = 1200; this.boss = b;
+    const b = this.spawn('boss', W.bossPos.x, W.bossPos.z, 3, pack, ['SHIELDED']); b.name = `${ST.boss.name} · '${ST.boss.short}'`; b.shield = 1200; this.boss = b; b.mech?.mat.color.setRGB(...ST.boss.tint);
   }
 
   // ------------------------------------------------------------------ frame
@@ -376,7 +384,7 @@ export class Game {
       if (hover) {
         p.hoverT -= dt; p.boost = Math.max(0, p.boost - 22 * dt); p.boostIdle = 0; p.vy += (1.6 - p.vy) * Math.min(1, dt * 6); m.vern[0] = m.vern[1] = 1.2;
         if (Math.random() < 0.6) { m.root.updateMatrixWorld(true); for (const f of m.flames) { f.getWorldPosition(v3); this.fx.glow.emit(v3.x, v3.y - 0.3, v3.z, (Math.random() - 0.5) * 1.5, -7 - Math.random() * 3, (Math.random() - 0.5) * 1.5, 0.22, 0.45, 0.08, 0xb0e8ff, 0x3070ff, 1, 1); } }
-      } else p.vy -= 26 * dt;
+      } else p.vy -= 26 * ST.grav * dt;
       p.y += p.vy * dt;
       const g2 = W.groundY(p.x, p.z);
       if (p.y <= g2) {
@@ -608,8 +616,8 @@ export class Game {
       if (o.duel) { this.flags.add('ace' + o.id); this.level.duelStart(o); }
       if (o.rank === 2 && !this.flags.has('ace' + o.id)) { this.flags.add('ace' + o.id); this.ev.banner(o.name.toUpperCase(), o.mods.map(m => MOD_TEXT[m]).join(' · ')); if (!this.flags.has('aceRadio')) { this.flags.add('aceRadio'); this.ev.radio('okafor', ['Gold markings on that one. Directorate ace, Kestrel.', 'Aces carry better parts. Bring it down and take what it drops.']); } audio.play('alarm', 0.6); audio.stinger('stingAce', 0.9); }
       if (o.kind === 'boss' && !this.bossSeen) {
-        this.bossSeen = true; this.ev.boss(true); this.ev.banner('VASHTI KROLL', "HEAVY FRAME 'CENSER'");
-        this.ev.radio('kroll', ['A lone Kestrel, this deep in the Dry Sea?', 'Halcyon must be desperate. Let me end your sortie, Lieutenant.']);
+        this.bossSeen = true; this.ev.boss(true); this.ev.banner(ST.boss.name, ST.boss.frame);
+        this.ev.radio('kroll', ST.boss.intro);
         setTimeout(() => this.ev.radio('mira', ['Get out of my way.']), 6500);
         audio.play('alarm');
       }
@@ -828,8 +836,8 @@ export class Game {
     for (let i = 1; i < 6; i++) setTimeout(() => { this.fx.explode(e.x + (Math.random() - 0.5) * 6, 2, e.z + (Math.random() - 0.5) * 6, 1.4); audio.play('boom', 0.8); this.shake = 0.6; }, i * 280);
     // the commander's escape pod streaks away
     setTimeout(() => { this.missiles.push({ x: e.x, y: 3, z: e.z, vx: 0, vy: 30, vz: -6, life: 2.5, dmg: 0, mine: true, target: null, arm: 99, speed: 30, turn: 0, trailT: 0, big: true }); }, 900);
-    this.ev.radio('kroll', ["...Not bad, Lieutenant. Remember the name Kroll."]);
-    setTimeout(() => this.ev.radio('okafor', ['Censer is down and the commander punched out. Extraction beacon is lit.', 'Get to the gold light, Kestrel. Halcyon is coming for you.']), 4200);
+    this.ev.radio('kroll', [ST.boss.down]);
+    setTimeout(() => this.ev.radio('okafor', ST.txt.okaforDown), 4200);
     // finish off the escort
     for (const o of this.foes) if (!o.dead && o.pack === e.pack) this.damage(o, 99999);
     audio.song('end');
@@ -1037,9 +1045,9 @@ export class Game {
     // story beats along the route
     const prog = W.progress(p.x, p.z);
     if (prog > 0.03 && !this.flags.has('r1')) { this.flags.add('r1'); this.ev.radio('okafor', ['Contacts ahead. Directorate line frames and drones.', 'Lock on and they are yours: rifle, missiles, and the saber up close.']); }
-    if (prog > 0.62 && !this.flags.has('r2')) { this.flags.add('r2'); this.ev.radio('mira', ['Burning wrecks everywhere. Who fought here before us?']); setTimeout(() => this.ev.radio('okafor', ['Our first sortie. Nobody came back. Stay sharp.']), 3500); }
-    if (prog > 0.84 && !this.bossSeen && !this.flags.has('r3')) { this.flags.add('r3'); this.ev.radio('okafor', ['Big heat signature in the basin ahead. Heavy frame.']); }
-    this.status = this.level.status() || (this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? "DESTROY 'CENSER'" : !this.outpostOpen && this.flags.has('outpost') ? 'DESTROY THE BARRIER GENERATORS' : this.checkpoint ? (this.outpostOpen ? 'FIND THE ENEMY COMMANDER' : 'PUSH NORTH THROUGH THE WRECK FIELD') : 'LINK THE RELAY BEACON');
+    if (prog > 0.62 && !this.flags.has('r2')) { this.flags.add('r2'); const [a, b] = ST.txt.r2; this.ev.radio(a[0], [a[1]]); setTimeout(() => this.ev.radio(b[0], [b[1]]), 3500); }
+    if (prog > 0.84 && !this.bossSeen && !this.flags.has('r3')) { this.flags.add('r3'); this.ev.radio('okafor', [ST.txt.r3]); }
+    this.status = this.level.status() || (this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? `DESTROY '${ST.boss.short}'` : !this.outpostOpen && this.flags.has('outpost') ? 'DESTROY THE BARRIER GENERATORS' : this.checkpoint ? (this.outpostOpen ? 'FIND THE ENEMY COMMANDER' : ST.txt.push) : ST.txt.relay);
   }
   debris: { o: THREE.Object3D; vx: number; vy: number; vz: number; sx: number; sz: number; t: number }[] = [];
   /** A frame loses its head or an arm when it dies: the part flies off, lands, and keeps smoking. */
@@ -1063,24 +1071,28 @@ export class Game {
       if (d.o.position.y < 0.35 && d.vy < 0) { d.o.position.y = 0.35; d.t = -1; this.fx.dust(d.o.position.x, d.o.position.z, 0, 0, 0.8); this.fx.sparks(d.o.position.x, 0.5, d.o.position.z, 4); this.world.fires.push({ x: d.o.position.x, y: 0.6, z: d.o.position.z, s: 0.45 }); if (this.world.fires.length > 90) this.world.fires.splice(40, 1); }
     }
   }
-  mood = new THREE.Vector3(1, 1, 1);
+  mood = new THREE.Vector3(1, 1, 1); private fogMid = lin(new THREE.Color(), ST.fogMid); private fogEnd = lin(new THREE.Color(), ST.fogEnd);
   /** Floodlights, drifting dust, heat haze over fires, cloud time, and the grade and ash of each area. */
   private updateAir(dt: number) {
     const p = this.p, W = this.world;
     CLOUD_T.value = this.t;
     const og = W.outpostGate, near = Math.abs(p.z - og.z) < 70;
     W.floods.forEach((sl, i) => { sl.intensity = near ? 260 : 0; const a = this.t * 0.5 + i * 2.1; sl.target.position.set((og.x0 + og.x1) / 2 + Math.sin(a) * 16, 0, og.z + 18 + Math.cos(a * 0.7) * 12); });
-    // wind dust streaming across the view
-    if (Math.random() < dt * 10) { const x = p.x - 40 + Math.random() * 10, z = p.z + (Math.random() - 0.6) * 50; this.fx.smoke.emit(x, 0.4 + Math.random() * 1.5, z, 9 + Math.random() * 5, 0.2, (Math.random() - 0.5) * 1.5, 5 + Math.random() * 3, 2.5, 6, 0xb0a898, 0x6a6460, 0.09 + Math.random() * 0.06, 0.2, 0, (Math.random() - 0.5) * 0.4); }
+    // wind dust streaming across the view (0.19: snow drift, mist, ash per operation; none on the moon)
+    this.weather.update(dt, p.x, p.z, this.level?.storm ?? 0, this.t); WINDOW.t.value = this.t;
+    if (ST.wind[0] && Math.random() < dt * (ST.weather === 'rain' ? 3 : 10)) { const x = p.x - 40 + Math.random() * 10, z = p.z + (Math.random() - 0.6) * 50; this.fx.smoke.emit(x, 0.4 + Math.random() * 1.5, z, 9 + Math.random() * 5, 0.2, (Math.random() - 0.5) * 1.5, 5 + Math.random() * 3, 2.5, 6, ST.wind[0], ST.wind[1], 0.09 + Math.random() * 0.06, 0.2, 0, (Math.random() - 0.5) * 0.4); }
     // heat haze rising over the nearest fires
     for (const f of W.fires) if (Math.abs(f.z - p.z) < 30 && Math.abs(f.x - p.x) < 40 && Math.random() < 0.15) this.fx.smoke.emit(f.x + (Math.random() - 0.5), f.y + 1.5, f.z, 0, 2.2, 0, 1.4, 0.8, 2.6, 0xfff0e0, 0x8a8a90, 0.06, 0.3, 0.05);
     // area moods: pale cool salt basin, rust canyon at the wreck field and outpost, ember Kiln
     const prog = W.progress(p.x, p.z), kiln = Math.max(0, Math.min(1, (prog - 0.84) / 0.05)), rust = Math.max(0, Math.min(1, (prog - 0.5) / 0.06)) * (1 - kiln);
     const dawn = this.imm?.dawn ?? 0, cov = this.imm?.cover ?? 0;
-    const tx = 1 + rust * 0.05 + kiln * 0.12 + dawn * 0.04 - cov * 0.04, ty = 1 - rust * 0.01 - kiln * 0.02 - cov * 0.02, tz = 1 - rust * 0.06 - kiln * 0.14 - dawn * 0.05 + cov * 0.03;
+    const M = ST.tintMid, E = ST.tintEnd;
+    const tx = 1 + rust * M[0] + kiln * E[0] + dawn * 0.04 - cov * 0.04, ty = 1 + rust * M[1] + kiln * E[1] - cov * 0.02, tz = 1 + rust * M[2] + kiln * E[2] - dawn * 0.05 + cov * 0.03;
     this.mood.x += (tx - this.mood.x) * Math.min(1, dt); this.mood.y += (ty - this.mood.y) * Math.min(1, dt); this.mood.z += (tz - this.mood.z) * Math.min(1, dt);
-    (this.scene.fog as THREE.Fog).color.setRGB(0.063 + rust * 0.02 + kiln * 0.05, 0.078, 0.122 - rust * 0.02 - kiln * 0.04);
-    if (kiln > 0.2 && Math.random() < dt * 30) { const x = p.x + (Math.random() - 0.5) * 60, z = p.z + (Math.random() - 0.5) * 40; this.fx.stars.emit(x, 10 + Math.random() * 6, z, 1.5, -1.6, 0.3, 4, 0.12, 0.08, Math.random() < 0.3 ? 0xff8040 : 0x8a8480, 0x3a3436, 0.8, 2, -0.5, 1); }
+    { const fc = (this.scene.fog as THREE.Fog).color; lin(fc, ST.fog[0]); if (rust > 0) fc.lerp(this.fogMid, rust); if (kiln > 0) fc.lerp(this.fogEnd, kiln); }
+    if (kiln > 0.2 && ST.endFx === 'steam' && Math.random() < dt * 14) { const x = p.x + (Math.random() - 0.5) * 50, z = p.z + (Math.random() - 0.5) * 36; if (W.distAt(x, z) < -2) this.fx.smoke.emit(x, 0.3, z, 0.6, 3 + Math.random() * 2, 0, 3.5, 1.5, 6, 0xe8f0ff, 0x8a98a8, 0.22, 0.3, 0.1); }
+    if (kiln > 0.2 && ST.endFx === 'spores' && Math.random() < dt * 24) { const x = p.x + (Math.random() - 0.5) * 50, z = p.z + (Math.random() - 0.5) * 36; this.fx.glow.emit(x, 1 + Math.random() * 5, z, (Math.random() - 0.5) * 0.6, 0.3, (Math.random() - 0.5) * 0.6, 3, 0.3, 0.1, 0x9affc0, 0x30a060, 0.8); }
+    if (kiln > 0.2 && ST.endFx === 'embers' && Math.random() < dt * 30) { const x = p.x + (Math.random() - 0.5) * 60, z = p.z + (Math.random() - 0.5) * 40; this.fx.stars.emit(x, 10 + Math.random() * 6, z, 1.5, -1.6, 0.3, 4, 0.12, 0.08, Math.random() < 0.3 ? 0xff8040 : 0x8a8480, 0x3a3436, 0.8, 2, -0.5, 1); }
   }
   outpostOpen = false; area = 0; fireLight: THREE.PointLight | null = null;
   private openOutpost() {
@@ -1088,8 +1100,8 @@ export class Game {
     const g = this.world.outpostGate; g.closed = false;
     for (let x = g.x0; x <= g.x1; x += 4) this.fx.sparks(x, 2.5, g.z, 3, 0xff6040);
     this.fx.flashLight((g.x0 + g.x1) / 2, 3, g.z, 0xff5030, 12, 0.6); audio.play('zap'); audio.play('chime');
-    this.ev.banner('BARRIER DOWN', 'THE WAY NORTH IS OPEN');
-    this.ev.radio('okafor', ['Barrier is down. The basin is past that outpost.', 'Whatever they are guarding, it is big.']);
+    this.ev.banner('BARRIER DOWN', ST.txt.barrier[0]);
+    this.ev.radio('okafor', ST.txt.barrier[1]);
   }
   /** Gates fade in and out; the outpost brief, the Kiln lockdown, area names. */
   private updateSetPieces(dt: number) {
@@ -1101,7 +1113,7 @@ export class Game {
     }
     const og = W.outpostGate;
     if (!this.outpostOpen && p.z < og.z + 46 && !this.flags.has('outpost')) {
-      this.flags.add('outpost'); this.ev.radio('okafor', ['Directorate barrier across the narrows.', 'Two generators feed it, on your side. Knock them both out.']); audio.play('alarm', 0.5);
+      this.flags.add('outpost'); this.ev.radio('okafor', ST.txt.outpost); audio.play('alarm', 0.5);
     }
     const ag = W.arenaGate;
     if (this.bossSeen && !this.bossDead && !ag.closed && p.z < ag.z - 4 && !p.dead) {
