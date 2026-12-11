@@ -172,13 +172,13 @@ class Ribbons {
   clear() { this.ribs.length = 0; }
   update(dt: number, cam: THREE.Vector3) {
     this.clock += dt;
-    const life = 4.2; // 0.18: the smoke hangs in the air longer
+    const life = 2.6;
     let v = 0, n = 0;
     for (const r of this.ribs) {
       if (this.clock - r.last > 0.12) r.ended = true;
       while (r.pts.length && this.clock - r.pts[0].t > (r.big ? life * 1.4 : life)) r.pts.shift();
       // the smoke hangs, rises a little and curls
-      for (const q of r.pts) { const age = this.clock - q.t; const c = 0.45 + Math.min(1.2, age * 0.5); q.y += dt * 0.4; q.x += Math.sin(age * 2.2 + r.seed + q.t * 3) * dt * c; q.z += Math.cos(age * 1.7 + r.seed * 1.3 + q.t * 2) * dt * c; }
+      for (const q of r.pts) { const age = this.clock - q.t; q.y += dt * 0.35; q.x += Math.sin(age * 2.2 + r.seed + q.t * 3) * dt * 0.45; q.z += Math.cos(age * 1.7 + r.seed * 1.3 + q.t * 2) * dt * 0.45; }
     }
     this.ribs = this.ribs.filter(r => r.pts.length > 1 || !r.ended);
     const P = this.pos, tmp = new THREE.Vector3(), d = new THREE.Vector3(), side = new THREE.Vector3();
@@ -193,7 +193,7 @@ class Ribbons {
         const age = this.clock - q.t, k = age / L;
         const w = (r.big ? 0.4 : 0.16) + Math.sqrt(age) * (r.big ? 0.8 : 0.42);
         const al = Math.pow(Math.max(0, 1 - k), 1.4) * (r.big ? 0.8 : 0.62) * Math.min(1, (pts.length - 1 - i + 1) * 0.5 + 0.2);
-        const hot = Math.max(0, 1 - age / 0.1) * (0.75 + Math.random() * 0.5);
+        const hot = Math.max(0, 1 - age / 0.07);
         for (const sgn of [-1, 1]) {
           P[v * 3] = q.x + side.x * w * sgn; P[v * 3 + 1] = q.y + side.y * w * sgn; P[v * 3 + 2] = q.z + side.z * w * sgn;
           this.aA[v] = al; this.aV[v] = sgn * (side.y >= 0 ? 1 : -1); this.aH[v] = hot; v++;
@@ -359,9 +359,7 @@ export class Fx {
   trail(x: number, y: number, z: number, big = false, key?: object) {
     if (key) this.ribbons.push(key, x, y, z, big);
     if (!key || Math.random() < 0.3) { const k = 0.8 + Math.random() * 0.5; this.smoke.emit(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.6, 0.2 + Math.random() * 0.3, (Math.random() - 0.5) * 0.6, (big ? 3 : 2.2) * k, (big ? 1.3 : 0.95) * k, (big ? 3.6 : 2.4) * k, 0xeeeef0, 0x8a8e9c, 0.22 + Math.random() * 0.15, 0.8, 0.1, (Math.random() - 0.5) * 2); }
-    // 0.18: a flickering orange exhaust flame at the tail
-    const fk = 0.55 + Math.random() * 0.75; this.glow.emit(x, y, z, 0, 0, 0, 0.05, (big ? 1.4 : 0.9) * fk, 0.3, Math.random() < 0.3 ? 0xfff0b0 : 0xffb050, 0xff5010, 0.95);
-    if (Math.random() < 0.35) this.fire.emit(x, y, z, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, 0.1 + Math.random() * 0.06, 0.55 * fk, 0.15, 0xffc050, 0xff4010, 0.9);
+    this.glow.emit(x, y, z, 0, 0, 0, 0.05, 0.8, 0.4, 0xffe0a0, 0xff8020, 0.95);
   }
   sparks(x: number, y: number, z: number, n: number, col = 0xffb040) {
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, sp = 6 + Math.random() * 10; this.glow.emit(x, y, z, Math.cos(a) * sp, 3 + Math.random() * 7, Math.sin(a) * sp, 0.3 + Math.random() * 0.4, 0.45, 0.15, col, 0xff4010, 1, 2, -18); }
