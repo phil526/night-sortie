@@ -33,7 +33,7 @@ void main(){
   vec2 off = d * r2 * (0.01 + uKick * 0.05) + d * uKick * 0.006;
   vec3 c;
   c.r = texture2D(tScene, uv + off).r; c.g = texture2D(tScene, uv).g; c.b = texture2D(tScene, uv - off).b;
-  c = max(c, 0.0);
+  c = clamp(c, 0.0, 6.0e4); if (!(c.r >= 0.0 && c.g >= 0.0 && c.b >= 0.0)) c = vec3(0.0); // NaN-safe: a bad pixel never smears across the bloom
   // bloom: wide soft glow of whatever is very bright (thrusters, muzzle flashes, fire, beams)
   vec3 bl = vec3(0.0); vec2 px = 1.0 / uRes;
   if (uChain < 0.5) for (int i = 0; i < 12; i++) { float a = float(i) * 0.5236 + 0.2; vec2 o = vec2(cos(a), sin(a)) * px;
@@ -77,6 +77,7 @@ const BRIGHT = `precision highp float; varying vec2 vUv; uniform sampler2D tSrc;
 void main(){ vec3 c = vec3(0.0);
   c += texture2D(tSrc, vUv + uPx * vec2(-1.0, -1.0)).rgb; c += texture2D(tSrc, vUv + uPx * vec2(1.0, -1.0)).rgb;
   c += texture2D(tSrc, vUv + uPx * vec2(-1.0, 1.0)).rgb; c += texture2D(tSrc, vUv + uPx * vec2(1.0, 1.0)).rgb; c *= 0.25;
+  c = clamp(c, 0.0, 6.0e4); if (!(c.r >= 0.0 && c.g >= 0.0 && c.b >= 0.0)) c = vec3(0.0);
   float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * max(0.0, l - 0.95) / max(l, 1e-4), 1.0); }`;
 const BLUR = `precision highp float; varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uDir;
 void main(){ vec3 c = texture2D(tSrc, vUv).rgb * 0.227;

@@ -29,7 +29,7 @@ class Pool {
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1)); g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
     const mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: tex }, scale: { value: 700 } },
-      vertexShader: 'attribute float size; attribute float alpha; attribute vec3 color; varying float vA; varying vec3 vC; uniform float scale; void main(){ vA = alpha; vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * scale / max(0.5, -mv.z); gl_Position = projectionMatrix * mv; }',
+      vertexShader: 'attribute float size; attribute float alpha; attribute vec3 color; varying float vA; varying vec3 vC; uniform float scale; void main(){ vA = alpha; vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0); float dz = -mv.z; vA *= smoothstep(0.8, 3.0, dz); gl_PointSize = min(size * scale / max(0.5, dz), 160.0); gl_Position = projectionMatrix * mv; }',
       fragmentShader: 'uniform sampler2D map; varying float vA; varying vec3 vC; void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC * t.rgb, t.a * vA); if (gl_FragColor.a < 0.004) discard; }',
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
@@ -93,6 +93,10 @@ function signs(): THREE.Mesh {
   m.name = 'signs'; return m;
 }
 
+/** The renderer's pixel ratio, set by main on resize: point sprites are sized in real pixels. */
+let PR = 1; export function setLifePR(pr: number) { PR = pr; }
+/** Sprite scale for a camera (screen height in drawn pixels over the view's half-angle). */
+export function lifeScale(fov: number) { return window.innerHeight * PR * 0.5 / Math.tan(fov * Math.PI / 360); }
 export class HangarLife {
   private shafts: THREE.Mesh | null = null; private shaftMat: THREE.ShaderMaterial;
   private motes: Pool; private steam: Pool; private sparks: Pool; private flashes: Pool;
@@ -105,9 +109,9 @@ export class HangarLife {
   constructor(private scene: THREE.Scene, hangar: THREE.Object3D | null, private lite: boolean) {
     // ---- light shafts: a soft cone under each ceiling lamp, merged into one draw
     this.shaftMat = new THREE.ShaderMaterial({
-      uniforms: { uT: { value: 0 }, uA: { value: lite ? 0.11 : 0.13 } },
+      uniforms: { uT: { value: 0 }, uA: { value: lite ? 0.085 : 0.13 } },
       vertexShader: 'varying float vY; varying vec3 vN; varying vec3 vV; varying vec3 vW; void main(){ vY = uv.y; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: 'uniform float uT; uniform float uA; varying float vY; varying vec3 vN; varying vec3 vV; varying vec3 vW; void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); float fall = pow(vY, 1.4); float drift = 0.8 + 0.2 * sin(vW.y * 1.7 + vW.z * 0.6 - uT * 0.7); gl_FragColor = vec4(vec3(1.0, 0.94, 0.84) * uA * edge * fall * drift, 1.0); }',
+      fragmentShader: 'uniform float uT; uniform float uA; varying float vY; varying vec3 vN; varying vec3 vV; varying vec3 vW; void main(){ vec3 n = vN / max(length(vN), 1e-4); vec3 v = vV / max(length(vV), 1e-4); float edge = pow(clamp(abs(dot(n, v)), 0.0, 1.0), 1.6); float fall = pow(clamp(vY, 0.0, 1.0), 1.4); float drift = 0.8 + 0.2 * sin(vW.y * 1.7 + vW.z * 0.6 - uT * 0.7); float near = smoothstep(2.0, 7.0, distance(cameraPosition, vW)); gl_FragColor = vec4(vec3(1.0, 0.94, 0.84) * clamp(uA * edge * fall * drift * near, 0.0, 1.0), 1.0); }',
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     });
     const cones: THREE.BufferGeometry[] = [];
@@ -127,7 +131,7 @@ export class HangarLife {
     const tex = blobTex();
     this.motes = new Pool(scene, lite ? 160 : 420, tex, true, 'inout');
     for (let i = 0; i < this.motes.n; i++) this.spawnMote(true);
-    this.steam = new Pool(scene, lite ? 40 : 90, puffTex(), false, 'inout');
+    this.steam = new Pool(scene, lite ? 24 : 90, puffTex(), false, 'inout');
     this.sparks = new Pool(scene, lite ? 60 : 160, tex, true);
     this.flashes = new Pool(scene, 8, tex, true);
     // ---- amber beacon sweeps on the tower tops: two flat additive blades each, spinning

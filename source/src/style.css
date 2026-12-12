@@ -34,7 +34,7 @@ body.playing #game { cursor: crosshair; }
 .mitem.sel { background: linear-gradient(90deg, rgba(255,140,50,.9), rgba(176,48,48,.8)); color: #fff; border-color: #ffe0c0; }
 
 /* ---- HUD */
-#hud { display: none; pointer-events: none; font-family: var(--mono); } #hud.on { display: block; }
+#hud { display: none; pointer-events: none; font-family: var(--mono); z-index: 3; } #hud.on { display: block; }
 #tl { position: absolute; left: max(16px, env(safe-area-inset-left)); top: 12px; text-shadow: 0 0 4px #000; }
 #zone { font: italic 800 22px var(--sans); color: #fff; letter-spacing: 4px; text-shadow: 2px 2px 0 #b03030, 0 0 6px #000; }
 #status { margin-top: 4px; font-size: 12px; letter-spacing: 3px; color: var(--cy); transition: opacity .3s; }
@@ -356,3 +356,6 @@ body.touch #p2hud { bottom: auto; top: max(8px, env(safe-area-inset-top)); trans
 #opAlt .what { margin-top: 6px; font-size: 10px; color: #ffd27a; animation: rebBlink 1s steps(2) infinite; }
 #opAlt .dz { margin-top: 3px; font-size: 10px; opacity: .7; }
 @media (max-width: 700px) { #opAlt { transform: translateY(-50%) scale(.8); transform-origin: right center; } }
+
+/* 0.21.1: no thumb sticks or buttons over the opening film */
+body.intro #touch { display: none !important; }

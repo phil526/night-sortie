@@ -21,12 +21,13 @@ import { frameHtml, ratings, startInstall, updateInstall, installing, setFrameLa
 import { GRADE_HEX } from './loot';
 import { loadProfile, applyProfile, syncProfile, SLOTS, fitted, tuned, slotParts, isFitted, partHtml, compareHtml, tuneCost, scrapValue, scrapPart, xpNeed, TUNE_MAX, STASH_MAX, LEVEL_MAX, gradeBonus, type Kept } from './profile';
 import { Opening } from './opening';
+import { setLifePR } from './hangarlife';
 import { STAGES, ST, setStage } from './stages';
 import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.21.0';
+const VERSION = '0.21.1';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -58,7 +59,7 @@ let introLite = false;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   const dpr = Math.min(window.devicePixelRatio || 1, save.quality === 'high' && !introLite ? 1.6 : 1) * (introLite ? 1 : pixelScale);
-  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); setLifePR(dpr);
   post.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
   camera.aspect = w / h;
   camera.fov = w / h < 1 ? 58 : 38;
@@ -78,6 +79,7 @@ input.setDpad(save.dpad);
 const hud = new Hud();
 const menu = new Menu();
 let game: Game;
+let introTap = false;
 type Screen = 'title' | 'bay' | 'intro' | 'play' | 'pause' | 'dead' | 'clear';
 let screen: Screen = 'title';
 let dropT = -1, dropBrake = false, coopZoom = 1;
@@ -130,7 +132,8 @@ function startSortie(intro: boolean, hard = false) {
   $('bossbar').classList.remove('on');
   if (intro) {
     introLite = !qs.has('fullintro') && (qs.has('lite') || input.touchDevice || save.quality === 'low'); resize();
-    screen = 'intro'; opening = new Opening(game, camera, post, CAM, game.scene.environment, save.quality, introLite, renderer, (landed) => { opening = null; if (introLite) { introLite = false; resize(); } camTarget.set(game.p.x, 0, game.p.z); beginPlay(!landed); });
+    screen = 'intro'; introTap = false; document.body.classList.add('intro'); $('opSkip').textContent = input.touchDevice ? 'TAP · SKIP' : 'ANY BUTTON · SKIP';
+    opening = new Opening(game, camera, post, CAM, game.scene.environment, save.quality, introLite, renderer, (landed) => { opening = null; document.body.classList.remove('intro'); if (introLite) { introLite = false; resize(); } camTarget.set(game.p.x, 0, game.p.z); beginPlay(!landed); });
   }
   else beginPlay(true);
 }
@@ -521,7 +524,8 @@ function frame(now: number) {
   const inp2 = game?.p2 && !game.p2.cpu && input.p2Pad !== null ? input.pollPad(input.p2Pad) : null;
   if (screen === 'intro') {
     void inp;
-    if (!opening || !opening.update(dt, m.confirm || m.back || m.pause)) { if (opening) opening.finish(true); }
+    const tap = introTap; introTap = false;
+    if (!opening || !opening.update(dt, m.confirm || m.back || m.pause || tap)) { if (opening) opening.finish(true); }
     return;
   }
   if (game.hitstop > 0) { game.hitstop -= dt; dt *= 0.15; }
@@ -638,7 +642,10 @@ function boot() {
   audio.setVol(save.sfx / 10, save.mus / 10); audio.recorded = save.recSound !== false;
   document.addEventListener('pointerdown', () => audio.unlock());
   document.addEventListener('keydown', () => audio.unlock());
-  $('pausebtn').addEventListener('click', () => pause());
+  // touch: the pause button sits above the thumb layer and answers the press itself (a click never came through on iPad)
+  $('pausebtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio.unlock(); if (screen === 'play') pause(); });
+  // touch: a tap anywhere skips the opening film
+  document.addEventListener('pointerdown', e => { if (screen === 'intro') introTap = true; }, true);
   window.addEventListener('popstate', () => { if (screen === 'play') pause(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play') pause(); });
   $('loading').remove();

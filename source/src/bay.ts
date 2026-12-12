@@ -6,7 +6,7 @@ import { HERO, nightSky } from './game';
 import { Mech, type MechKind } from './render/mechs';
 import { cine, hangarSet } from './render/models';
 import { DeckCrew } from './crew';
-import { HangarLife } from './hangarlife';
+import { HangarLife, lifeScale } from './hangarlife';
 import { blob } from './render/textures';
 import type { Slot } from './loot';
 import type { Sub } from './arms';
@@ -124,7 +124,7 @@ export class Bay {
     if (this.launchT >= 0) { this.launchT += dt; m.crouch = 1; m.flare = Math.min(1, this.launchT * 2); for (const f of m.flames) f.scale.set(1.2, 1.6 + this.launchT * 2, 1.2); }
     // deck crew: one waves the wands, the others work
     this.crew.update(dt); this.crew.setWands(this.launchT >= 0 ? 0x40ff80 : 0xff9a30);
-    this.life.setScale(window.innerHeight * Math.min(window.devicePixelRatio || 1, 1.6) * 0.5 / Math.tan(cam.fov * Math.PI / 360)); this.life.update(dt);
+    this.life.setScale(lifeScale(cam.fov)); this.life.update(dt);
     // launch lights pulse red while the frame is on the deck, green at launch
     const green = this.launchT >= 0;
     for (const l of this.lls) l.color.setHex(green ? 0x30ff70 : (Math.sin(this.t * 3) > 0 ? 0xff2010 : 0x601008));
