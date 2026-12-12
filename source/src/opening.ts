@@ -26,7 +26,10 @@ const ease = (k: number) => { k = Math.max(0, Math.min(1, k)); return k * k * (3
 // 0.20: an establishing shot of the deck before the eye close-up, umbilicals dropping, and a shot from outside the
 // carrier as the frame bursts out over the clouds; re-entry punches through a cloud deck with a plasma sheath
 // 0.21: an orbital shot of the planet between the carrier and re-entry, cloud decks to fall through, and an altitude readout
-const T = { boot: 1.6, hangar: 6.4, eye: 9.2, wide: 10.3, launch: 12.9, out: 14.5, orbit: 16.6, pod: 19.6, blow: 22.4, land: 24.6, card: 27.4, end: 30.6 };
+// 0.25.3 (Philip: "clips play too short... the edit seems very choppy"): every shot held longer, ends 41.5 s (was 30.6)
+const T = { boot: 1.6, hangar: 6.4, eye: 10.0, wide: 12.0, launch: 15.4, out: 17.6, orbit: 20.8, pod: 26.3, blow: 30.5, land: 33.9, card: 38.1, end: 41.5 };
+const LAUNCH_A = (2 * (58 - 2)) / ((T.out - T.launch) ** 2); // the catapult reaches the bay door just as the outside shot starts
+const LAND_S = (T.card - T.land) / 2.8; // the landing shot's beats, stretched with it
 const DOOR_Z = 58;
 let FRAME_NAME = 'AV-7 KESTREL';
 let BOOT_LINES = ['AV-7 KESTREL  SYSTEM START', 'REACTOR ............ OK', 'FIRE CONTROL ....... OK', 'BEAM SABER ......... OK', 'THRUSTERS .......... OK', '<b>ALL GREEN</b>'];
@@ -166,7 +169,7 @@ export class Opening {
     // the launch: the shuttle runs the rail with the frame crouched on it
     const lt = Math.max(0, t - T.launch), ot = Math.max(0, t - T.out);
     // the shuttle runs to the end of the rail; past the bay door the frame flies free, climbing away over the clouds
-    const z = ot > 0 ? DOOR_Z + 4 + 73 * ot - 9 * ot * ot : 2 + 0.5 * 46 * lt * lt;
+    const z = ot > 0 ? DOOR_Z + 4 + 73 * ot - 9 * ot * ot : 2 + 0.5 * LAUNCH_A * lt * lt;
     if (sh) sh.position.z = Math.min(z, DOOR_Z + 2);
     m.root.position.set(0, 0.45 + (ot > 0 ? ot * ot * 9 + ot * 3 : 0), z);
     if (ot > 0) { m.root.rotation.x = -Math.min(0.5, ot * 0.6); }
@@ -409,7 +412,7 @@ export class Opening {
       this.sheath = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0xff7a30, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, map: glowTex() }));
       g.scene.add(this.sheath);
     }
-    this.podPos.set(L.x + 56, 170, L.z - 84); this.podVel.set(-26, -44, 38).multiplyScalar(0.95);
+    this.podVel.set(-26, -44, 38).multiplyScalar(0.95); this.podPos.set(L.x + 56, 170, L.z - 84).addScaledVector(this.podVel, 2.8 - (T.blow - T.pod)); // same end point, a longer fall
     this.camera.far = 1100; this.camera.updateProjectionMatrix();
     this.makeClouds();
     audio.play('surge', 0.8, 0.6); audio.song('zone');
@@ -528,7 +531,7 @@ export class Opening {
     const lt = t - T.land;
     // the saber lights, time slows, the first cut
     let inp = NONE, scale = 1;
-    if (lt > 0.55 && lt < 2.3) {
+    if (lt > 0.55 * LAND_S && lt < 2.3 * LAND_S) {
       scale = 0.22;
       if (this.once('saberon')) {
         const tg = this.patrol.filter(e => !e.dead).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
@@ -539,7 +542,7 @@ export class Opening {
     }
     g.update(dt * scale, inp);
     // camera: in close on the frame while time is slow, then back out to the play view
-    const zk = lt < 0.55 ? 0 : lt < 2.3 ? ease((lt - 0.55) / 0.4) : 1 - ease((lt - 2.3) / 0.5);
+    const l0 = 0.55 * LAND_S, l1 = 2.3 * LAND_S, zk = lt < l0 ? 0 : lt < l1 ? ease((lt - l0) / 0.5) : 1 - ease((lt - l1) / 0.8);
     const f = 1 - zk * 0.5;
     const cx = p.x + (L.x - p.x) * 0.3;
     cam.position.set(cx + this.CAM.x * f, this.CAM.y * f, p.z + this.CAM.z * f);

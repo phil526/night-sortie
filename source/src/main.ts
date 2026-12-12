@@ -28,7 +28,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.25.2';
+const VERSION = '0.25.3';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -548,6 +548,7 @@ function frame(now: number) {
     return;
   }
   if (game.hitstop > 0) { game.hitstop -= dt; dt *= 0.15; }
+  const cs = cutSlow(); dt *= cs;
   if (screen === 'play' || screen === 'dead' || screen === 'clear') {
     if (screen !== 'play' || dropT >= 0) { for (const i of [inp, inp2]) if (i) { i.fire = i.boost = i.missile = i.saber = i.repair = false; i.mx = i.mz = 0; } }
     if (!(window as any).__hold) game.update(dt, inp, (screen !== 'play' || dropT >= 0) && game.p2 ? { ...inp, hop: false, aimed: false, special: false, reload: false, map: false, strike: false } : inp2);
@@ -587,7 +588,7 @@ function frame(now: number) {
   }
   game.viewYaw = chaseView() ? camYaw : Math.PI;
   watchCuts(dt);
-  if (cut) cutCamera(dt);
+  if (cut) cutCamera(dt / cs); // the shot runs on screen time, the world under it runs slow
   else if (chaseView()) chaseCamera(dt);
   else {
   // camera: follows with a lead towards the aim, and shakes
@@ -773,11 +774,11 @@ function chaseCamera(dt: number) {
 // ------------------------------------------------------------------ 0.23.0: cutaways and threat arrows (from Philip's high-speed mech clip)
 // A short letterboxed shot of a big moment (the commander's entrance, an ace or gunship going down), in either camera,
 // then straight back to play. The pilot can't be hurt while it runs.
-let cut: { t: number; dur: number; x: number; y: number; z: number; side: number; r: number } | null = null;
+let cut: { t: number; dur: number; x: number; y: number; z: number; side: number; r: number; slow: boolean } | null = null;
 let cutSeen = new Set<number>(), cutBoss = false, cutGame: unknown = null, cutWait: { t: number; go: () => void } | null = null;
-function startCut(x: number, y: number, z: number, dur: number, r: number) {
+function startCut(x: number, y: number, z: number, dur: number, r: number, slow = false) {
   if (cut || save.cuts === false) return;
-  cut = { t: 0, dur, x, y, z, side: Math.random() < 0.5 ? -1 : 1, r };
+  cut = { t: 0, dur, x, y, z, side: Math.random() < 0.5 ? -1 : 1, r, slow };
   $('cine').classList.add('on'); document.body.classList.add('cutting'); game.p.inv = Math.max(game.p.inv, dur + 0.4); if (game.p2) game.p2.inv = Math.max(game.p2.inv, dur + 0.4);
 }
 function watchCuts(dt: number) {
@@ -785,12 +786,12 @@ function watchCuts(dt: number) {
   if (screen !== 'play' || dropT >= 0) { cutWait = null; return; }
   if (cutWait && (cutWait.t -= dt) <= 0) { const w = cutWait; cutWait = null; if (!game.p.dead) w.go(); }
   const b = game.boss;
-  if (!cutBoss && game.bossSeen && b) { cutBoss = true; startCut(b.x, 4.5, b.z, 1.7, 15); }
+  if (!cutBoss && game.bossSeen && b) { cutBoss = true; startCut(b.x, 4.5, b.z, 3.0, 15); } // 0.25.3: held long enough to take the commander in
   for (const e of game.foes) {
     if (!e.dead || cutSeen.has(e.id)) continue; cutSeen.add(e.id);
     if (e.kind === 'boss' || (e.kind === 'elite' && e.rank >= 2) || (e.gunship && (e.alt ?? 0) < 7.5)) { // a gunship gets a cutaway when it's shot down low on a strafing run
       // cut in a beat after the kill, once the white flash has gone and the fireball is rolling
-      if (Math.hypot(e.x - game.p.x, e.z - game.p.z) < 60) { const boss = e.kind === 'boss', x = e.x, y = (e.alt ?? 0) + 2.5, z = e.z; cutWait = { t: boss ? 0.3 : 0.34, go: () => startCut(x, y, z, boss ? 2 : 1.15, boss ? 17 : 13) }; }
+      if (Math.hypot(e.x - game.p.x, e.z - game.p.z) < 60) { const boss = e.kind === 'boss', x = e.x, y = (e.alt ?? 0) + 2.5, z = e.z; cutWait = { t: boss ? 0.5 : 0.55, go: () => startCut(x, y, z, boss ? 3.6 : 2.5, boss ? 21 : 16, true) }; } // 0.25.3: longer, in slow motion, so the wreck goes down on screen
     }
   }
 }
@@ -809,6 +810,8 @@ function cutCamera(dt: number) {
   if (camera.near !== 0.3) { camera.near = 0.3; camera.fov = window.innerWidth / window.innerHeight < 1 ? 70 : 50; camera.updateProjectionMatrix(); }
   if (c.t >= c.dur) { cut = null; $('cine').classList.remove('on'); document.body.classList.remove('cutting'); chaseReady = false; resize(); }
 }
+/** 0.25.3: game speed during a kill cutaway: slow while the wreck blows apart, easing back to full speed for the cut back. */
+function cutSlow() { if (!cut || !cut.slow) return 1; const k = cut.t / cut.dur; return k < 0.4 ? 0.5 : 0.5 + 0.5 * Math.min(1, ((k - 0.4) / 0.45) ** 2); }
 /** Red arrows on the screen edge for missile salvos, ambushes and close foes the view can't see. */
 let thrEl: HTMLDivElement | null = null; const thrV = new THREE.Vector3();
 function threatHud(show: boolean) {
