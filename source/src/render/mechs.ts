@@ -49,6 +49,8 @@ export class Mech {
   subReady = 0; subKick = 0; aimL = 0; private subK = 0; private subStow = 0; private aimLK = 0;
   /** Standing hip height (0.16: the Kestrel's longer legs put its hips higher than the Sable frames'). */
   hipY = 1.38;
+  /** 0.22.1: hip jets that fan out sideways (the clip's waist thrusters), the ground glow under them, and the rifle carry. */
+  hipJets: THREE.Mesh[] = []; hipNoz: THREE.Object3D[] = []; groundGlow: THREE.Mesh | null = null; aimHold = false; ready = 0; readyK = 1; hipFl = 0;
   wings: THREE.Object3D[] = []; still = 0; idle = 0; blinkT = 2.5; ventT = 3; puff = false; flare = 0; t = 0; crouch = 0;
   constructor(public kind: MechKind, scale = 1) {
     if (this.fromModel(kind, scale)) return;
@@ -228,6 +230,7 @@ export class Mech {
     for (const sk of this.skirts) follow(sk, [0.84, 1, 0.94]);
     for (const v of this.vents) follow(v, [1.12, 1.02, 1.06]);
     follow(this.hatch, [1.12, 1.02, 1.06]);
+    if (isHero(kind)) this.clipBuild(kind);
     this.decals(kind);
     if (isHero(kind)) {
       // visor glint: a four-point star that flashes across the eyes
@@ -262,6 +265,33 @@ export class Mech {
       const vf = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.5, 8, 1, true), glowMat(isHero(kind) ? 0x6cc4ff : 0xff9a50, 0.85)); vf.geometry.translate(0, -0.25, 0); vf.position.y = -0.07; vf.scale.setScalar(0.001); vn.add(vf); this.verniers.push(vf);
     }
     this.updateRods();
+  }
+  /** 0.22.1 (Philip: posture and jets closer to his mech clip): broad blocky shoulders, a head sunk between them,
+   *  heavier legs and big flat feet, and twin hip jets that spray out sideways. Colours untouched. */
+  private clipBuild(kind: MechKind) {
+    for (const p of this.pads) { p.scale.multiplyScalar(1.32); p.position.x *= 1.1; p.position.y += 0.06; }
+    for (const a of [this.armL, this.armR]) a.position.x *= 1.07;
+    this.head.position.y -= 0.07; this.head.scale.setScalar(0.76);
+    for (const l of [this.legL, this.legR]) l.scale.set(1.08, 1, 1.06);
+    for (const sh of [this.shinL, this.shinR]) sh.scale.set(1.14, 1, 1.12);
+    for (const f of [this.footL, this.footR]) f.scale.set(1.3, 1.12, 1.34);
+    const col = 0x6cc4ff, house = new THREE.MeshStandardMaterial({ color: 0x2a2d34, roughness: 0.55, metalness: 0.6 });
+    for (const sd of [-1, 1]) {
+      const noz = new THREE.Group(); noz.position.set(sd * 0.46, -0.04, -0.2); this.hips.add(noz); this.hipNoz.push(noz);
+      const dir = new THREE.Vector3(sd * 0.82, -0.22, -0.53).normalize();
+      const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 0.22, 10, 1, true), house); bell.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir); bell.position.copy(dir).multiplyScalar(0.06); bell.castShadow = false; noz.add(bell);
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.9, 10, 1, true), glowMat(col, 0.9));
+      fl.geometry.translate(0, -0.45, 0); fl.geometry.rotateX(Math.PI);
+      fl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); fl.position.copy(dir).multiplyScalar(0.16); fl.scale.setScalar(0.001);
+      const core = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.65, 8, 1, true), glowMat(0xf0faff, 1)); core.geometry.translate(0, -0.32, 0); core.geometry.rotateX(Math.PI); fl.add(core);
+      // the spray: a short, very wide fan round the core, like the clip's burst
+      const fan = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.7, 12, 1, true), glowMat(0x3a88ff, 0.3)); fan.geometry.translate(0, -0.35, 0); fan.geometry.rotateX(Math.PI); fl.add(fan);
+      const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0x9fdcff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 })); h.scale.setScalar(1.3); h.position.set(0, 0.25, 0); fl.add(h);
+      noz.add(fl); this.hipJets.push(fl);
+    }
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), new THREE.MeshBasicMaterial({ map: glow(), color: 0x3f9cff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+    g.rotation.x = -Math.PI / 2; g.position.set(0, 0.06, -0.5); g.renderOrder = 2; g.raycast = () => {}; this.root.add(g); this.groundGlow = g;
+    void kind;
   }
   /** Painted markings: decals on the armour (stencils, stripes, emblems, crests, kill marks). */
   private decals(kind: MechKind) {
@@ -326,7 +356,8 @@ export class Mech {
     const walk = Math.min(1, speed / 6);
     this.boost += ((boosting && speed > 4 ? 1 : 0) - this.boost) * Math.min(1, dt * 8);
     const b = this.boost, w = walk * (1 - b);
-    this.phase += dt * (3 + speed * 0.55) * (1 - b * 0.8);
+    const heavy = isHero(this.kind);
+    this.phase += dt * (heavy ? 2.6 + speed * 0.47 : 3 + speed * 0.55) * (1 - b * 0.8);
     const s = Math.sin(this.phase), c = Math.cos(this.phase);
     // lean into the boost and bank into turns, like a skater
     this.lean += ((b * 0.42 + w * 0.08) - this.lean) * Math.min(1, dt * 6);
@@ -335,8 +366,8 @@ export class Mech {
     // idle: after a moment standing still the frame relaxes and looks around
     this.still = speed < 0.6 && this.recoil <= 0 && this.slash <= 0 && !boosting ? this.still + dt : 0;
     this.idle += ((this.still > 1.5 ? 1 : 0) - this.idle) * Math.min(1, dt * 3);
-    this.hips.rotation.set(this.lean, 0, this.bank + this.tilt);
-    this.hips.position.y = this.hipY - b * 0.22 - Math.abs(c) * 0.06 * w;
+    this.hips.rotation.set(this.lean, 0, this.bank + this.tilt + (heavy ? s * 0.055 * w : 0));
+    this.hips.position.y = this.hipY - b * (heavy ? 0.34 : 0.22) - (heavy ? Math.pow(Math.abs(s), 4) * 0.17 : Math.abs(c) * 0.06) * w;
     this.legL.rotation.x = s * 0.62 * w - b * 0.75; this.legR.rotation.x = -s * 0.62 * w - b * 0.5;
     this.shinL.rotation.x = Math.max(0, -c) * 0.9 * w + b * 1.05; this.shinR.rotation.x = Math.max(0, c) * 0.9 * w + b * 0.8;
     this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.lean; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.lean;
@@ -355,10 +386,11 @@ export class Mech {
     }
     // 0.17: the Kestrel's OVA stance: knees bent, feet wide, leaning forward into the fight (eases off in a boost)
     if (isHero(this.kind) && !this.dead) {
+      // 0.22.1: deeper still, like Philip's clip: a low wide crouch with the knees well bent
       const st = 1 - b * 0.6;
-      this.hips.position.y -= 0.035 * st; this.hips.rotation.x += 0.1 * st;
-      this.legL.rotation.x -= 0.24 * st; this.legR.rotation.x -= 0.17 * st; this.shinL.rotation.x += 0.44 * st; this.shinR.rotation.x += 0.33 * st;
-      this.legL.rotation.z -= 0.07 * st; this.legR.rotation.z += 0.07 * st;
+      this.hips.position.y -= 0.15 * st; this.hips.rotation.x += 0.13 * st;
+      this.legL.rotation.x -= 0.52 * st; this.legR.rotation.x -= 0.42 * st; this.shinL.rotation.x += 0.92 * st; this.shinR.rotation.x += 0.78 * st;
+      this.legL.rotation.z -= 0.17 * st + b * 0.1; this.legR.rotation.z += 0.17 * st + b * 0.1;
       // 0.18: the title-art lunge while skating: left leg far forward, right leg trailing with the knee near the sand
       if (b > 0.01 && this.air < 0.5) {
         this.legL.rotation.x -= b * 0.35; this.shinL.rotation.x += b * 0.15;
@@ -366,7 +398,8 @@ export class Mech {
         this.hips.position.y -= b * 0.14; this.hips.rotation.x += b * 0.12;
       }
       this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.hips.rotation.x; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.hips.rotation.x;
-      this.footL.rotation.z = 0.07 * st; this.footR.rotation.z = -0.07 * st;
+      this.footL.rotation.z = 0.17 * st; this.footR.rotation.z = -0.17 * st;
+      this.footL.rotation.y = -0.2 * st; this.footR.rotation.y = 0.2 * st; // toes turned out
     }
     // torso aims; the right arm holds the rifle out
     const yr = Math.max(-1.7, Math.min(1.7, yawRel));
@@ -374,9 +407,18 @@ export class Mech {
     const id = this.idle, scan = Math.sin(this.t * 0.8) * 0.55 + Math.sin(this.t * 2.3) * 0.08;
     this.head.rotation.y = Math.max(-0.4, Math.min(0.4, yawRel - yr)) * (1 - id) + scan * id;
     this.head.rotation.x = id * 0.12;
+    if (heavy && !this.dead) { this.torso.rotation.x += 0.22 * (1 - b * 0.4); this.head.rotation.x -= 0.3; } // hunched forward, visor still level
     this.recoil = Math.max(0, this.recoil - dt * 9);
     const kick = isHero(this.kind) ? 1.6 : 1;
     this.armR.rotation.set(-1.45 + this.recoil * 0.25 * kick + id * 1.0, 0, 0.12 + id * 0.08); this.foreR.rotation.set(-0.12 - this.recoil * 0.3 * kick - id * 0.35, 0, 0);
+    if (heavy) {
+      // 0.22.1: the rifle rides upright by the shoulder until there is something to shoot, then swings level at the target
+      this.ready = Math.max(0, this.ready - dt); if (this.aimHold || this.recoil > 0.4) this.ready = 1.4;
+      const want = this.ready > 0 || this.dead ? 1 : 0; this.readyK += (want - this.readyK) * Math.min(1, dt * 9); if (this.recoil > 0.4) this.readyK = 1;
+      const r = this.readyK, q = 1 - r;
+      this.armR.rotation.set((-1.45 + this.recoil * 0.25 * kick) * r + -0.5 * q, 0, 0.2 * r + 0.36 * q);
+      this.foreR.rotation.set((-0.12 - this.recoil * 0.3 * kick) * r + -2.05 * q, 0, 0);
+    }
     if (isHero(this.kind)) { this.torso.rotation.x += this.recoil * 0.06; this.hips.position.y -= id * 0.05; }
     // visor blink and vent steam while idle (game.ts reads puff)
     if (id > 0.5) {
@@ -396,7 +438,7 @@ export class Mech {
       this.torso.rotation.y = yr + this.slashDir * (k - 0.5) * 0.9;
       this.blade.visible = true;
     } else {
-      if (isHero(this.kind)) { this.armL.rotation.set(s * 0.4 * w + b * 0.95, 0, -0.18 - b * 0.55); this.foreL.rotation.set(-0.3 - b * 0.25, 0, 0); } // 0.18: left arm swept back in the boost
+      if (isHero(this.kind)) { this.armL.rotation.set(s * 0.4 * w + b * 0.95, 0, -0.42 - b * 0.45); this.foreL.rotation.set(-0.3 - b * 0.25, 0, 0); } // 0.18: left arm swept back in the boost
       else { this.armL.rotation.set(s * 0.4 * w - b * 0.5, 0, -0.18 - b * 0.25); this.foreL.rotation.set(-0.3 - b * 0.4, 0, 0); }
       // harpoon: the left arm comes up level to shoot the anchor, then drops back
       this.aimL = Math.max(0, this.aimL - dt); this.aimLK += ((this.aimL > 0 ? 1 : 0) - this.aimLK) * Math.min(1, dt * 14);
@@ -407,8 +449,13 @@ export class Mech {
     this.flare = Math.max(0, this.flare - dt * 4);
     const pilot = isHero(this.kind) && !this.dead ? 0.16 + Math.random() * 0.06 : 0;
     const fl = Math.max(pilot, b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0) + this.flare * 1.1;
-    { const hero = isHero(this.kind), len = hero ? 2.6 : 1.3, wid = hero ? 0.7 : 0.5; // 0.18: the Kestrel's big boosters throw long jets
+    { const hero = isHero(this.kind), len = hero ? 1.15 : 1.3, wid = hero ? 0.45 : 0.5; // 0.22.1: the hero's backpack jets are short now; the hip jets carry the boost
       for (const f of this.flames) f.scale.set(0.7 + fl * wid, fl * len + 0.001, 0.7 + fl * wid); }
+    if (this.hipJets.length) {
+      const hf = this.dead ? 0 : Math.max(pilot * 1.3, b > 0.05 ? b * (0.9 + Math.random() * 0.5) : 0) + this.flare * 1.4; this.hipFl = hf;
+      for (const f of this.hipJets) { const j = 0.85 + Math.random() * 0.3; f.scale.set((0.7 + hf * 1.0) * j, hf * 1.6 * (0.8 + Math.random() * 0.4) + 0.001, (0.7 + hf * 1.0) * j); }
+      if (this.groundGlow) { const gy = this.root.position.y; (this.groundGlow.material as THREE.MeshBasicMaterial).opacity = Math.max(0, hf - 0.2) * 0.55 * Math.max(0, 1 - gy / 6); this.groundGlow.position.y = 0.06 - gy / (this.root.scale.y || 1); }
+    }
     { const v = this.dead ? 0 : Math.max(b * (0.6 + Math.random() * 0.4), this.flare * 0.9, this.crouch > 0 ? 0.5 : 0); for (let i = 0; i < this.verniers.length; i++) { const e = Math.max(v, this.vern[i % 2] * (0.85 + Math.random() * 0.3)); this.verniers[i].scale.set(1 + e * 0.4, e + 0.001, 1 + e * 0.4); } this.vern[0] = Math.max(0, this.vern[0] - dt * 5); this.vern[1] = Math.max(0, this.vern[1] - dt * 5); }
     // ---- moving armour: shoulder pads lag and flare, skirts lift when skating or airborne, vents dump heat
     { const k = Math.min(1, dt * 10);

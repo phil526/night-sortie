@@ -28,7 +28,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.22.0';
+const VERSION = '0.22.1';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -620,7 +620,7 @@ function frame(now: number) {
 // Philip 12 Dec: "switch camera to a third person view" like a mech-sim clip. The view sits low behind and to the right of
 // the frame so it stands in the lower left; the right stick / arrows / mouse turn it, the left stick moves relative to it,
 // and the guns fire where it looks, snapping to a lock inside the hexagon aim box. T / L3 / the VIEW key swap views.
-let camYaw = Math.PI, camPitch = 0, chaseDist = 10, chaseReady = false;
+let camYaw = Math.PI, camPitch = 0, chaseDist = 10, chaseSide = 3, chaseReady = false;
 const chaseAt = new THREE.Vector3(), chaseLook = new THREE.Vector3();
 function chaseView() { return save.cam === 'chase' && (screen === 'play' || screen === 'pause' || screen === 'dead' || screen === 'clear'); }
 /** Body classes, touch label, fov and near plane for the current view. */
@@ -664,17 +664,24 @@ function chaseCamera(dt: number) {
   const pit = camPitch - 0.17, cp = Math.cos(pit), sp = Math.sin(pit);
   const side = wide ? 3.3 : 1.4, want = wide ? 11 : 13.5;
   // pivot over the right shoulder; the camera swings back from it, pulled in where a cliff or outcrop is in the way
-  const px = P.x + rx * side, py = Math.max(my, gy) + 4.2, pz = P.z + rz * side;
+  // hugging a cliff on the right: slide the shoulder pivot back towards the frame so it never sits inside the rock
+  const by = Math.max(my, gy) + 4.2; let sd = side;
+  for (let k = 0.4; k <= side; k += 0.4) { const qx = P.x + rx * (k + 0.8), qz = P.z + rz * (k + 0.8); if (W.heightAt(qx, qz) > by - 1.2 || W.solid(qx, by - 1, qz)) { sd = Math.max(0, k - 0.8); break; } }
+  chaseSide += (sd - chaseSide) * Math.min(1, dt * (sd < chaseSide ? 12 : 2)); if (!chaseReady) chaseSide = sd;
+  const px = P.x + rx * chaseSide, py = by, pz = P.z + rz * chaseSide;
   let free = want;
   for (let t = 1.2; t <= want; t += 0.6) {
     const x = px - fx * cp * t, y = py - sp * t + 1, z = pz - fz * cp * t;
-    if (W.solid(x, y - 0.6, z) || W.heightAt(x, z) > y - 0.9) { free = Math.max(2.6, t - 0.9); break; }
+    let hit = W.solid(x, y - 0.6, z) || W.heightAt(x, z) > y - 0.9;
+    // also keep the frame's chest in sight: a ledge between the camera and the body (not just the pivot) pulls it in
+    if (!hit) for (let k = 0.15; k < 1; k += 0.14) { const qx = P.x + (x - P.x) * k, qy = my + 2.6 + (y - my - 2.6) * k, qz = P.z + (z - P.z) * k; if (W.heightAt(qx, qz) > qy - 0.3 || W.solid(qx, qy, qz)) { hit = true; break; } }
+    if (hit) { free = Math.max(2.6, t - 0.9); break; }
   }
   chaseDist += (free - chaseDist) * Math.min(1, dt * (free < chaseDist ? 14 : 2.5));
   if (!chaseReady) { chaseDist = free; }
   const sh = game.shake * game.shake * 0.5;
   const cx = px - fx * cp * chaseDist + (Math.random() - 0.5) * sh, cy = py - sp * chaseDist + 1 + (Math.random() - 0.5) * sh * 0.5, cz = pz - fz * cp * chaseDist + (Math.random() - 0.5) * sh;
-  chaseAt.set(cx, Math.max(cy, W.heightAt(cx, cz) + 1.2, 1.2), cz);
+  chaseAt.set(cx, Math.max(cy, gy + 1.2), cz);
   chaseLook.set(px + fx * cp * 30, py + sp * 30 - 0.6, pz + fz * cp * 30);
   if (!chaseReady) { camera.position.copy(chaseAt); chaseReady = true; } else camera.position.lerp(chaseAt, Math.min(1, dt * 18));
   camera.lookAt(chaseLook);

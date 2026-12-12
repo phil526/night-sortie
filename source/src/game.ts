@@ -418,7 +418,16 @@ export class Game {
     const grounded = !p.air;
     // ---- the frame's look: skate pose, flames, dust, skid marks
     m.root.position.set(p.x, p.y, p.z); m.root.rotation.y = p.yaw;
+    m.aimHold = inp.fire || !!p.lock;
     m.animate(dt, sp, p.boosting || p.lungeT > 0, angDiff(p.aimYaw, p.yaw), p.turnRate);
+    // 0.22.1: the hip jets spit crackling blue-white sparks out sideways (a few at idle, a spray on boost and dodges)
+    if (m.hipNoz.length && !p.dead) {
+      const hf = m.hipFl, n = hf > 0.6 ? 3 : Math.random() < hf * 0.6 ? 1 : 0;
+      if (n) { m.root.updateMatrixWorld(true); const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
+        for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1; m.hipNoz[i].getWorldPosition(v3);
+          for (let k = 0; k < n; k++) { const o = 7 + Math.random() * 8, bk = 4 + Math.random() * 5;
+            this.fx.glow.emit(v3.x, v3.y, v3.z, sd * cy * o - sy * bk + p.vx * 0.5, (Math.random() - 0.4) * 3, -sd * sy * o - cy * bk + p.vz * 0.5, 0.12 + Math.random() * 0.14, 0.32 + Math.random() * 0.2, 0.04, 0xeaf6ff, 0x3a7cff, 1, 2.6, -5); } } }
+    }
     if ((p.boosting || p.lungeT > 0) && sp > 6 && grounded) {
       m.root.updateMatrixWorld(true);
       { const vl = Math.hypot(p.vx, p.vz) || 1; for (const f of m.flames) { f.getWorldPosition(v3); this.fx.thrust(v3.x, v3.y, v3.z, -p.vx * 0.2, -p.vz * 0.2, -p.vx / vl, -p.vz / vl, p.boosting ? 1 : 0.6); } }
