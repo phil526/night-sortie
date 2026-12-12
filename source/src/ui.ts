@@ -312,7 +312,7 @@ export class Hud {
   private drawLock(g: Game, cam: THREE.Camera) {
     const lk = g.p.lock;
     if (!lk || g.p.dead) { this.reticle.style.opacity = '0'; this.plate.style.opacity = '0'; this.lockId = -1; return; }
-    if (lk.id !== this.lockId) { this.lockId = lk.id; this.lockT = 0; audio.play('lock', 0.5); }
+    if (lk.id !== this.lockId) { this.lockId = lk.id; this.lockT = 0; } // 0.26.3: no lock-on ping (Philip)
     this.lockT += 1 / 60;
     const h = lk.kind === 'boss' ? 4 : lk.kind === 'drone' ? 2.2 : lk.kind === 'crawler' ? 1.4 : lk.kind === 'elite' ? 2.4 : 1.8;
     const [sx, sy] = this.toScreen(lk.x, h + (lk.alt ?? 0), lk.z, cam); // 0.24.0: gunships fly at alt

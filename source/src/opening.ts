@@ -20,6 +20,9 @@ import VOICES from './audio/voice.json';
 import { blob, glow as glowTex } from './render/textures';
 import type { Post } from './render/post';
 import { audio } from './audio/audio';
+import { ST } from './stages';
+// 0.26.3: the opening plays before every operation, so its words name the stage being dropped on
+const dzName = () => ST.title.replace(/^THE /, 'the ').replace(/\b([A-Z])([A-Z]+)\b/g, (_, a, b) => a + b.toLowerCase());
 
 const $ = (id: string) => document.getElementById(id)!;
 const ease = (k: number) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
@@ -129,7 +132,7 @@ export class Opening {
     if (this.subT > 0) { this.subT -= dt; if (this.subT <= 0) $('opSub').classList.remove('show'); }
     // ---------------- 0: a black card with the setting
     if (t < T.boot) {
-      if (this.once('card0')) { $('cinetext').innerHTML = 'MERIDIAN YEAR 0211 · THE SABLE DIRECTORATE HOLDS THE DRY SEA'; $('cinetext').style.opacity = '1'; }
+      if (this.once('card0')) { $('cinetext').innerHTML = `MERIDIAN YEAR 0211 · THE SABLE DIRECTORATE HOLDS ${ST.title}`; $('cinetext').style.opacity = '1'; }
       this.renderBlack(); return true;
     }
     // ---------------- 1: cockpit boot-up over Mira's eyes
@@ -354,7 +357,7 @@ export class Opening {
   private updateOrbit(dt: number, t: number) {
     if (!this.os) this.makeOrbit();
     const cam = this.camera, k = (t - T.orbit) / (T.pod - T.orbit), os = this.os!;
-    if (this.once('orbit')) { $('opEyes').classList.remove('on'); $('opBoot').innerHTML = ''; bootFrame(-1); $('cinetext').style.opacity = '0'; this.flash(0.7); cam.near = 0.5; cam.far = 6000; cam.updateProjectionMatrix(); audio.play('surge', 0.6, 0.45); this.sub('m4', 'MIRA', 'Orbit insertion. Drop zone in sight: the Dry Sea.'); this.phase = 'orbit'; }
+    if (this.once('orbit')) { $('opEyes').classList.remove('on'); $('opBoot').innerHTML = ''; bootFrame(-1); $('cinetext').style.opacity = '0'; this.flash(0.7); cam.near = 0.5; cam.far = 6000; cam.updateProjectionMatrix(); audio.play('surge', 0.6, 0.45); this.sub('m4', 'MIRA', `Orbit insertion. Drop zone in sight: ${dzName()}.`); this.phase = 'orbit'; }
     // the pod falls from beside the carrier towards the night side, picking up a plasma glow as it bites the air
     const pp = new THREE.Vector3(-18 + k * 46, 92 - k * 64 - k * k * 18, -40 + k * 70);
     const vel = new THREE.Vector3(46, -64 - 36 * k, 70).normalize();
@@ -393,7 +396,7 @@ export class Opening {
     if (km < 0) { el.classList.remove('on'); return; }
     el.classList.add('on');
     const bar = Math.max(0, Math.min(1, km / 212));
-    el.innerHTML = `<div class="hd">${FRAME_NAME} · DROP</div><div class="row"><span>ALT</span><b>${km >= 10 ? km.toFixed(1) : km.toFixed(2)}</b><i>KM</i></div><div class="row"><span>VEL</span><b>${kms.toFixed(2)}</b><i>KM/S</i></div><div class="tape"><em style="height:${(bar * 100).toFixed(1)}%"></em></div><div class="what">${what}</div><div class="dz">DROP ZONE · ${'THE DRY SEA'}</div>`;
+    el.innerHTML = `<div class="hd">${FRAME_NAME} · DROP</div><div class="row"><span>ALT</span><b>${km >= 10 ? km.toFixed(1) : km.toFixed(2)}</b><i>KM</i></div><div class="row"><span>VEL</span><b>${kms.toFixed(2)}</b><i>KM/S</i></div><div class="tape"><em style="height:${(bar * 100).toFixed(1)}%"></em></div><div class="what">${what}</div><div class="dz">DROP ZONE · ${ST.title}</div>`;
   }
 
   private startPod() {
@@ -589,21 +592,31 @@ export class Opening {
 
 const CLOUD_Y = [128, 84];
 /** 0.21: the planet seen from orbit: ochre desert, the pale salt basin of the Dry Sea, dark ridges, thin cloud. */
+// 0.26.3: each operation's world seen from orbit: [ground, light blot, dark blot, drop basin, seas?, clouds?]
+const PLANET: Record<string, [string, string, string, string, boolean, boolean]> = {
+  drysea: ['#7a5a3e', 'rgba(150,110,70,.35)', 'rgba(70,48,34,.35)', 'rgba(214,200,176,.42)', true, true],
+  shelf: ['#9aa8b8', 'rgba(230,238,248,.45)', 'rgba(80,96,120,.35)', 'rgba(244,248,255,.5)', true, true],
+  jungle: ['#2f5232', 'rgba(70,120,60,.4)', 'rgba(20,40,26,.4)', 'rgba(40,90,70,.45)', true, true],
+  city: ['#5a5650', 'rgba(120,112,100,.35)', 'rgba(40,36,34,.4)', 'rgba(150,140,128,.4)', true, true],
+  colony: ['#4e5a6a', 'rgba(110,130,150,.35)', 'rgba(30,38,50,.4)', 'rgba(150,170,190,.4)', true, true],
+  moon: ['#6e6e72', 'rgba(150,150,154,.4)', 'rgba(40,40,44,.45)', 'rgba(30,30,34,.5)', false, false],
+};
 function planetTex(): THREE.Texture {
+  const [base, lite, dark, basin, seas, clouds] = PLANET[ST.id] ?? PLANET.drysea;
   const c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const g = c.getContext('2d')!;
-  g.fillStyle = '#7a5a3e'; g.fillRect(0, 0, 2048, 1024);
+  g.fillStyle = base; g.fillRect(0, 0, 2048, 1024);
   const blot = (x: number, y: number, r: number, col: string) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); };
-  for (let i = 0; i < 260; i++) blot(Math.random() * 2048, 120 + Math.random() * 780, 20 + Math.random() * 120, Math.random() < 0.5 ? 'rgba(150,110,70,.35)' : 'rgba(70,48,34,.35)');
+  for (let i = 0; i < 260; i++) blot(Math.random() * 2048, 120 + Math.random() * 780, 20 + Math.random() * 120, Math.random() < 0.5 ? lite : dark);
   // the Dry Sea: a huge pale salt basin with cracked edges, where the drop goes in (centre of the texture)
-  for (let i = 0; i < 60; i++) blot(1024 + (Math.random() - 0.5) * 420, 512 + (Math.random() - 0.5) * 200, 40 + Math.random() * 110, 'rgba(214,200,176,.42)');
+  for (let i = 0; i < 60; i++) blot(1024 + (Math.random() - 0.5) * 420, 512 + (Math.random() - 0.5) * 200, 40 + Math.random() * 110, basin);
   // ridges: dark wandering lines
   g.lineCap = 'round';
   for (let i = 0; i < 70; i++) { let x = Math.random() * 2048, y = 150 + Math.random() * 720, a = Math.random() * 6.28; g.strokeStyle = `rgba(40,26,20,${0.25 + Math.random() * 0.3})`; g.lineWidth = 1 + Math.random() * 4; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 30; k++) { a += (Math.random() - 0.5) * 0.8; x += Math.cos(a) * 9; y += Math.sin(a) * 9; g.lineTo(x, y); } g.stroke(); }
   // two small dark seas and the polar ice
-  blot(420, 360, 120, 'rgba(24,40,60,.8)'); blot(1640, 640, 90, 'rgba(24,40,60,.75)');
+  if (seas) { blot(420, 360, 120, 'rgba(24,40,60,.8)'); blot(1640, 640, 90, 'rgba(24,40,60,.75)'); }
   const ice = g.createLinearGradient(0, 0, 0, 1024); ice.addColorStop(0, 'rgba(236,240,248,.95)'); ice.addColorStop(0.09, 'rgba(236,240,248,0)'); ice.addColorStop(0.91, 'rgba(236,240,248,0)'); ice.addColorStop(1, 'rgba(236,240,248,.95)'); g.fillStyle = ice; g.fillRect(0, 0, 2048, 1024);
   // cloud streaks
-  for (let i = 0; i < 90; i++) { const x = Math.random() * 2048, y = 100 + Math.random() * 820, w = 60 + Math.random() * 260; g.fillStyle = `rgba(250,250,255,${0.08 + Math.random() * 0.14})`; g.beginPath(); g.ellipse(x, y, w, 6 + Math.random() * 18, (Math.random() - 0.5) * 0.4, 0, 6.28); g.fill(); }
+  for (let i = 0; i < (clouds ? 90 : 0); i++) { const x = Math.random() * 2048, y = 100 + Math.random() * 820, w = 60 + Math.random() * 260; g.fillStyle = `rgba(250,250,255,${0.08 + Math.random() * 0.14})`; g.beginPath(); g.ellipse(x, y, w, 6 + Math.random() * 18, (Math.random() - 0.5) * 0.4, 0, 6.28); g.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 
