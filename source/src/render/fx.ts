@@ -259,8 +259,8 @@ export class Fx {
   cam = new THREE.Vector3(0, 60, 0);
   private later: { t: number; fn: () => void }[] = []; private clock = 0;
   private chunks: { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hot: number }[] = [];
-  private arcs: { x: number; y: number; z: number; a0: number; a1: number; r: number; t: number; max: number; col: number }[] = [];
-  private flashes: { x: number; y: number; z: number; yaw: number; t: number; max: number; s: number; spin: number }[] = [];
+  private arcs: { x: number; y: number; z: number; a0: number; a1: number; r: number; t: number; max: number; col: number; core: number; smear: number; w: number }[] = [];
+  private flashes: { x: number; y: number; z: number; yaw: number; t: number; max: number; s: number; spin: number; pal: [number, number, number, number] }[] = [];
   private cases!: { mesh: THREE.InstancedMesh; list: { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; wx: number; wy: number; t: number }[]; m: THREE.Matrix4; q: THREE.Quaternion; e: THREE.Euler; p: THREE.Vector3; s: THREE.Vector3 };
   constructor(scene: THREE.Scene, private quality: 'high' | 'low') {
     const hi = quality === 'high';
@@ -322,10 +322,11 @@ export class Fx {
     this.glow.emit(x, y, z, 0, 0, 0, 0.08, 1.4, 0.6, 0xffc060, 0xff8020, 0.8);
     if (Math.random() < 0.4) this.flashLight(x, y + 0.8, z, 0xffa050, 6, 0.09);
   }
-  muzzle(x: number, y: number, z: number, dx: number, dz: number, col = 0xffc060, star = false) {
+  /** pal = [spike, core, cross, points] colours of the star flash; s = its size. */
+  muzzle(x: number, y: number, z: number, dx: number, dz: number, col = 0xffc060, star = false, pal: [number, number, number, number] = [0xffd070, 0xfff4c8, 0xffc050, 0xffa040], s = 1, hot = 0xff6020) {
     if (Math.random() < 0.6) this.flashLight(x + dx, y + 0.6, z + dz, col, 9, 0.07);
-    this.glow.emit(x, y, z, dx * 4, 0, dz * 4, 0.07, 2.6, 1.2, col, 0xff6020, 1, 6);
-    if (star) this.flashes.push({ x: x + dx * 0.5, y, z: z + dz * 0.5, yaw: Math.atan2(dx, dz), t: 0, max: 0.06, s: 0.85 + Math.random() * 0.4, spin: Math.random() < 0.5 ? 0 : Math.PI / 4 });
+    this.glow.emit(x, y, z, dx * 4, 0, dz * 4, 0.07, 2.6 * s, 1.2 * s, col, hot, 1, 6);
+    if (star) this.flashes.push({ x: x + dx * 0.5 * s, y, z: z + dz * 0.5 * s, yaw: Math.atan2(dx, dz), t: 0, max: 0.06 * (0.6 + s * 0.4), s: (0.85 + Math.random() * 0.4) * s, spin: Math.random() < 0.5 ? 0 : Math.PI / 4, pal });
   }
   /** 0.18: a spent brass casing that tumbles out, bounces and lies on the sand for a while. */
   casing(x: number, y: number, z: number, vx: number, vy: number, vz: number) {
@@ -411,6 +412,60 @@ export class Fx {
     const dc = Math.hypot(x - this.cam.x, z - (this.cam.z - 30));
     if (size >= 1.2 && dc < 40) this.kick = Math.max(this.kick, Math.min(1, size * 0.35));
   }
+  // ---------------------------------------------------------------- 0.21.2: each frame's own weapon look
+  /** BASTION cannon: a big orange muzzle blast, a fan of fire out of the barrel, a quick grey puff and a ring of heat. */
+  cannonBlast(x: number, y: number, z: number, dx: number, dz: number) {
+    this.muzzle(x, y, z, dx, dz, 0xff9a40, true, [0xff8a30, 0xffe0a0, 0xff6a20, 0xff4a10], 1.9, 0xff3010);
+    for (let i = 0; i < 7; i++) { const a = Math.atan2(dx, dz) + (Math.random() - 0.5) * 0.7, sp = 10 + Math.random() * 12; this.fire.emit(x + dx * 0.6, y, z + dz * 0.6, Math.sin(a) * sp, 0.5 + Math.random() * 1.5, Math.cos(a) * sp, 0.16 + Math.random() * 0.1, 0.7, 1.6, 0xffe070, 0xd03010, 1, 7, 0.5); }
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.28; this.glow.emit(x + dx * 0.8, y, z + dz * 0.8, Math.cos(a) * 7 * Math.abs(dz) + dx * 3, Math.sin(a) * 6, -Math.cos(a) * 7 * Math.abs(dx) + dz * 3, 0.14, 0.7, 0.2, 0xffc070, 0xff5010, 0.9, 6); }
+    for (let i = 0; i < 2; i++) this.cel.emit(x + dx * 1.2, y, z + dz * 1.2, dx * 4 + (Math.random() - 0.5) * 2, 0.8, dz * 4 + (Math.random() - 0.5) * 2, 0.45 + Math.random() * 0.2, 0.9, 2.2, 0xd8d0c8, 0x7a7068, 0.7, 3, 0.2);
+    this.haze(x + dx, y, z + dz, 2.4, 1);
+  }
+  /** BASTION shell bursting: an orange flak ball, a ring of hot fragments and a ground shock ring. */
+  flak(x: number, y: number, z: number, r: number) {
+    this.glow.emit(x, y, z, 0, 0, 0, 0.12, 3.5, 6.5, 0xffe0a0, 0xff5010, 1);
+    this.boom.emit(x, y + 0.3, z, 0, 1, 0, 0.7, 3.2, 4.4, 0xffffff, 0xffffff, 1, 0.6, 0.5);
+    for (let i = 0; i < 14; i++) { const a = (i / 14) * 6.28 + Math.random() * 0.2, sp = 14 + Math.random() * 8; this.glow.emit(x, y, z, Math.cos(a) * sp, 2 + Math.random() * 5, Math.sin(a) * sp, 0.3 + Math.random() * 0.2, 0.55, 0.15, 0xffb050, 0xff3a10, 1, 2.5, -16); }
+    this.shock.push({ x, z, t: 0, max: 0.32, r: r * 1.6 });
+    this.flashLight(x, y + 1.5, z, 0xff8a30, 10, 0.25);
+  }
+  /** BASTION shell in flight: hot embers shed behind it. */
+  shellTrail(x: number, y: number, z: number, dx: number, dz: number) {
+    this.glow.emit(x - dx * 0.8, y, z - dz * 0.8, (Math.random() - 0.5) * 1.5, 0.5 + Math.random(), (Math.random() - 0.5) * 1.5, 0.18 + Math.random() * 0.1, 0.55, 0.15, 0xffb040, 0xc02a08, 0.9, 2, -3);
+  }
+  /** SWIFT needle muzzle: a small cyan star and a twist of light, no brass (energy rounds). */
+  needleMuzzle(x: number, y: number, z: number, dx: number, dz: number) {
+    this.muzzle(x, y, z, dx, dz, 0x60f0d0, true, [0x5af0d8, 0xe8fffa, 0x40c0ff, 0x2ae0b0], 0.7, 0x0090c0);
+    this.glow.emit(x + dx * 0.3, y, z + dz * 0.3, -dz * 2, 1, dx * 2, 0.1, 0.5, 0.1, 0xb0fff0, 0x20c0b0, 1, 4);
+  }
+  /** SWIFT needle hit: cyan splinters and a crackle of light. */
+  needleHit(x: number, y: number, z: number, dx: number, dz: number) {
+    this.spray(x, y, z, -dx, -dz, 5, 0x80fff0, 1.0);
+    this.glow.emit(x, y, z, 0, 0, 0, 0.07, 1.4, 0.4, 0xc8fff8, 0x20b0c0, 1);
+    for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28; this.streaks.add(x + Math.sin(a) * 0.4, y, z + Math.cos(a) * 0.4, 0.08, 0.9, a, 0x9ffff0, 3); }
+  }
+  /** BASTION rocket exhaust: a flame tongue and sparks, no smoke left hanging. */
+  rocketTrail(x: number, y: number, z: number) {
+    this.fire.emit(x, y, z, (Math.random() - 0.5) * 1.2, 0.3, (Math.random() - 0.5) * 1.2, 0.14, 0.7, 0.25, 0xffe080, 0xe03810, 1, 3, 0);
+    if (Math.random() < 0.4) this.glow.emit(x, y, z, (Math.random() - 0.5) * 4, Math.random() * 3, (Math.random() - 0.5) * 4, 0.25, 0.3, 0.1, 0xffc060, 0xff4010, 1, 2, -10);
+  }
+  /** SWIFT micro-missile: a thin cyan comet tail. */
+  swarmTrail(x: number, y: number, z: number) {
+    this.glow.emit(x, y, z, 0, 0, 0, 0.22, 0.45, 0.08, 0x9ffff0, 0x1890d0, 0.9, 0);
+  }
+  /** SWIFT micro-missile hit: a crisp cyan pop with a ring of sparks. */
+  swarmPop(x: number, y: number, z: number) {
+    this.glow.emit(x, y, z, 0, 0, 0, 0.14, 2.6, 3.4, 0xd8fff8, 0x20c0d0, 1);
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.28, sp = 9 + Math.random() * 5; this.glow.emit(x, y, z, Math.cos(a) * sp, 1 + Math.random() * 4, Math.sin(a) * sp, 0.22, 0.4, 0.1, 0x8ffff0, 0x1080c0, 1, 3, -12); }
+    this.flashLight(x, y + 1, z, 0x60f0e0, 6, 0.14);
+  }
+  /** BASTION heat-axe finisher: the axe hits the ground, a ring of fire and a shock wave. */
+  heatSlam(x: number, z: number, r: number) {
+    this.shock.push({ x, z, t: 0, max: 0.4, r: r * 1.4 });
+    for (let i = 0; i < 18; i++) { const a = (i / 18) * 6.28, sp = 10 + Math.random() * 6; this.fire.emit(x + Math.cos(a) * 0.8, 0.4, z + Math.sin(a) * 0.8, Math.cos(a) * sp, 1 + Math.random() * 2, Math.sin(a) * sp, 0.3 + Math.random() * 0.15, 1, 2.2, 0xffe070, 0xc82a10, 1, 4, 0.5); }
+    this.shockwave(x, 0.5, z, 0.8);
+    this.flashLight(x, 2, z, 0xff7030, 12, 0.3);
+  }
   /** A ring that bends the picture and shoves a wave of dust across the sand. */
   shockwave(x: number, y: number, z: number, size: number) {
     if (this.quality === 'high') this.waves.push({ x, y: Math.max(0.5, y), z, t: 0, max: 0.55, r: 9 * size, k: Math.min(1.2, 0.5 + size * 0.3) });
@@ -459,7 +514,7 @@ export class Fx {
     this.kick = Math.max(this.kick, 0.4);
   }
   /** A saber swing: a fading arc of light drawn round (x,z) from angle a0 to a1. */
-  arc(x: number, y: number, z: number, a0: number, a1: number, r: number, col = 0x5ce0ff) { this.arcs.push({ x, y, z, a0, a1, r, t: 0, max: 0.42, col }); if (this.quality === 'high') for (let i = 0; i < 5; i++) { const u = i / 4, a = a0 + (a1 - a0) * u; this.after(u * 0.08, () => this.haze(x + Math.sin(a) * r, y, z + Math.cos(a) * r, 1.6, 0.8)); } }
+  arc(x: number, y: number, z: number, a0: number, a1: number, r: number, col = 0x5ce0ff, core = 0xf4fdff, smear = 0x2a90d0, w = 1) { this.arcs.push({ x, y, z, a0, a1, r, t: 0, max: 0.42, col, core, smear, w }); if (this.quality === 'high') for (let i = 0; i < 5; i++) { const u = i / 4, a = a0 + (a1 - a0) * u; this.after(u * 0.08, () => this.haze(x + Math.sin(a) * r, y, z + Math.cos(a) * r, 1.6, 0.8)); } }
   /** A fire that keeps burning on a wreck; it lights the ground under it. */
   burn(x: number, y: number, z: number, s = 1, wreck = false) {
     if (Math.random() < 0.5) this.fire.emit(x + (Math.random() - 0.5) * s, y, z + (Math.random() - 0.5) * s, 0, 2 + Math.random() * 2, 0, 0.5 + Math.random() * 0.3, 1 * s, 0.3 * s, 0xffd060, 0xc02010, 0.95, 1, 1);
@@ -489,18 +544,19 @@ export class Fx {
         const ang = a.a0 + (a.a1 - a.a0) * u, head = u > sweep - 0.25 ? 1 : 0.6;
         const fade = (1 - k) * (0.25 + u * 0.75);
         const px = a.x + Math.sin(ang) * a.r, pz = a.z + Math.cos(ang) * a.r;
-        this.streaks.add(px, a.y, pz, 1.25 * head + 0.35, a.r * 0.26, ang + Math.PI / 2, a.col, 2.6 * fade);
-        this.streaks.add(px, a.y, pz, 0.32 * head + 0.1, a.r * 0.24, ang + Math.PI / 2, 0xf4fdff, 3.4 * fade);
+        this.streaks.add(px, a.y, pz, (1.25 * head + 0.35) * a.w, a.r * 0.26, ang + Math.PI / 2, a.col, 2.6 * fade);
+        this.streaks.add(px, a.y, pz, (0.32 * head + 0.1) * a.w, a.r * 0.24, ang + Math.PI / 2, a.core, 3.4 * fade);
         const ix = a.x + Math.sin(ang) * a.r * 0.7, iz = a.z + Math.cos(ang) * a.r * 0.7;
-        this.streaks.add(ix, a.y - 0.05, iz, a.r * 0.55, a.r * 0.24, ang + Math.PI / 2, 0x2a90d0, 0.9 * fade);
+        this.streaks.add(ix, a.y - 0.05, iz, a.r * 0.55, a.r * 0.24, ang + Math.PI / 2, a.smear, 0.9 * fade);
       }
     }
     // 0.18: star-shaped muzzle flashes (gold, a long spike down the barrel, a short cross, small diagonal points)
     this.flashes = this.flashes.filter(f => (f.t += dt) < f.max);
     for (const f of this.flashes) { const k = 1 - f.t / f.max, s = f.s * (0.7 + k * 0.5);
-      this.streaks.add(f.x, f.y, f.z, 0.42 * s, 3.0 * s, f.yaw, 0xffd070, 3.2 * k); this.streaks.add(f.x, f.y, f.z, 0.14 * s, 2.4 * s, f.yaw, 0xfff4c8, 3 * k);
-      this.streaks.add(f.x, f.y, f.z, 0.32 * s, 1.5 * s, f.yaw + Math.PI / 2, 0xffc050, 2.6 * k);
-      this.streaks.add(f.x, f.y, f.z, 0.2 * s, 0.95 * s, f.yaw + Math.PI / 4 + f.spin, 0xffa040, 2 * k); this.streaks.add(f.x, f.y, f.z, 0.2 * s, 0.95 * s, f.yaw - Math.PI / 4 + f.spin, 0xffa040, 2 * k); }
+      const P = f.pal;
+      this.streaks.add(f.x, f.y, f.z, 0.42 * s, 3.0 * s, f.yaw, P[0], 3.2 * k); this.streaks.add(f.x, f.y, f.z, 0.14 * s, 2.4 * s, f.yaw, P[1], 3 * k);
+      this.streaks.add(f.x, f.y, f.z, 0.32 * s, 1.5 * s, f.yaw + Math.PI / 2, P[2], 2.6 * k);
+      this.streaks.add(f.x, f.y, f.z, 0.2 * s, 0.95 * s, f.yaw + Math.PI / 4 + f.spin, P[3], 2 * k); this.streaks.add(f.x, f.y, f.z, 0.2 * s, 0.95 * s, f.yaw - Math.PI / 4 + f.spin, P[3], 2 * k); }
     { const C = this.cases; let i = 0;
       for (const c of C.list) { c.t -= dt;
         if (c.y > 0.06 || c.vy > 0) { c.vy -= 24 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.rx += c.wx * dt; c.ry += c.wy * dt; if (c.y < 0.06) { c.y = 0.06; if (c.vy < -3) { c.vy *= -0.35; c.vx *= 0.5; c.vz *= 0.5; c.wx *= 0.5; } else { c.vy = 0; c.vx = c.vz = 0; c.rx = Math.PI / 2; } } }
