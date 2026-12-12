@@ -155,6 +155,21 @@ body.touch #feed { top: 190px; }
 .tmap { position: absolute; right: max(196px, calc(env(safe-area-inset-right) + 196px)); top: 60px; width: 46px; height: 40px; display: none; align-items: center; justify-content: center; background: #ff9a3c; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); font: 700 10px var(--mono); letter-spacing: 1px; color: #9dffb4; text-shadow: 0 0 5px #9dffb4; }
 .tmap::before { content: ''; position: absolute; inset: 2px; clip-path: inherit; background: linear-gradient(#1a1f25, #0a0d10); z-index: -1; } .tmap { isolation: isolate; }
 #touch.used .tmap { display: flex; }
+/* 0.22.0: VIEW key under MAP swaps the top-down and chase cameras */
+.tcam { position: absolute; right: max(196px, calc(env(safe-area-inset-right) + 196px)); top: 108px; width: 46px; height: 40px; display: none; align-items: center; justify-content: center; background: #ff9a3c; clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); font: 700 10px var(--mono); letter-spacing: 1px; color: #9dffb4; text-shadow: 0 0 5px #9dffb4; isolation: isolate; }
+.tcam::before { content: ''; position: absolute; inset: 2px; clip-path: inherit; background: linear-gradient(#1a1f25, #0a0d10); z-index: -1; }
+#touch.used .tcam { display: flex; }
+body.intro .tcam { display: none !important; }
+/* chase camera aim box: a wide hexagon frame in the middle of the screen, lock reticle snaps inside it */
+#chasebox { position: absolute; left: 50%; top: 46%; width: min(30vw, 300px); aspect-ratio: 1.45; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .25s; }
+body.chase #chasebox { opacity: 1; }
+#chasebox svg { width: 100%; height: 100%; overflow: visible; }
+#chasebox .hx { fill: none; stroke: #7dffc4; stroke-width: 1.4; opacity: .55; vector-effect: non-scaling-stroke; }
+#chasebox .tk { stroke: #ffb060; stroke-width: 2; vector-effect: non-scaling-stroke; }
+#chasebox .dot { fill: #ffb060; }
+#chasebox.locked .hx { stroke: #ffb060; opacity: .8; }
+body.chase.playing canvas#game { cursor: none; }
+
 @media (max-height: 500px) { .tstick.aim { left: calc(100% - 300px); } .tb-boost { width: 88px; height: 88px; } .tb-hop { width: 60px; height: 60px; right: calc(max(14px, env(safe-area-inset-right)) + 164px); } .tb-missile { width: 68px; height: 68px; right: calc(max(14px, env(safe-area-inset-right)) + 92px); } .tb-saber { width: 68px; height: 68px; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 92px); } .tb-repair { width: 54px; height: 54px; right: calc(max(14px, env(safe-area-inset-right)) + 80px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px); } #radio { width: 44vw; } #minimap { width: 120px; height: 120px; } #feed, body.touch #feed { top: 140px; } body.touch #gauge { top: 128px; transform: scale(.58); } #pilot { display: none; } }
 body.touch #bl { bottom: auto; top: 290px; } body.touch #pilot { width: 44px; height: 52px; }
 @media (max-height: 500px) { body.touch #bl { top: 210px; } }

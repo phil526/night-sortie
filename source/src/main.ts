@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import './style.css';
 import titleImg from '../art/ui/title.jpg';
-import { Input } from './input';
+import { Input, type PlayerInput } from './input';
 import { Game, type Who } from './game';
 import { Hud, Menu, hangarHtml, type MenuItem } from './ui';
 import { Post } from './render/post';
@@ -28,12 +28,12 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.21.2';
+const VERSION = '0.22.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings and save
-interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; voices?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; cls?: ClassId; wing?: 'off' | 'cpu' | 'p2'; cls2?: ClassId; ops?: Record<string, { clears: number; best: number; grade: string }> }
+interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; voices?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; cls?: ClassId; wing?: 'off' | 'cpu' | 'p2'; cls2?: ClassId; cam?: 'top' | 'chase'; ops?: Record<string, { clears: number; best: number; grade: string }> }
 const SAVE_KEY = 'nightsortie.v1';
 const save: Save = { night2: false, bestGrade: '', best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
@@ -63,7 +63,9 @@ function resize() {
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); setLifePR(dpr);
   post.setSize(Math.floor(w * dpr), Math.floor(h * dpr));
   camera.aspect = w / h;
-  camera.fov = w / h < 1 ? 58 : 38;
+  camera.fov = chaseView() ? (w / h < 1 ? 74 : 56) : w / h < 1 ? 58 : 38;
+  if (screen !== 'bay') camera.near = chaseView() ? 0.3 : 4;
+  if (screen !== 'bay') camera.far = chaseView() ? 175 : 320;
   camera.updateProjectionMatrix();
   OVA.res.value.set(w * dpr, h * dpr); OVA.width.value = 1.7 * dpr;
   if (game) game.fx.setScale((h * dpr * 0.5) / Math.tan((camera.fov * Math.PI) / 360) / (w / h < 1 ? 1 : 1));
@@ -145,7 +147,7 @@ function startSortie(intro: boolean, hard = false) {
 }
 function beginPlay(drop: boolean) {
   $('cine').classList.remove('on'); ($('cinetext') as HTMLElement).innerHTML = '';
-  hud.show(true); screen = 'play';
+  hud.show(true); screen = 'play'; camMode(true);
   audio.song('zone'); audio.ambience(true);
   game.p.mech.root.visible = true;
   if (game.p2) { const q = game.p2, p = game.p; q.mech.root.visible = true; q.x = p.x + 3.5; q.z = p.z + 2.5; q.yaw = q.aimYaw = p.yaw; q.mech.root.position.set(q.x, 0, q.z); hud.banner(q.cpu ? 'WINGMAN ONLINE' : 'PLAYER 2 ONLINE', `${q.cls.code} ${q.cls.name} · ${q.cpu ? 'COMPUTER PILOT' : 'SECOND CONTROLLER'}`); }
@@ -358,6 +360,7 @@ function partMenu(k: Kept, sel = 0, note = '') {
 // ------------------------------------------------------------------ menus
 const options = (back: () => void): MenuItem[] => [
   { label: 'TOUCH CONTROLS', value: () => (save.dpad ? 'D-PAD' : 'JOYSTICK'), act: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); }, left: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); }, right: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); } },
+  { label: 'CAMERA', value: () => (save.cam === 'chase' ? 'CHASE (BEHIND)' : 'TOP-DOWN'), act: () => setCam(save.cam === 'chase' ? 'top' : 'chase', false), left: () => setCam(save.cam === 'chase' ? 'top' : 'chase', false), right: () => setCam(save.cam === 'chase' ? 'top' : 'chase', false) },
   { label: 'PICTURE', value: () => (save.quality === 'high' ? 'HIGH' : 'LOW (FASTER)'), act: () => { save.quality = save.quality === 'high' ? 'low' : 'high'; store(); applyQuality(); }, left: () => { save.quality = 'low'; store(); applyQuality(); }, right: () => { save.quality = 'high'; store(); applyQuality(); } },
   { label: 'SOUND EFFECTS', value: () => '■'.repeat(save.sfx) + '□'.repeat(10 - save.sfx), act: () => { save.sfx = (save.sfx + 1) % 11; vol(); }, left: () => { save.sfx = Math.max(0, save.sfx - 1); vol(); }, right: () => { save.sfx = Math.min(10, save.sfx + 1); vol(); } },
   { label: 'RADIO VOICES', value: () => (save.voices !== false ? 'ON' : 'OFF'), act: () => voicesSet(save.voices === false), left: () => voicesSet(save.voices === false), right: () => voicesSet(save.voices === false) },
@@ -450,7 +453,7 @@ function showHelp() {
 }
 function pause() {
   if (screen !== 'play') return;
-  screen = 'pause'; audio.duck(true); audio.hold('jetLoop', 0); audio.hold('servoLoop', 0); store();
+  screen = 'pause'; if (document.pointerLockElement) document.exitPointerLock?.(); audio.duck(true); audio.hold('jetLoop', 0); audio.hold('servoLoop', 0); store();
   const items: MenuItem[] = [
     { label: 'RESUME', act: resume },
     { label: 'LOADOUT', act: () => { store(); menu.show('LOADOUT', 'PARTS FITTED TO THE KESTREL · CHANGE AND TUNE THEM IN THE HANGAR BETWEEN SORTIES', [{ label: 'BACK', act: pauseMenu }], '', hangarHtml(game) + pilotBar()); } },
@@ -529,8 +532,11 @@ function frame(now: number) {
   { const q = game?.p2, ps = input.pads(); let idx: number | null = null;
     if (q && save.wing === 'p2' && (screen === 'play' || screen === 'intro')) idx = ps.length >= 2 ? ps[1].index : ps.length === 1 && !XBOX ? ps[0].index : null;
     input.p2Pad = idx; if (q && save.wing === 'p2') { const was = q.cpu; q.cpu = idx === null; if (was !== q.cpu && screen === 'play') hud.banner(q.cpu ? 'P2 CONTROLLER LOST' : 'PLAYER 2 JOINED', q.cpu ? 'THE COMPUTER FLIES P2 UNTIL IT IS BACK' : `${q.cls.code} ${q.cls.name}`); } }
+  input.chase = chaseView() && screen === 'play';
   const inp = input.poll();
   const inp2 = game?.p2 && !game.p2.cpu && input.p2Pad !== null ? input.pollPad(input.p2Pad) : null;
+  if (screen === 'play' && input.takeCam()) setCam(save.cam === 'chase' ? 'top' : 'chase', true);
+  if (screen === 'play' && chaseView()) chaseControl(dt, inp, inp2, dropT < 0);
   if (screen === 'intro') {
     void inp;
     const press = (introTap || m.confirm || m.back || m.pause) && !!opening && opening.t > 1.2; introTap = false;
@@ -578,6 +584,8 @@ function frame(now: number) {
     });
     if (landed === game.players.length) { dropT = -1; dropBrake = false; }
   }
+  if (chaseView()) chaseCamera(dt);
+  else {
   // camera: follows with a lead towards the aim, and shakes
   const lead = 4.5;
   const target = new THREE.Vector3(p.x + Math.sin(p.aimYaw) * lead, 0, p.z + Math.cos(p.aimYaw) * lead * 0.75);
@@ -593,6 +601,7 @@ function frame(now: number) {
   const pull = (1 + lk * 0.7) * coopZoom;
   camera.position.set(camTarget.x + CAM.x + (Math.random() - 0.5) * sh, (CAM.y + (portrait ? 8 : 0)) * pull + (Math.random() - 0.5) * sh * 0.5, camTarget.z + (CAM.z + (portrait ? 4 : 0)) * pull + (Math.random() - 0.5) * sh);
   camera.lookAt(camTarget.x, 0, camTarget.z - 1);
+  }
   const co = (window as any).__camOverride; if (co) { camera.position.set(co[0], co[1], co[2]); camera.lookAt(co[3], co[4], co[5]); }
   $('touch').classList.toggle('strike', !!game.level?.strikeReady);
   { const sk = game.arms?.kind ?? null, tb = document.querySelector('.tb-special') as HTMLElement | null;
@@ -607,6 +616,78 @@ function frame(now: number) {
   if (fpsAvg < 40 && pixelScale > 0.6) { lowFor += dt; if (lowFor > 3) { pixelScale -= 0.15; lowFor = 0; resize(); } } else lowFor = 0;
 }
 
+// ------------------------------------------------------------------ 0.22.0: chase camera (third person, low behind the frame)
+// Philip 12 Dec: "switch camera to a third person view" like a mech-sim clip. The view sits low behind and to the right of
+// the frame so it stands in the lower left; the right stick / arrows / mouse turn it, the left stick moves relative to it,
+// and the guns fire where it looks, snapping to a lock inside the hexagon aim box. T / L3 / the VIEW key swap views.
+let camYaw = Math.PI, camPitch = 0, chaseDist = 10, chaseReady = false;
+const chaseAt = new THREE.Vector3(), chaseLook = new THREE.Vector3();
+function chaseView() { return save.cam === 'chase' && (screen === 'play' || screen === 'pause' || screen === 'dead' || screen === 'clear'); }
+/** Body classes, touch label, fov and near plane for the current view. */
+function camMode(fresh: boolean) {
+  const on = chaseView();
+  document.body.classList.toggle('chase', on);
+  const lab = document.querySelector('.tstick.aim .tlabel'); if (lab) lab.textContent = on ? 'LOOK + FIRE' : 'AIM + FIRE';
+  if (on && (fresh || !chaseReady) && game?.p) { camYaw = game.p.aimYaw; camPitch = 0; chaseReady = false; }
+  if (game) game.aimCone = on ? 0.34 : 0.22;
+  if (!on && document.pointerLockElement) document.exitPointerLock?.();
+  if (!on && game?.scene.background && (game.scene.background as THREE.Texture).repeat) { const bg = game.scene.background as THREE.Texture; bg.repeat.set(1, 1); bg.offset.set(0, 0); }
+  if (!on && game?.scene.fog) { const f = game.scene.fog as THREE.Fog; f.near = ST.fog[1]; f.far = ST.fog[2]; }
+  resize();
+}
+function setCam(mode: 'top' | 'chase', banner: boolean) {
+  save.cam = mode; store(); camMode(true);
+  if (banner) hud.banner(mode === 'chase' ? 'CHASE CAMERA' : 'TOP-DOWN CAMERA', input.touchDevice ? 'VIEW KEY · SWAP BACK' : input.padUsed ? 'L3 · SWAP BACK' : 'T · SWAP BACK');
+  if (menu.open) menu.refresh();
+}
+function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, live: boolean) {
+  const [mdx, mdy] = input.takeLook();
+  const lx = inp.aimed ? inp.ax : 0, ly = inp.aimed ? inp.az : 0;
+  if (live) {
+    camYaw -= lx * Math.abs(lx) * 2.7 * dt + mdx * 0.0042;
+    camPitch = Math.max(-0.32, Math.min(0.3, camPitch - ly * Math.abs(ly) * 1.3 * dt - mdy * 0.0032));
+  }
+  const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
+  const turn = (o: PlayerInput, aim: boolean) => {
+    const mx = o.mx, mz = o.mz; o.mx = rx * mx - fx * mz; o.mz = rz * mx - fz * mz;
+    if (aim && o.aimed) { const ax = o.ax, az = o.az; o.ax = rx * ax - fx * az; o.az = rz * ax - fz * az; }
+  };
+  turn(inp, false);
+  inp.ax = fx; inp.az = fz; inp.aimed = true;
+  if (inp2) turn(inp2, true); // a human P2 keeps aiming with their own stick, turned to match this view
+}
+function chaseCamera(dt: number) {
+  const P = game.p.dead && game.p2 && !game.p2.dead ? game.p2 : game.p, W = game.world;
+  const wide = window.innerWidth >= window.innerHeight;
+  const my = P.mech.root.position.y || 0, gy = W.groundY(P.x, P.z);
+  const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
+  const pit = camPitch - 0.17, cp = Math.cos(pit), sp = Math.sin(pit);
+  const side = wide ? 3.3 : 1.4, want = wide ? 11 : 13.5;
+  // pivot over the right shoulder; the camera swings back from it, pulled in where a cliff or outcrop is in the way
+  const px = P.x + rx * side, py = Math.max(my, gy) + 4.2, pz = P.z + rz * side;
+  let free = want;
+  for (let t = 1.2; t <= want; t += 0.6) {
+    const x = px - fx * cp * t, y = py - sp * t + 1, z = pz - fz * cp * t;
+    if (W.solid(x, y - 0.6, z) || W.heightAt(x, z) > y - 0.9) { free = Math.max(2.6, t - 0.9); break; }
+  }
+  chaseDist += (free - chaseDist) * Math.min(1, dt * (free < chaseDist ? 14 : 2.5));
+  if (!chaseReady) { chaseDist = free; }
+  const sh = game.shake * game.shake * 0.5;
+  const cx = px - fx * cp * chaseDist + (Math.random() - 0.5) * sh, cy = py - sp * chaseDist + 1 + (Math.random() - 0.5) * sh * 0.5, cz = pz - fz * cp * chaseDist + (Math.random() - 0.5) * sh;
+  chaseAt.set(cx, Math.max(cy, W.heightAt(cx, cz) + 1.2, 1.2), cz);
+  chaseLook.set(px + fx * cp * 30, py + sp * 30 - 0.6, pz + fz * cp * 30);
+  if (!chaseReady) { camera.position.copy(chaseAt); chaseReady = true; } else camera.position.lerp(chaseAt, Math.min(1, dt * 18));
+  camera.lookAt(chaseLook);
+  camTarget.set(P.x + fx * 6, 0, P.z + fz * 6); // the top-down view picks up from here if swapped back
+  // looking along the ground, the far canyon fades into the night sooner so the far end is never drawn (iPad)
+  { const f = game.scene.fog as THREE.Fog; f.near = Math.min(f.near, 62); f.far = Math.min(f.far, 168); }
+  // the painted sky is a flat picture: crop it to the screen's shape so the moon stays round on a tall iPad
+  { const bg = game.scene.background as THREE.Texture | null, im = bg && (bg as any).image;
+    if (bg && !(bg as any).isCubeTexture && im && im.width) { const a = window.innerWidth / window.innerHeight, ia = im.width / im.height;
+      if (a < ia) { bg.repeat.set(a / ia, 1); bg.offset.set((1 - a / ia) / 2, 0); } else { bg.repeat.set(1, ia / a); bg.offset.set(0, 1 - ia / a); } } }
+  const box = $('chasebox'); box.classList.toggle('locked', !!game.p.lock);
+}
+
 // ------------------------------------------------------------------ 0.21.0: co-op tags over each frame and P2's own gauge strip
 let coopEl: HTMLDivElement | null = null;
 const tagV = new THREE.Vector3();
@@ -618,6 +699,7 @@ function coopHud(show: boolean) {
   const W = window.innerWidth, H = window.innerHeight;
   [game.p, q].forEach((pl, i) => {
     const el = coopEl!.children[i] as HTMLElement;
+    el.style.display = i === 0 && chaseView() ? 'none' : ''; // the chase camera is already on P1
     tagV.set(pl.x, (pl.mech.root.position.y || 0) + 6.4, pl.z).project(camera);
     const name = pl.cpu && pl.tag === 'P2' ? 'P2 · CPU' : pl.tag;
     const k = pl.dead ? 0 : pl.ap / pl.maxAp;
@@ -655,6 +737,9 @@ function boot() {
   document.addEventListener('pointerdown', () => audio.unlock());
   document.addEventListener('keydown', () => audio.unlock());
   // touch: the pause button sits above the thumb layer and answers the press itself (a click never came through on iPad)
+  // 0.22.0 chase camera: a click on the picture captures the mouse for turning; letting it go (Esc) pauses
+  canvas.addEventListener('mousedown', () => { if (screen === 'play' && chaseView() && !document.pointerLockElement) { try { const r = (canvas as any).requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch { /* not allowed here */ } } });
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && screen === 'play' && chaseView()) pause(); });
   $('pausebtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio.unlock(); if (screen === 'play') pause(); });
   // touch: a tap anywhere skips the opening film
   document.addEventListener('pointerdown', e => { if (screen === 'intro' && e.isPrimary) introTap = true; }, true);
@@ -666,6 +751,6 @@ function boot() {
   else if (qs.has('bay')) openBay(false, false);
   else showTitle();
   requestAnimationFrame(frame);
-  (window as any).__ns = { THREE, audio, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer, post, prof, openBay, get bay() { return bay; }, menu };
+  (window as any).__ns = { THREE, audio, camera, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer, post, prof, openBay, get bay() { return bay; }, menu };
 }
 loadModels().then(() => { try { boot(); } catch (e) { const l = document.getElementById('loading'); if (l) l.textContent = 'Could not start: ' + (e as Error).message; throw e; } });

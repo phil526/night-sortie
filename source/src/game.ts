@@ -264,6 +264,8 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ player
+  /** 0.22.0: how far off the aim a lock still pulls the guns onto it (wider in the chase camera's aim box). */
+  aimCone = 0.22;
   private updatePlayer(dt: number, inp: PlayerInput, p: Player) {
     const W = this.world, st = p.st, main = p === this.p, C = p.cls, G = C.gun;
     if (p.dead) return;
@@ -290,7 +292,7 @@ export class Game {
       // aim assist with a little lead on moving targets
       const L = p.lock, d = Math.hypot(L.x - p.x, L.z - p.z), tt = d / 95;
       const la = Math.atan2(L.x + L.vx * tt - p.x, L.z + L.vz * tt - p.z);
-      if (!aimGiven || Math.abs(angDiff(la, aim)) < 0.22) aim = la;
+      if (!aimGiven || Math.abs(angDiff(la, aim)) < this.aimCone) aim = la;
     }
     p.aimYaw = aim;
     const wantBoost = inp.boost && p.overheat <= 0;

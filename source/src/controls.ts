@@ -1,14 +1,14 @@
 // Remappable controls: which keys / mouse buttons and which pad buttons do each action.
 // Saved with the game; the Controls screen (main.ts) edits them, Input reads them every frame.
 
-export const BIND_ACTS = ['up', 'down', 'left', 'right', 'fire', 'boost', 'hop', 'missile', 'saber', 'special', 'repair', 'reload', 'strike', 'map', 'aimUp', 'aimDown', 'aimLeft', 'aimRight'] as const;
+export const BIND_ACTS = ['up', 'down', 'left', 'right', 'fire', 'boost', 'hop', 'missile', 'saber', 'special', 'repair', 'reload', 'strike', 'map', 'cam', 'aimUp', 'aimDown', 'aimLeft', 'aimRight'] as const;
 export type BindAct = typeof BIND_ACTS[number];
 /** Actions a pad can remap (the sticks and the D-pad move and aim, MENU pauses). */
-export const PAD_ACTS: BindAct[] = ['fire', 'boost', 'hop', 'missile', 'saber', 'special', 'repair', 'reload', 'strike', 'map'];
+export const PAD_ACTS: BindAct[] = ['fire', 'boost', 'hop', 'missile', 'saber', 'special', 'repair', 'reload', 'strike', 'map', 'cam'];
 
 export const ACT_LABEL: Record<BindAct, string> = {
   up: 'MOVE UP', down: 'MOVE DOWN', left: 'MOVE LEFT', right: 'MOVE RIGHT', fire: 'FIRE RIFLE', boost: 'BOOST / DODGE', hop: 'JET HOP', missile: 'MISSILES',
-  saber: 'BEAM SABER', special: 'SPECIAL WEAPON', repair: 'REPAIR', reload: 'RELOAD', strike: 'FIRE SUPPORT', map: 'MAP', aimUp: 'AIM UP', aimDown: 'AIM DOWN', aimLeft: 'AIM LEFT', aimRight: 'AIM RIGHT',
+  saber: 'BEAM SABER', special: 'SPECIAL WEAPON', repair: 'REPAIR', reload: 'RELOAD', strike: 'FIRE SUPPORT', map: 'MAP', cam: 'CAMERA VIEW', aimUp: 'AIM UP', aimDown: 'AIM DOWN', aimLeft: 'AIM LEFT', aimRight: 'AIM RIGHT',
 };
 
 export type KeyBinds = Record<BindAct, string[]>;
@@ -17,10 +17,10 @@ export type PadBinds = Partial<Record<BindAct, number[]>>;
 export const defaultKeys = (): KeyBinds => ({
   up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
   fire: ['Mouse0', 'KeyJ'], boost: ['ShiftLeft', 'ShiftRight'], hop: ['Space'], missile: ['Mouse2', 'KeyQ'], saber: ['KeyE', 'KeyF'], special: ['KeyV', 'Mouse1'],
-  repair: ['KeyC', 'KeyH'], reload: ['KeyR'], strike: ['KeyG', 'KeyX'], map: ['Tab', 'KeyM'],
+  repair: ['KeyC', 'KeyH'], reload: ['KeyR'], strike: ['KeyG', 'KeyX'], map: ['Tab', 'KeyM'], cam: ['KeyT'],
   aimUp: ['ArrowUp'], aimDown: ['ArrowDown'], aimLeft: ['ArrowLeft'], aimRight: ['ArrowRight'],
 });
-export const defaultPad = (): PadBinds => ({ fire: [7], boost: [0], hop: [1], missile: [6], saber: [2], special: [4], repair: [3], reload: [5], strike: [11], map: [8] });
+export const defaultPad = (): PadBinds => ({ fire: [7], boost: [0], hop: [1], missile: [6], saber: [2], special: [4], repair: [3], reload: [5], strike: [11], map: [8], cam: [10] });
 
 /** Fill in anything missing from an older save (new actions get their defaults). */
 export function mergeBinds(k: Partial<KeyBinds> | undefined, p: PadBinds | undefined): { keys: KeyBinds; pad: PadBinds } {
