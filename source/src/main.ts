@@ -28,7 +28,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.24.0';
+const VERSION = '0.25.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -89,7 +89,7 @@ let dropT = -1, dropBrake = false, coopZoom = 1;
 let opening: Opening | null = null;
 
 const events = {
-  radio: (who: Who, l: string[]) => hud.radio(who, l),
+  radio: (who: Who, l: string[], o?: { opt?: boolean; own?: boolean; join?: boolean }) => hud.radio(who, l, o),
   banner: (t: string, s?: string) => hud.banner(t, s),
   pickup: (t: string, s: string, c: string) => hud.pickup(t, s, c),
   dead: () => { if (screen === 'play') { screen = 'dead'; showDead(); } },
@@ -105,7 +105,7 @@ function newGame() {
   if (game) { game.fx.clear(); }
   setStage(save.op ?? 0);
   game = new Game(events, save.quality, hardRun, prof.level, classOf(save.cls));
-  game.chat = new Chatter(game, (w, t, u) => screen === 'play' && hud.bark(w, t, u), (w, t) => hud.radio(w, [t]));
+  game.chat = new Chatter(game, (w, t, u) => screen === 'play' && hud.bark(w, t, u), (w, t, first) => hud.radio(w, [t], { own: first }));
   $('zone').textContent = ST.title; ($('bossbar').querySelector('span') as HTMLElement).textContent = `${ST.boss.name} · '${ST.boss.short}'`;
   game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
   { const v = new THREE.Vector3(); audio.ear = (x, y, z) => { v.set(x, y, z).project(camera); const p = game.p; return { pan: Math.max(-1, Math.min(1, v.x)), dist: Math.hypot(x - p.x, z - p.z) }; }; } // 0.18.0: sounds pan by where they are on screen
@@ -892,6 +892,6 @@ function boot() {
   else if (qs.has('bay')) openBay(false, false);
   else showTitle();
   requestAnimationFrame(frame);
-  (window as any).__ns = { THREE, audio, camera, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, startSortie, input, save, get screen() { return screen; }, renderer, post, prof, openBay, get bay() { return bay; }, menu };
+  (window as any).__ns = { THREE, audio, camera, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, hud, startSortie, input, save, get screen() { return screen; }, renderer, post, prof, openBay, get bay() { return bay; }, menu };
 }
 loadModels().then(() => { try { boot(); } catch (e) { const l = document.getElementById('loading'); if (l) l.textContent = 'Could not start: ' + (e as Error).message; throw e; } });

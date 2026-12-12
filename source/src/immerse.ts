@@ -201,7 +201,7 @@ export class Immerse {
       }
     }
     // Sable chatter
-    const CH = CHATTER(); for (let i = 0; i < CH.length; i++) if (prog > CH[i].t && !g.flags.has('ch' + i)) { g.flags.add('ch' + i); for (const [w, l] of CH[i].lines) g.ev.radio(w, [l]); if (i === 1) this.startConvoy(); }
+    const CH = CHATTER(); for (let i = 0; i < CH.length; i++) if (prog > CH[i].t && !g.flags.has('ch' + i)) { g.flags.add('ch' + i); for (const [w, l] of CH[i].lines) g.ev.radio(w, [l], { opt: true }); if (i === 1) this.startConvoy(); }
     // ---- 2: lookouts and the sniper's nest
     const L = W.ledgeAt(p.x, p.z), up = L && p.y > L.h - 0.4 ? L : null;
     if (up !== this.ledge) {
@@ -209,7 +209,7 @@ export class Immerse {
       if (up && !this.seenLedges.has(up)) {
         this.seenLedges.add(up); audio.play('chime');
         if (up.kind === 'nest') g.ev.banner("SNIPER'S NEST", 'OVERWATCH · RIFLE DAMAGE +50%');
-        else { g.ev.banner('LOOKOUT', up.name); for (const [w, l] of LEDGE_LINES()[up.name] ?? []) g.ev.radio(w, [l]); }
+        else { g.ev.banner('LOOKOUT', up.name); for (const [w, l] of LEDGE_LINES()[up.name] ?? []) g.ev.radio(w, [l], { opt: true }); }
         W.reveal(up.look.x, up.look.z, 70);
       }
     }

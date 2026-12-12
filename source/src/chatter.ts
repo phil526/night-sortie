@@ -61,30 +61,35 @@ export const LINES = {
 export function allChatter(): L[] { const out: L[] = []; for (const v of Object.values(LINES)) for (const x of v as (L | L[])[]) { if (typeof x[0] === 'string') out.push(x as L); else for (const y of x as L[]) out.push(y); } return out; }
 
 const GAP: Partial<Record<Cat, number>> = { contactAhead: 14, contactLeft: 14, contactRight: 14, contactBehind: 14, drones: 30, crawlers: 30, elite: 40, sniper: 25, shielded: 40, shells: 12, missiles: 14, volatile: 60, cryMira: 16, cryDex: 16, misMira: 20, misDex: 20, sabMira: 20, sabDex: 20, killMira: 9, killDex: 9, clear: 30, hurtMira: 10, lowMira: 18, hurtDex: 12, lowDex: 18, repair: 20, navAhead: 30, navLeft: 30, navRight: 30, navBack: 30, noMissiles: 30, loot: 45, shieldDown: 10 };
+// 0.25.0: hazards may cut into a conversation; contact calls only play when the radio is free
+const HAZARD = new Set<Cat>(['shells', 'missiles', 'sniper', 'lowMira', 'lowDex', 'downDex', 'downMira', 'boss', 'shieldDown']);
+const CONTACT = new Set<Cat>(['contactAhead', 'contactLeft', 'contactRight', 'contactBehind', 'drones', 'crawlers', 'elite', 'shielded']);
 const URGENT = new Set<Cat>(['contactAhead', 'contactLeft', 'contactRight', 'contactBehind', 'shells', 'missiles', 'sniper', 'lowMira', 'lowDex', 'downDex', 'downMira', 'boss', 'shieldDown']);
 
 export class Chatter {
-  private last: Partial<Record<Cat, number>> = {}; private lastAny = -99; private pick: Partial<Record<Cat, number>> = {};
+  private last: Partial<Record<Cat, number>> = {}; private lastAny = -99; private lastContact = -99; private navN = 0; private pick: Partial<Record<Cat, number>> = {};
   private t = 0; private stall = 0; private lastProg = 0; private fightT = 0; private quietT = 0; private seen = new Set<number>();
-  constructor(private g: Game, private say: (who: Who, text: string, urgent: boolean) => boolean, private queue: (who: Who, text: string) => void) {}
-  reset() { this.last = {}; this.lastAny = -99; this.t = 0; this.stall = 0; this.lastProg = 0; this.fightT = 0; this.quietT = 0; this.seen.clear(); }
+  constructor(private g: Game, private say: (who: Who, text: string, urgent: number) => boolean, private queue: (who: Who, text: string, first: boolean) => void) {}
+  reset() { this.last = {}; this.lastAny = -99; this.lastContact = -99; this.navN = 0; this.t = 0; this.stall = 0; this.lastProg = 0; this.fightT = 0; this.quietT = 0; this.seen.clear(); }
   private duo() { return !!this.g.p2; }
   /** Says one line from a pool if its cooldown and the global gap allow; Dex's lines are skipped when flying solo. */
   line(cat: Cat, force = false): boolean {
-    const urgent = URGENT.has(cat), gap = urgent ? 2.2 : 5.5;
-    if (!force && (this.t - this.lastAny < gap || this.t - (this.last[cat] ?? -99) < (GAP[cat] ?? 20))) return false;
+    // 0.25.0: far fewer lines: small talk needs a long quiet spell, each kind of line its own longer cooldown
+    const urgent = URGENT.has(cat), gap = urgent ? 4 : 14;
+    if (!force && (this.t - this.lastAny < gap || this.t - (this.last[cat] ?? -99) < (GAP[cat] ?? 20) * (urgent ? 1.2 : 1.8))) return false;
+    if (!force && CONTACT.has(cat) && this.t - this.lastContact < 22) return false; // one "contacts" call covers the next few packs
     let pool = (LINES[cat] as L[]).filter(l => this.duo() || l[0] !== 'dex');
     if (!this.duo()) pool = pool.filter(l => !/\bDex\b/.test(l[1]));
     if (!pool.length) return false;
     const i = ((this.pick[cat] ?? Math.floor(Math.random() * pool.length)) + 1 + Math.floor(Math.random() * Math.max(1, pool.length - 1))) % pool.length; this.pick[cat] = i;
     const [who, text] = pool[i];
-    if (!this.say(who, text, urgent)) return false;
-    this.last[cat] = this.t; this.lastAny = this.t; return true;
+    if (!this.say(who, text, HAZARD.has(cat) || force ? 2 : urgent ? 1 : 0)) return false;
+    this.last[cat] = this.t; this.lastAny = this.t; if (CONTACT.has(cat)) this.lastContact = this.t; return true;
   }
   /** A two- or three-line exchange at the start of the sortie. */
   start() {
     const set = this.duo() ? LINES.startDuo : LINES.startSolo, ex = set[Math.floor(Math.random() * set.length)];
-    for (const [w, t] of ex) this.queue(w, t);
+    ex.forEach(([w, t], i) => this.queue(w, t, i === 0)); // (queued as its own conversation, after the briefing and a quiet spell)
     this.lastAny = this.t;
   }
   // ---- hooks from the game
@@ -103,8 +108,8 @@ export class Chatter {
     const cat: Cat = al > Math.abs(sd) * 0.8 ? 'contactAhead' : -al > Math.abs(sd) ? 'contactBehind' : sd < 0 ? 'contactLeft' : 'contactRight';
     this.line(cat);
   }
-  kill(byP2: boolean) { if (Math.random() < 0.45) this.line(byP2 ? 'killDex' : 'killMira'); }
-  hurt(q: Player) { const k = q.ap / q.maxAp, me = q === this.g.p; if (k < 0.3) this.line(me ? 'lowMira' : 'lowDex'); else if (Math.random() < 0.35) this.line(me ? 'hurtMira' : 'hurtDex'); }
+  kill(byP2: boolean) { if (Math.random() < 0.22) this.line(byP2 ? 'killDex' : 'killMira'); }
+  hurt(q: Player) { const k = q.ap / q.maxAp, me = q === this.g.p; if (k < 0.3) this.line(me ? 'lowMira' : 'lowDex'); else if (Math.random() < 0.15) this.line(me ? 'hurtMira' : 'hurtDex'); }
   down(q: Player) { this.line(q === this.g.p ? 'downMira' : 'downDex', true); }
   reboot(q: Player) { this.line(q === this.g.p ? 'rebootMira' : 'rebootDex', true); }
   shells() { this.line('shells'); }
@@ -112,28 +117,29 @@ export class Chatter {
   volatile() { this.line('volatile'); }
   shieldDown() { this.line('shieldDown'); }
   fired(q: Player, what: 'gun' | 'mis' | 'sab') {
-    const me = q === this.g.p; if (Math.random() > (what === 'gun' ? 0.02 : 0.3)) return;
+    const me = q === this.g.p; if (Math.random() > (what === 'gun' ? 0.01 : 0.18)) return;
     this.line(what === 'gun' ? (me ? 'cryMira' : 'cryDex') : what === 'mis' ? (me ? 'misMira' : 'misDex') : (me ? 'sabMira' : 'sabDex'));
   }
-  repaired(q: Player) { if (Math.random() < 0.5) this.line('repair'); void q; }
+  repaired(q: Player) { if (Math.random() < 0.3) this.line('repair'); void q; }
   noMissiles() { this.line('noMissiles'); }
-  loot() { if (Math.random() < 0.3) this.line('loot'); }
+  loot() { if (Math.random() < 0.15) this.line('loot'); }
   update(dt: number) {
     this.t += dt; const g = this.g, p = g.p, W = g.world;
     if (p.dead) return;
     // fights: a battle cry soon after a fight starts, "clear" once it is over
     const near = g.foes.some(e => !e.dead && e.aggro && e.kind !== 'crate' && e.kind !== 'gen' && Math.hypot(e.x - p.x, e.z - p.z) < 40);
-    if (near) { this.fightT += dt; this.quietT = 0; if (this.fightT > 1.5 && this.fightT < 1.5 + dt * 1.01) this.line(Math.random() < 0.5 || !this.duo() ? 'cryMira' : 'cryDex'); }
+    if (near) { this.fightT += dt; this.quietT = 0; if (this.fightT > 1.5 && this.fightT < 1.5 + dt * 1.01 && this.t - this.lastAny > 20) this.line(Math.random() < 0.5 || !this.duo() ? 'cryMira' : 'cryDex'); }
     else { if (this.fightT > 6) { this.quietT += dt; if (this.quietT > 2.5) { this.line('clear'); this.fightT = 0; } } else this.fightT = 0; }
     // which way: if progress stalls for a while out of a fight, call the route
     const prog = W.progress(p.x, p.z);
-    if (prog > this.lastProg + 0.004) { this.lastProg = prog; this.stall = 0; } else if (!near) this.stall += dt;
-    if (this.stall > 16) {
-      this.stall = 0;
+    if (prog > this.lastProg + 0.004) { this.lastProg = prog; this.stall = 0; this.navN = 0; } else if (!near) this.stall += dt;
+    // 0.25.0: the first route call after 24 s stalled, then they come further apart (no nagging)
+    if (this.stall > 24 + this.navN * 20) {
+      this.stall = 0; this.navN++;
       const obj = g.checkpoint ? W.exit : W.waypoint, ahead = W.routeAt(Math.min(1, prog + 0.03));
       const tx = g.checkpoint || Math.hypot(obj.x - p.x, obj.z - p.z) < 60 ? obj.x : ahead.x, tz = g.checkpoint || Math.hypot(obj.x - p.x, obj.z - p.z) < 60 ? obj.z : ahead.z;
       const dx = tx - p.x, dz = tz - p.z;
-      this.line(dz > Math.abs(dx) * 1.2 ? 'navBack' : Math.abs(dx) > -dz * 0.9 ? (dx < 0 ? 'navLeft' : 'navRight') : 'navAhead', true);
+      this.line(dz > Math.abs(dx) * 1.2 ? 'navBack' : Math.abs(dx) > -dz * 0.9 ? (dx < 0 ? 'navLeft' : 'navRight') : 'navAhead');
     }
   }
 }

@@ -249,7 +249,7 @@ export class Level {
     g.addLoot(e.x, e.z + 1.5, 'part', 3, rollPart(g.r, 3, g.p.level));
     g.ev.banner('DUEL WON', e.name); audio.play('rare');
   }
-  duelStart(e: Enemy) { this.g.ev.banner('DUEL', `${e.name} · SABER TO SABER`); this.g.ev.radio('kroll', [ST.boss.duel]); }
+  duelStart(e: Enemy) { this.g.ev.banner('DUEL', `${e.name} · SABER TO SABER`); if (!this.g.flags.has('duelSaid')) { this.g.flags.add('duelSaid'); this.g.ev.radio('kroll', [ST.boss.duel]); } }
 
   // ------------------------------------------------------------------ 6: fire support
   pickFlare() {
@@ -326,7 +326,7 @@ export class Level {
       if (prog > 0.5 && Math.hypot(p.x - w.x, p.z - w.z) < 26) {
         w.started = true; g.ev.banner('ESCORT', ST.txt.escort[0]);
         g.ev.radio('mira', [ST.txt.escort[1]]);
-        this.after(3, () => g.ev.radio('okafor', ST.txt.escort[2]));
+        this.after(3, () => g.ev.radio('okafor', ST.txt.escort[2], { join: true }));
       }
       return;
     }
@@ -377,7 +377,7 @@ export class Level {
       if (e.shieldMesh) { const u = (e.shieldMesh.material as THREE.ShaderMaterial).uniforms; if (u?.uCol) u.uCol.value.setHex(0xff6040); }
       g.ev.banner('MISSILE SHIELD', 'ONLY MISSILES BREAK IT');
       g.ev.radio('kroll', [ST.boss.shield]);
-      this.after(3, () => g.ev.radio('okafor', ['That shield shrugs off rifle rounds. Hit it with missiles!']));
+      this.after(3, () => g.ev.radio('okafor', ['That shield shrugs off rifle rounds. Hit it with missiles!'], { join: true }));
       for (let i = 0; i < 4; i++) { const d = g.spawn('drone', e.x + (i - 1.5) * 4, e.z - 6, 0, e.pack); d.aggro = true; }
       g.p.missiles = Math.max(g.p.missiles, 18);
     }
