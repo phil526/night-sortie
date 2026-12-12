@@ -28,7 +28,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.23.0';
+const VERSION = '0.24.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -631,9 +631,9 @@ function chaseView() { return save.cam === 'chase' && (screen === 'play' || scre
 /** Body classes, touch label, fov and near plane for the current view. */
 function camMode(fresh: boolean) {
   const on = chaseView();
-  document.body.classList.toggle('chase', on);
+  document.body.classList.toggle('chase', on); if (!on) { document.body.classList.remove('zoom'); zoomK = 0; if (game?.p) { game.p.hard = false; game.p.paints = []; } }
   const lab = document.querySelector('.tstick.aim .tlabel'); if (lab) lab.textContent = on ? 'LOOK + FIRE' : 'AIM + FIRE';
-  if (on && (fresh || !chaseReady) && game?.p) { camYaw = game.p.aimYaw; camPitch = 0; chaseReady = false; }
+  if (on && (fresh || !chaseReady) && game?.p) { camYaw = game.p.aimYaw; camPitch = 0.08; chaseReady = false; }
   if (game) game.aimCone = on ? 0.34 : 0.22;
   if (!on && document.pointerLockElement) document.exitPointerLock?.();
   if (!on && game?.scene.background && (game.scene.background as THREE.Texture).repeat) { const bg = game.scene.background as THREE.Texture; bg.repeat.set(1, 1); bg.offset.set(0, 0); }
@@ -642,15 +642,37 @@ function camMode(fresh: boolean) {
 }
 function setCam(mode: 'top' | 'chase', banner: boolean) {
   save.cam = mode; store(); camMode(true);
-  if (banner) hud.banner(mode === 'chase' ? 'CHASE CAMERA' : 'TOP-DOWN CAMERA', input.touchDevice ? 'VIEW KEY · SWAP BACK' : input.padUsed ? 'L3 · SWAP BACK' : 'T · SWAP BACK');
+  if (banner) hud.banner(mode === 'chase' ? 'CHASE CAMERA' : 'TOP-DOWN CAMERA', mode === 'chase'
+    ? (input.touchDevice ? 'DRAG TO AIM · FIRE · ZOOM · LOCK · VIEW SWAPS BACK' : input.padUsed ? 'RT FIRE · LT ZOOM · R3 LOCK · HOLD RB MISSILES · L3 BACK' : 'CLICK FIRE · RIGHT-CLICK ZOOM · Z LOCK · HOLD Q MISSILES · T BACK')
+    : (input.touchDevice ? 'VIEW KEY · SWAP BACK' : input.padUsed ? 'L3 · SWAP BACK' : 'T · SWAP BACK'));
   if (menu.open) menu.refresh();
 }
 function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, live: boolean) {
-  const [mdx, mdy] = input.takeLook();
+  // 0.24.0 lock-on shooter controls: the stick / mouse / thumb aims a crosshair (the hex box centre) up and down too,
+  // foes inside the box lock, R3 / middle-click / Z / LOCK holds a lock and the view tracks it, LT / right mouse / ZOOM zooms.
+  const [mdx, mdy] = input.takeLook(), P = game.p;
+  zoomK += ((inp.zoom ? 1 : 0) - zoomK) * Math.min(1, dt * 9);
+  if ((zoomK > 0.5) !== document.body.classList.contains('zoom')) document.body.classList.toggle('zoom', zoomK > 0.5);
+  game.aimCone = 0.26 - 0.1 * zoomK;
+  const sens = 1 - 0.55 * zoomK;
   const lx = inp.aimed ? inp.ax : 0, ly = inp.aimed ? inp.az : 0;
-  if (live) {
-    camYaw -= lx * Math.abs(lx) * 2.7 * dt + mdx * 0.0042;
-    camPitch = Math.max(-0.32, Math.min(0.3, camPitch - ly * Math.abs(ly) * 1.3 * dt - mdy * 0.0032));
+  if (live && inp.lockTap) {
+    if (P.hard) { P.hard = false; audio.play('tick', 0.6, 0.9); }
+    else { const t = P.lock ?? game.pickLock(P, P.aimYaw, P.aimPitch, 0.7); if (t) { P.lock = t; P.hard = true; audio.play('lock', 0.7, 1.2); } else audio.play('tick', 0.5, 0.7); }
+  }
+  if (P.hard && (!P.lock || P.lock.dead)) P.hard = false;
+  if (live && P.hard && P.lock) {
+    // held lock: the view swings onto the target; a flick of the stick, the D-pad or a quick mouse swipe moves to the next one
+    const fl = inp.flick || (Math.abs(lx) > 0.8 && Math.abs(flickPrev) <= 0.8 ? Math.sign(lx) : 0) || (Math.abs(mdx) > 60 ? Math.sign(mdx) : 0);
+    flickPrev = lx;
+    if (fl) game.switchLock(P, fl);
+    const L = P.lock, d = Math.hypot(L.x - P.x, L.z - P.z), by = Math.max(P.mech.root.position.y || 0, game.world.groundY(P.x, P.z)) + 4.2;
+    const wy = Math.atan2(L.x - P.x, L.z - P.z), wp = Math.max(-0.4, Math.min(0.9, Math.atan2(game.aimHeight(L) - by + 1.2, Math.max(4, d)) + 0.17));
+    const k = Math.min(1, dt * 7); camYaw += angDiffM(wy, camYaw) * k; camPitch += (wp - camPitch) * k;
+  } else if (live) {
+    flickPrev = lx;
+    camYaw -= (lx * Math.abs(lx) * 2.7 * dt + mdx * 0.0042) * sens;
+    camPitch = Math.max(-0.4, Math.min(0.9, camPitch - (ly * Math.abs(ly) * 1.6 * dt + mdy * 0.0032) * sens));
   }
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
   const turn = (o: PlayerInput, aim: boolean) => {
@@ -658,17 +680,52 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
     if (aim && o.aimed) { const ax = o.ax, az = o.az; o.ax = rx * ax - fx * az; o.az = rz * ax - fz * az; }
   };
   turn(inp, false);
-  inp.ax = fx; inp.az = fz; inp.aimed = true;
+  // where the crosshair points: a ray from the camera through the screen centre, stopped by ground, rock or a foe
+  const W = game.world, cy0 = 1.9 + P.y; camera.getWorldDirection(aimDir); const o = camera.position;
+  let hx = o.x + aimDir.x * 150, hy = o.y + aimDir.y * 150, hz = o.z + aimDir.z * 150, best = 1e9;
+  for (const e of game.foes) {
+    if (e.dead || e.kind === 'crate') continue;
+    const ex = e.x - o.x, ey = game.aimHeight(e) - o.y, ez = e.z - o.z, t = ex * aimDir.x + ey * aimDir.y + ez * aimDir.z;
+    if (t < 4 || t > 150 || t > best) continue;
+    const px = ex - aimDir.x * t, py = ey - aimDir.y * t, pz = ez - aimDir.z * t;
+    if (px * px + py * py + pz * pz < (e.radius + 0.9) ** 2) { best = t; hx = e.x; hy = game.aimHeight(e); hz = e.z; }
+  }
+  for (let t = 6; t < Math.min(150, best); t += 1.5) {
+    const x = o.x + aimDir.x * t, y = o.y + aimDir.y * t, z = o.z + aimDir.z * t;
+    if (W.heightAt(x, z) > y || W.solid(x, y, z)) { hx = x; hy = y; hz = z; break; }
+  }
+  const dx = hx - P.x, dz = hz - P.z, hd = Math.hypot(dx, dz);
+  if (hd > 3) { inp.ax = dx / hd; inp.az = dz / hd; } else { inp.ax = fx; inp.az = fz; }
+  inp.pitch = Math.max(-0.5, Math.min(0.9, Math.atan2(hy - cy0, Math.max(3, hd))));
+  inp.aimed = true;
   if (inp2) turn(inp2, true); // a human P2 keeps aiming with their own stick, turned to match this view
+  paintHud();
+}
+let zoomK = 0, flickPrev = 0; const aimDir = new THREE.Vector3();
+const angDiffM = (a: number, b: number) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+/** 0.24.0: small orange diamonds on each foe painted for the missile volley (count shown when one foe holds several). */
+let paintEl: HTMLDivElement | null = null; const paintV = new THREE.Vector3();
+function paintHud() {
+  if (!paintEl) { paintEl = document.createElement('div'); paintEl.id = 'paints'; $('hud').appendChild(paintEl); }
+  const ps = game.p.paints, W = window.innerWidth, H = window.innerHeight, seen = new Map<number, number>();
+  for (const e of ps) seen.set(e.id, (seen.get(e.id) ?? 0) + 1);
+  const ids = [...seen.keys()];
+  while (paintEl.children.length < ids.length) { const d = document.createElement('div'); d.className = 'pnt'; d.innerHTML = '<i></i><span></span>'; paintEl.appendChild(d); }
+  [...paintEl.children].forEach((c, i) => {
+    const el = c as HTMLElement; if (i >= ids.length) { el.style.display = 'none'; return; }
+    const e = game.foes.find(f => f.id === ids[i]); if (!e) { el.style.display = 'none'; return; }
+    paintV.set(e.x, game.aimHeight(e), e.z).project(camera); if (paintV.z > 1) { el.style.display = 'none'; return; }
+    el.style.display = ''; el.style.transform = `translate(${(paintV.x * 0.5 + 0.5) * W}px, ${(-paintV.y * 0.5 + 0.5) * H}px)`;
+    const n = seen.get(ids[i])!; (el.lastChild as HTMLElement).textContent = n > 1 ? '×' + n : '';
+  });
 }
 function chaseCamera(dt: number) {
   const P = game.p.dead && game.p2 && !game.p2.dead ? game.p2 : game.p, W = game.world;
   const wide = window.innerWidth >= window.innerHeight;
   const my = P.mech.root.position.y || 0, gy = W.groundY(P.x, P.z);
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
-  // 0.23.0: the view tilts up to keep a gunship overhead in frame
-  { const L = game.p.lock, up = L && L.alt && L.alt > 3 && !L.dead ? Math.max(0, Math.min(0.36, Math.atan2(L.alt + 1 - 4.2, Math.max(6, Math.hypot(L.x - P.x, L.z - P.z))) * 0.85)) : 0;
-    camAuto += (up - camAuto) * Math.min(1, dt * 2.5); }
+  // 0.24.0: the player aims up at gunships now (and a held lock tracks them), so the 0.23 auto tilt eases out
+  camAuto += (0 - camAuto) * Math.min(1, dt * 2.5);
   const pit = camPitch - 0.17, cp = Math.cos(pit), sp = Math.sin(pit); // camAuto tilts only the look (below), so the camera keeps its height
   const side = wide ? 3.3 : 1.4, want = wide ? 11 : 13.5;
   // pivot over the right shoulder; the camera swings back from it, pulled in where a cliff or outcrop is in the way
@@ -695,7 +752,7 @@ function chaseCamera(dt: number) {
   camera.lookAt(chaseLook);
   // 0.23.0: like the clip, the camera banks into strafes and dashes, and widens a touch on boost
   { const lat = P.vx * rx + P.vz * rz, roll = Math.max(-0.075, Math.min(0.075, -lat * 0.0042)); camRoll += (roll - camRoll) * Math.min(1, dt * 5); camera.rotateZ(camRoll);
-    const f0 = wide ? 56 : 74, fw = f0 + (P.boosting ? 5 : 0); if (Math.abs(camera.fov - fw) > 0.05) { camera.fov += (fw - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); } }
+    const f0 = wide ? 56 : 74, fw = f0 * (1 - 0.4 * zoomK) + (P.boosting ? 5 * (1 - zoomK) : 0); if (Math.abs(camera.fov - fw) > 0.05) { camera.fov += (fw - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); } }
   camTarget.set(P.x + fx * 6, 0, P.z + fz * 6); // the top-down view picks up from here if swapped back
   // looking along the ground, the far canyon fades into the night sooner so the far end is never drawn (iPad)
   { const f = game.scene.fog as THREE.Fog; f.near = Math.min(f.near, 62); f.far = Math.min(f.far, 168); }
@@ -821,7 +878,8 @@ function boot() {
   document.addEventListener('keydown', () => audio.unlock());
   // touch: the pause button sits above the thumb layer and answers the press itself (a click never came through on iPad)
   // 0.22.0 chase camera: a click on the picture captures the mouse for turning; letting it go (Esc) pauses
-  canvas.addEventListener('mousedown', () => { if (screen === 'play' && chaseView() && !document.pointerLockElement) { try { const r = (canvas as any).requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch { /* not allowed here */ } } });
+  const lockPtr = () => { if (screen === 'play' && chaseView() && !document.pointerLockElement && !input.touchUsed) { try { const r = (canvas as any).requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch { /* not allowed here */ } } };
+  canvas.addEventListener('mousedown', lockPtr); $('touch').addEventListener('mousedown', lockPtr);
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && screen === 'play' && chaseView()) pause(); });
   $('pausebtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio.unlock(); if (screen === 'play') pause(); });
   // touch: a tap anywhere skips the opening film

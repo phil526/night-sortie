@@ -161,7 +161,7 @@ body.touch #feed { top: 190px; }
 #touch.used .tcam { display: flex; }
 body.intro .tcam { display: none !important; }
 /* chase camera aim box: a wide hexagon frame in the middle of the screen, lock reticle snaps inside it */
-#chasebox { position: absolute; left: 50%; top: 46%; width: min(30vw, 300px); aspect-ratio: 1.45; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .25s; }
+#chasebox { position: absolute; left: 50%; top: 50%; width: min(30vw, 300px); aspect-ratio: 1.45; transform: translate(-50%, -50%); pointer-events: none; opacity: 0; transition: opacity .25s; }
 body.chase #chasebox { opacity: 1; }
 #chasebox svg { width: 100%; height: 100%; overflow: visible; }
 #chasebox .hx { fill: none; stroke: #7dffc4; stroke-width: 1.4; opacity: .55; vector-effect: non-scaling-stroke; }
@@ -390,3 +390,21 @@ body.intro #touch { display: none !important; }
 @keyframes thrb { from { opacity: 1; } to { opacity: .45; } }
 
 body.cutting #hud, body.cutting #chasebox, body.cutting #touch, body.cutting #coop { opacity: 0; transition: opacity .15s; }
+/* 0.24.0 lock-on shooter controls (third person) */
+body.chase #chasebox { transition: opacity .25s, transform .2s; } body.chase.zoom #chasebox { transform: translate(-50%, -50%) scale(.72); }
+body.chase.zoom #chasebox .hx { opacity: .85; }
+#reticle.hard i { border-color: #ff4a3a; border-width: 3px; } #reticle.hard .lk { color: #ff5a40; opacity: 1 !important; animation: none !important; }
+#paints { position: absolute; inset: 0; pointer-events: none; }
+#paints .pnt { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#paints .pnt i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border: 2px solid #ffb030; transform: rotate(45deg); box-shadow: 0 0 6px #ff8020; animation: pnt .3s ease-out; }
+#paints .pnt span { position: absolute; left: 12px; top: -18px; font: 700 11px var(--mono); color: #ffc060; text-shadow: 0 0 4px #000; }
+@keyframes pnt { from { transform: rotate(45deg) scale(2.2); opacity: 0; } to { transform: rotate(45deg) scale(1); opacity: 1; } }
+.tcx { position: absolute; display: none; align-items: center; justify-content: center; border-radius: 50%; box-sizing: border-box; font: 800 10px var(--mono); letter-spacing: 2px; color: #ffd0a0; background: radial-gradient(circle at 50% 40%, rgba(60,40,30,.75), rgba(15,12,10,.75)); border: 2px solid rgba(255,154,60,.75); touch-action: none; }
+.tcx.dn { transform: scale(.94); background: radial-gradient(circle at 50% 40%, rgba(255,140,60,.55), rgba(60,20,10,.75)); }
+.tcx.on { border-color: #7dffc4; color: #b8ffe0; }
+body.chase.playing #touch.used .tcx { display: flex; }
+body.chase.playing #touch.used .tstick.aim { display: none; }
+.tc-fire { right: calc(max(14px, env(safe-area-inset-right)) + 290px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 40px); width: 104px; height: 104px; font-size: 13px; color: #ffb070; border-color: #ff9a3c; }
+.tc-lock { right: calc(max(14px, env(safe-area-inset-right)) + 300px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 160px); width: 60px; height: 60px; }
+.tc-zoom { right: calc(max(14px, env(safe-area-inset-right)) + 388px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 100px); width: 60px; height: 60px; }
+@media (max-height: 500px) { .tc-fire { right: calc(max(14px, env(safe-area-inset-right)) + 236px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 20px); width: 84px; height: 84px; } .tc-lock { right: calc(max(14px, env(safe-area-inset-right)) + 244px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 116px); width: 52px; height: 52px; } .tc-zoom { right: calc(max(14px, env(safe-area-inset-right)) + 330px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 60px); width: 52px; height: 52px; } }

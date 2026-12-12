@@ -62,7 +62,7 @@ export class Player {
   constructor(cls: ClassDef = CLASSES.kestrel) { this.cls = cls; this.mech = new Mech(cls.id, HERO); }
   ap = 1000; maxAp = 1000; boost = 100; boostCap = 100; overheat = 0; boostIdle = 0; boosting = false; boostPrev = false;
   mag = 90; magMax = 90; reserve = 1080; reloadT = 0; fireCd = 0;
-  missiles = 45; misCd = 0; volley: { t: number; n: number }[] = [];
+  missiles = 45; misCd = 0; volley: { t: number; n: number; tg?: Enemy }[] = [];
   sabCd = 0; lungeT = 0; lungeTarget: Enemy | null = null; combo = 0; comboT = 0; sabPrev = false; misPrev = false; repPrev = false;
   repairs = 3; repairPts = 0; repairT = 0; skidT = 0; sandHd = 0; sandTurn = 0; aimPrev = 0; lowT = 0; repairGlow = false;
   vy = 0; air = false; boostRun = 0; hopPrev = false; hoverT = 0; carve = 0;
@@ -73,6 +73,8 @@ export class Player {
   parts: Record<Slot, Part | null> = { RIFLE: null, MISSILES: null, SABER: null, ARMOUR: null, THRUSTERS: null };
   st: Record<Stat, number> = { ...STAT0 };
   lock: Enemy | null = null; lockT = 0;
+  /** 0.24.0 chase controls: held lock (R3 / middle-click / LOCK), the crosshair's elevation, missile targets painted while the button is held. */
+  hard = false; aimPitch = 0; paints: Enemy[] = []; paintT = 0;
   hurtDirs: { a: number; t: number }[] = [];
   /** Per-part damage for the HUD's frame outline, 0..1. */
   frameDmg = { head: 0, torso: 0, pack: 0, armL: 0, armR: 0, legs: 0 };
@@ -109,7 +111,7 @@ export class Game {
     let best = this.ghosts[0]; for (const g of this.ghosts) if (g.t < best.t) best = g; return best;
   }
   dropGhosts() { for (const g of this.ghosts) this.scene.remove(g.root); this.ghosts = []; }
-  private fadeGhosts(dt: number) { for (const g of this.ghosts) if (g.t > 0) { g.t -= dt * 4.5; g.mat.opacity = Math.max(0, g.t) * 0.38; if (g.t <= 0) g.root.visible = false; } }
+  private fadeGhosts(dt: number) { for (const g of this.ghosts) if (g.t > 0) { g.t -= dt * 4.5; g.mat.opacity = Math.max(0, g.t) * 0.26; if (g.t <= 0) g.root.visible = false; } }
   t = 0; shake = 0; kills = 0; found = 0; scrap = 0; timeTaken = 0;
   /** 0.21.2: battle chatter (set by main). */
   chat: Chatter | null = null;
@@ -282,7 +284,16 @@ export class Game {
     if (p.lock && (p.lock.dead || Math.hypot(p.lock.x - p.x, p.lock.z - p.z) > (this.imm?.overwatch ? 70 : 52))) p.lock = null;
     const aimGiven = inp.aimed && Math.hypot(inp.ax, inp.az) > 0.3;
     let aim = aimGiven ? Math.atan2(inp.ax, inp.az) : (p.lock ? Math.atan2(p.lock.x - p.x, p.lock.z - p.z) : p.yaw);
-    if (p.lockT <= 0) {
+    const box = inp.pitch !== undefined; // 0.24.0: third-person crosshair aiming
+    if (!box) p.hard = false;
+    if (box) p.aimPitch = inp.pitch!;
+    if (box && p.hard && (!p.lock || p.lock.dead)) { p.lock = this.pickLock(p, aim, p.aimPitch, 0.9); if (!p.lock) p.hard = false; }
+    if (box && p.lockT <= 0 && !p.hard) {
+      // only what sits inside the hex box round the crosshair locks; nothing there, nothing locked
+      p.lockT = 0.1; const best = this.pickLock(p, aim, p.aimPitch, this.aimCone);
+      if (best && best !== p.lock) p.mech.glint();
+      p.lock = best;
+    } else if (!box && p.lockT <= 0) {
       p.lockT = 0.12;
       let best: Enemy | null = null, bs = 1e9;
       for (const e of this.foes) {
@@ -295,7 +306,12 @@ export class Game {
       if (best && best !== p.lock) p.mech.glint();
       p.lock = best;
     }
-    if (p.lock) {
+    if (p.lock && box) {
+      // the crosshair stays the aim; inside the box (or held) the rounds bend onto the target, with lead
+      const L = p.lock, d = Math.hypot(L.x - p.x, L.z - p.z), tt = d / 95;
+      const la = Math.atan2(L.x + L.vx * tt - p.x, L.z + L.vz * tt - p.z);
+      if (p.hard || Math.abs(angDiff(la, aim)) < this.aimCone * 1.3) { aim = la; p.aimPitch = Math.atan2(this.aimHeight(L) - 1.9 - p.y, Math.max(2, d)); }
+    } else if (p.lock) {
       // aim assist with a little lead on moving targets
       const L = p.lock, d = Math.hypot(L.x - p.x, L.z - p.z), tt = d / 95;
       const la = Math.atan2(L.x + L.vx * tt - p.x, L.z + L.vz * tt - p.z);
@@ -428,7 +444,7 @@ export class Game {
     m.aimHold = inp.fire || !!p.lock;
     m.animate(dt, sp, p.boosting || p.lungeT > 0, angDiff(p.aimYaw, p.yaw), p.turnRate);
     // 0.22.1: the hip jets spit crackling blue-white sparks out sideways (a few at idle, a spray on boost and dodges)
-    if (m.hipNoz.length && !p.dead) {
+    if (m.hipNoz.length && !p.dead && !m.cleanJets) { // 0.24.0: the clean jets throw no sparks
       const hf = m.hipFl, n = hf > 0.6 ? 3 : Math.random() < hf * 0.6 ? 1 : 0;
       if (n) { m.root.updateMatrixWorld(true); const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
         for (let i = 0; i < 2; i++) { const sd = i ? 1 : -1; m.hipNoz[i].getWorldPosition(v3);
@@ -437,7 +453,7 @@ export class Game {
     }
     if ((p.boosting || p.lungeT > 0) && sp > 6 && grounded) {
       m.root.updateMatrixWorld(true);
-      { const vl = Math.hypot(p.vx, p.vz) || 1; for (const f of m.flames) { f.getWorldPosition(v3); this.fx.thrust(v3.x, v3.y, v3.z, -p.vx * 0.2, -p.vz * 0.2, -p.vx / vl, -p.vz / vl, p.boosting ? 1 : 0.6); } }
+      if (!m.cleanJets) { const vl = Math.hypot(p.vx, p.vz) || 1; for (const f of m.flames) { f.getWorldPosition(v3); this.fx.thrust(v3.x, v3.y, v3.z, -p.vx * 0.2, -p.vz * 0.2, -p.vx / vl, -p.vz / vl, p.boosting ? 1 : 0.6); } }
       // the jets blow the sand flat under the frame
       { // 0.18: the feet throw rooster tails of sand; turns throw more (trenches are cut in the foot marks below)
         const sp = Math.hypot(p.vx, p.vz), hd = Math.atan2(p.vx, p.vz), turn = Math.min(1, Math.abs(Math.atan2(Math.sin(hd - p.sandHd), Math.cos(hd - p.sandHd))) / Math.max(dt, 1e-3) / 3);
@@ -450,7 +466,7 @@ export class Game {
       [m.footL, m.footR].forEach((f, i) => { f.getWorldPosition(v3); const lf = p.lastFoot[i]; if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) > 0.7) { if (Math.hypot(v3.x - lf[0], v3.z - lf[1]) < 3) this.trench(lf[0], lf[1], v3.x, v3.z, 1 + p.sandTurn * 0.8); p.lastFoot[i] = [v3.x, v3.z]; } });
       // skates throw sparks off the grit; afterimages trail behind at full speed
       if (Math.random() < 0.35) { const f = Math.random() < 0.5 ? m.footL : m.footR; f.getWorldPosition(v3); this.fx.glow.emit(v3.x, 0.2, v3.z, -p.vx * 0.25 + (Math.random() - 0.5) * 4, 1.5 + Math.random() * 3, -p.vz * 0.25 + (Math.random() - 0.5) * 4, 0.25 + Math.random() * 0.2, 0.32, 0.1, 0xffd080, 0xff6010, 1, 2, -14); }
-      if (sp > 17 && main) { this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.055; const g = this.nextGhost(); if (g) { stampGhost(g, HERO); g.root.position.copy(m.root.position); g.root.quaternion.copy(m.root.quaternion); } } }
+      if (sp > 17 && main && p.dodgeT > 0) { this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.08; /* 0.24.0: afterimages only on a dodge, so a held boost reads as clean jets */ const g = this.nextGhost(); if (g) { stampGhost(g, HERO); g.root.position.copy(m.root.position); g.root.quaternion.copy(m.root.quaternion); } } }
       p.skidT = 0.45;
     } else {
       // skid to a stop after a boost: heels dig in, dust and sparks fan out, marks keep drawing
@@ -499,8 +515,9 @@ export class Game {
         const side = cid === 'swift' ? ((p.twin = !p.twin) ? 0.42 : -0.42) : 0;
         if (side) { v3.x += sz * side; v3.z -= sx * side; }
         // start the round from the muzzle, but along the aim line from the frame's chest so close shots still land
-        const la = p.lock?.alt ?? 0, lvy = la > 1 && p.lock ? ((la + 1.6 - 1.9) * 95 * G.speed) / Math.max(4, Math.hypot(p.lock.x - p.x, p.lock.z - p.z)) : 0; // 0.23.0: rounds climb to a gunship overhead
-        this.bullets.push({ vy: lvy || undefined, x: p.x + sx * 1.2 + sz * side, y: 1.9, z: p.z + sz * 1.2 - sx * side, vx: sx * 95 * G.speed, vz: sz * 95 * G.speed, life: 0.6 / G.speed, dmg: 25 * G.dmg * (1 + st.rifleDmg / 100) * p.dmgLv * (this.imm.overwatch ? 1.5 : 1), mine: true, col: G.col, len: G.len, w: G.w, splash: G.splash || undefined, fx: cid });
+        const la = p.lock?.alt ?? 0; let lvy = la > 1 && p.lock ? ((la + 1.6 - 1.9) * 95 * G.speed) / Math.max(4, Math.hypot(p.lock.x - p.x, p.lock.z - p.z)) : 0; // 0.23.0: rounds climb to a gunship overhead
+        if (box) lvy = Math.tan(Math.max(-0.5, Math.min(0.9, p.aimPitch))) * 95 * G.speed; // 0.24.0: rounds fly where the crosshair points, up or down
+        this.bullets.push({ vy: lvy || undefined, x: p.x + sx * 1.2 + sz * side, y: 1.9 + (box ? p.y : 0), z: p.z + sz * 1.2 - sx * side, vx: sx * 95 * G.speed, vz: sz * 95 * G.speed, life: 0.6 / G.speed, dmg: 25 * G.dmg * (1 + st.rifleDmg / 100) * p.dmgLv * (this.imm.overwatch ? 1.5 : 1), mine: true, col: G.col, len: G.len, w: G.w, splash: G.splash || undefined, fx: cid });
         if (cid === 'bastion') this.fx.cannonBlast(v3.x, v3.y, v3.z, sx, sz);
         else if (cid === 'swift') this.fx.needleMuzzle(v3.x, v3.y, v3.z, sx, sz);
         else { this.fx.muzzle(v3.x, v3.y, v3.z, sx, sz, 0xffc060, true); this.fx.glow.emit(v3.x + sx * 0.4, v3.y, v3.z + sz * 0.4, sx * 3, 0, sz * 3, 0.05, 3.4, 1.6, 0xfff0c0, 0xff9030, 1, 6); }
@@ -514,8 +531,27 @@ export class Game {
     if (p.mag === 0 && p.reserve > 0 && p.reloadT <= 0) p.reloadT = 1.7 * (1 - st.reload / 100);
     // ---- missiles: a volley from the shoulder pod at the locked target
     p.misCd -= dt;
-    if (inp.missile && !p.misPrev && p.misCd <= 0 && p.missiles > 0) {
-      const n = Math.min(p.missiles, Math.max(1, 3 + st.misCount + C.mis.count));
+    const vol = Math.min(p.missiles, Math.max(1, 3 + st.misCount + C.mis.count));
+    if (box && inp.missile && p.misCd <= 0 && p.missiles > 0) {
+      // 0.24.0: hold to paint targets in the box (one every 0.22 s, the lock first), let go to launch at all of them
+      if (!p.misPrev) { p.paints = []; p.paintT = 0; }
+      p.paintT -= dt;
+      if (p.paintT <= 0 && p.paints.length < Math.min(vol, 6)) {
+        p.paintT = 0.22;
+        const fresh = this.pickLock(p, p.aimYaw, p.aimPitch, this.aimCone * 1.6, p.paints);
+        const t = p.paints.length === 0 && p.lock ? p.lock : fresh ?? (p.paints.length ? p.paints[p.paints.length % Math.max(1, new Set(p.paints).size)] : null);
+        if (t) { p.paints.push(t); if (main) audio.play('tick', 0.7, 1.3 + p.paints.length * 0.08); }
+      }
+      p.paints = p.paints.filter(e => !e.dead);
+    }
+    if (box && !inp.missile && p.misPrev && p.misCd <= 0 && p.missiles > 0) {
+      const n = vol, tg = p.paints.length ? p.paints.slice() : null;
+      p.missiles -= n; p.misCd = 2.4 * C.mis.cd * (1 - st.misCd / 100);
+      this.chat?.fired(p, 'mis');
+      for (let i = 0; i < n; i++) p.volley.push({ t: i * (C.id === 'bastion' ? 0.05 : C.id === 'swift' ? 0.045 : 0.07), n: i, tg: tg ? tg[i % tg.length] : undefined });
+      p.paints = [];
+    } else if (!box && inp.missile && !p.misPrev && p.misCd <= 0 && p.missiles > 0) {
+      const n = vol;
       p.missiles -= n; p.misCd = 2.4 * C.mis.cd * (1 - st.misCd / 100);
       this.chat?.fired(p, 'mis');
       for (let i = 0; i < n; i++) p.volley.push({ t: i * (C.id === 'bastion' ? 0.05 : C.id === 'swift' ? 0.045 : 0.07), n: i });
@@ -528,20 +564,22 @@ export class Game {
         const dmgM = 60 * C.mis.dmg * (1 + st.misDmg / 100) * p.dmgLv;
         if (C.id === 'bastion') {
           // 0.21.2 ROCKET PODS: dumb-fire rockets straight down the aim line in a tight fan, fast and heavy
-          const a = p.aimYaw + ((v.n % 2 ? 1 : -1) * Math.ceil(v.n / 2) * 0.045) + (Math.random() - 0.5) * 0.03;
+          const rt = v.tg && !v.tg.dead ? v.tg : null; // 0.24.0: painted rockets go straight at their own target
+          const a = (rt ? Math.atan2(rt.x - p.x, rt.z - p.z) : p.aimYaw) + ((v.n % 2 ? 1 : -1) * Math.ceil(v.n / 2) * 0.045) + (Math.random() - 0.5) * 0.03;
+          const rvy = rt ? ((this.aimHeight(rt) - v3.y) * 36) / Math.max(4, Math.hypot(rt.x - p.x, rt.z - p.z)) + 0.6 : box ? Math.tan(Math.max(-0.4, Math.min(0.9, p.aimPitch))) * 36 + 0.6 : 0.6;
           this.fx.muzzle(v3.x, v3.y, v3.z, Math.sin(a), Math.cos(a), 0xff9040, false);
-          this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 36, vy: 0.6, vz: Math.cos(a) * 36, life: 1.6, dmg: dmgM, mine: true, target: null, arm: 99, speed: 36, turn: 0, trailT: 0, big: false, kind: 'rocket' });
+          this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 36, vy: rvy, vz: Math.cos(a) * 36, life: 1.6, dmg: dmgM, mine: true, target: null, arm: 99, speed: 36, turn: 0, trailT: 0, big: false, kind: 'rocket' });
           audio.play('missile', 0.6, 0.75);
         } else if (C.id === 'swift') {
           // 0.21.2 MICRO SWARM: two little missiles per tube that corkscrew in on the lock
           for (let j = 0; j < 2; j++) { const a = p.aimYaw + (Math.random() - 0.5) * 2.6;
-            this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 12, vy: 5 + Math.random() * 4, vz: Math.cos(a) * 12, life: 3.2, dmg: dmgM, mine: true, target: p.lock, arm: 0.12 + j * 0.05, speed: 14, turn: 6, trailT: 0, big: false, kind: 'swarm', wob: Math.random() * 6.28 }); }
+            this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 12, vy: 5 + Math.random() * 4, vz: Math.cos(a) * 12, life: 3.2, dmg: dmgM, mine: true, target: v.tg ?? p.lock, arm: 0.12 + j * 0.05, speed: 14, turn: 6, trailT: 0, big: false, kind: 'swarm', wob: Math.random() * 6.28 }); }
           this.fx.glow.emit(v3.x, v3.y, v3.z, 0, 0, 0, 0.08, 1.2, 0.4, 0xc8fff8, 0x20b0c0, 1);
           audio.play('missile', 0.45, 1.45);
         } else {
           const side = (v.n % 2 ? 1 : -1) * (0.6 + v.n * 0.25), a = p.aimYaw + side * 0.9;
           this.fx.launch(v3.x, v3.y, v3.z, Math.sin(a), Math.cos(a));
-          this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 10, vy: 7 + Math.random() * 3, vz: Math.cos(a) * 10, life: 3.6, dmg: dmgM, mine: true, target: p.lock, arm: 0.22, speed: 10, turn: 4.2, trailT: 0, big: false });
+          this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 10, vy: 7 + Math.random() * 3, vz: Math.cos(a) * 10, life: 3.6, dmg: dmgM, mine: true, target: v.tg ?? p.lock, arm: 0.22, speed: 10, turn: 4.2, trailT: 0, big: false });
           audio.play('missile', 0.7);
         }
       }
@@ -810,6 +848,39 @@ export class Game {
     dr.animate(dt, this.t + e.id, e.vx, e.vz, e.yaw);
   }
   /** 0.23.0: a gunship circles high over the pilot, drops missiles, then dives in a strafing run across them and climbs away. */
+  /** 0.24.0: a round has to be at the right height too: over a grunt's head misses, and a gunship needs rounds that climb to it. */
+  private vHit(b: { y: number; vy?: number }, e: Enemy) {
+    if (b.vy === undefined && !e.alt) return true;
+    return Math.abs(b.y - this.aimHeight(e)) < (e.alt ? 2.6 : e.kind === 'boss' ? 6 : 3.4);
+  }
+  /** 0.24.0: the height to aim at on a foe (gunships fly at alt). */
+  aimHeight(e: Enemy) { return (e.alt ?? 0) + (e.kind === 'drone' ? 2.2 : e.kind === 'boss' ? 3.2 : e.kind === 'crawler' ? 1.2 : 1.7); }
+  /** 0.24.0: the best foe inside a cone round the crosshair (yaw + elevation from the chest), nearer and more central first. */
+  pickLock(p: Player, yaw: number, pitch: number, cone: number, skip: Enemy[] = []): Enemy | null {
+    const W = this.world; let best: Enemy | null = null, bs = 1e9; const range = this.imm?.overwatch ? 70 : 56;
+    for (const e of this.foes) {
+      if (e.dead || e.kind === 'crate' || skip.includes(e)) continue;
+      const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz); if (d > range) continue;
+      const dy = Math.abs(angDiff(Math.atan2(dx, dz), yaw)), dp = Math.abs(Math.atan2(this.aimHeight(e) - 1.9 - p.y, Math.max(2, d)) - pitch);
+      const off = Math.hypot(dy, dp * 1.15); if (off > cone + Math.min(0.35, 1.4 / Math.max(4, d))) continue; // close foes are big on screen: a wider window
+      const sc = (off + 0.05) * (8 + d) * (e.rank >= 2 ? 0.8 : 1) * (e === p.lock ? 0.75 : 1);
+      if (sc < bs && (d < 14 || e.alt || W.lineClear(p.x, p.z, e.x, e.z))) { bs = sc; best = e; }
+    }
+    return best;
+  }
+  /** 0.24.0: the next foe to the left (-1) or right (+1) of the held lock, as seen from the pilot. */
+  switchLock(p: Player, dir: number) {
+    const from = p.lock ? Math.atan2(p.lock.x - p.x, p.lock.z - p.z) : p.aimYaw; let best: Enemy | null = null, bs = 1e9;
+    for (const e of this.foes) {
+      if (e.dead || e.kind === 'crate' || e === p.lock) continue;
+      const d = Math.hypot(e.x - p.x, e.z - p.z); if (d > 56) continue;
+      const da = angDiff(Math.atan2(e.x - p.x, e.z - p.z), from) * -1; // screen right = negative yaw delta here
+      if (Math.sign(da) !== dir || Math.abs(da) > 1.6) continue;
+      const sc = Math.abs(da) * 30 + d * 0.3; if (sc < bs && (d < 14 || e.alt || this.world.lineClear(p.x, p.z, e.x, e.z))) { bs = sc; best = e; }
+    }
+    if (best) { p.lock = best; p.mech.glint(); audio.play('tick', 0.8, 1.5); }
+    return !!best;
+  }
   private aiGunship(e: Enemy, dt: number, dist: number, p: { x: number; z: number; dead: boolean }) {
     const dr = e.drone!; let tx = 0, tz = 0, want = ST.id === 'jungle' ? 9.5 : 15; // under the jungle canopy, not lost in it
     e.diveCd = (e.diveCd ?? 4) - dt;
@@ -1043,13 +1114,14 @@ export class Game {
     for (const b of this.bullets) {
       const ox = b.x, oz = b.z;
       b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt; if (b.vy) b.y += b.vy * dt;
+      if (b.vy && b.mine && b.y < W.groundY(b.x, b.z) - 0.1) { b.life = 0; const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, W.groundY(b.x, b.z) + 0.2, b.z, b.vx / bl, b.vz / bl); if (b.splash) this.burst(b); continue; } // 0.24.0: shots aimed low hit the ground
       if (W.solid(b.x, b.y, b.z)) { b.life = 0; if (b.splash) this.burst(b); this.imm.hit(b.x, b.z, b.mine ? b.dmg : b.dmg * 0.5); const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, b.y, b.z, b.vx / bl, b.vz / bl); if (Math.random() < 0.3) audio.from(b.x, b.y, b.z).play('rico', 0.8, 0.8 + Math.random() * 0.5); continue; } // 0.18.0: rounds whine off the rock
       if (b.life <= 0 && b.splash) this.burst(b);
       else if (b.life <= 0 && b.mine && Math.random() < 0.5) { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, 0.3, b.z, b.vx / bl, b.vz / bl); audio.from(b.x, 0.3, b.z).play('puff', 0.7, 0.8 + Math.random() * 0.4); }
       if (b.mine) {
         for (const e of this.foes) {
           if (e.dead || Math.abs(e.z - b.z) > 6) continue;
-          if (segDist(ox, oz, b.x, b.z, e.x, e.z) < e.radius + (e.kind === 'drone' ? 0.4 : 0.2)) { this.damage(e, b.dmg); if (b.splash) this.burst(b, e); if (b.fx === 'swift') { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.needleHit(b.x, b.y, b.z, b.vx / bl, b.vz / bl); } else this.fx.hitStars(b.x, b.y, b.z, 2); if (e.shield <= 0) { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.spray(b.x, b.y, b.z, -b.vx / bl, -b.vz / bl, 2 + (Math.random() < 0.5 ? 1 : 0), 0xffd080, 1.1); } audio.from(b.x, b.y, b.z).play('hit', 0.5); if (e.shield <= 0 && e.kind !== 'drone') audio.from(b.x, b.y, b.z).play('armour', 0.8, 0.85 + Math.random() * 0.35); b.life = 0; break; }
+          if (segDist(ox, oz, b.x, b.z, e.x, e.z) < e.radius + (e.kind === 'drone' ? 0.4 : 0.2) && this.vHit(b, e)) { this.damage(e, b.dmg); if (b.splash) this.burst(b, e); if (b.fx === 'swift') { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.needleHit(b.x, b.y, b.z, b.vx / bl, b.vz / bl); } else this.fx.hitStars(b.x, b.y, b.z, 2); if (e.shield <= 0) { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.spray(b.x, b.y, b.z, -b.vx / bl, -b.vz / bl, 2 + (Math.random() < 0.5 ? 1 : 0), 0xffd080, 1.1); } audio.from(b.x, b.y, b.z).play('hit', 0.5); if (e.shield <= 0 && e.kind !== 'drone') audio.from(b.x, b.y, b.z).play('armour', 0.8, 0.85 + Math.random() * 0.35); b.life = 0; break; }
         }
       } else if (!p.dead && !b.whiz && segDist(ox, oz, b.x, b.z, p.x, p.z) < 4.5 && segDist(ox, oz, b.x, b.z, p.x, p.z) >= 1.25) { b.whiz = true; audio.from(b.x, b.y, b.z).play('whizz', 0.9, 0.85 + Math.random() * 0.3); if (this.level.hitWalker(ox, oz, b)) b.life = 0; // 0.18.0: a near miss cracks past the cockpit
       } else if (!p.dead && segDist(ox, oz, b.x, b.z, p.x, p.z) < 1.25) { this.hurtPlayer(b.dmg, b.x - b.vx, b.z - b.vz); this.fx.hitStars(b.x, b.y, b.z, 2); b.life = 0; }
