@@ -308,11 +308,9 @@ export class Game {
       if (best && best !== p.lock) p.mech.glint();
       p.lock = best;
     }
-    if (p.lock && box) {
-      // the crosshair stays the aim; inside the box (or held) the rounds bend onto the target, with lead
-      const L = p.lock, d = Math.hypot(L.x - p.x, L.z - p.z), tt = d / 95;
-      const la = Math.atan2(L.x + L.vx * tt - p.x, L.z + L.vz * tt - p.z);
-      if (p.hard || Math.abs(angDiff(la, aim)) < this.aimCone * 1.3) { aim = la; p.aimPitch = Math.atan2(this.aimHeight(L) - 1.9 - p.y, Math.max(2, d)); }
+    if (box) {
+      // 0.25.2: third person is manual aim (Philip): rounds go exactly where the crosshair points, no bending onto the lock.
+      // The lock still drives missiles, the saber lunge and (when held) the camera.
     } else if (p.lock) {
       // aim assist with a little lead on moving targets
       const L = p.lock, d = Math.hypot(L.x - p.x, L.z - p.z), tt = d / 95;

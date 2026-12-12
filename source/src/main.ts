@@ -28,7 +28,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.25.1';
+const VERSION = '0.25.2';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -668,7 +668,14 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
     if (fl) game.switchLock(P, fl);
     const L = P.lock, d = Math.hypot(L.x - P.x, L.z - P.z), by = Math.max(P.mech.root.position.y || 0, game.world.groundY(P.x, P.z)) + 4.2;
     const wy = Math.atan2(L.x - P.x, L.z - P.z), wp = Math.max(-0.4, Math.min(0.9, Math.atan2(game.aimHeight(L) - by + 1.2, Math.max(4, d)) + 0.17));
-    const k = Math.min(1, dt * 7); camYaw += angDiffM(wy, camYaw) * k; camPitch += (wp - camPitch) * k;
+    const k = Math.min(1, dt * 7);
+    // 0.25.2: manual aim means the crosshair itself must sit on the target, so steer by where it shows on screen
+    // (the camera sits off the shoulder, so pointing it from the frame at the target would leave the crosshair beside it)
+    lockV.set(L.x, game.aimHeight(L), L.z).project(camera);
+    if (lockV.z < 1 && Math.abs(lockV.x) < 1.1 && Math.abs(lockV.y) < 1.1) {
+      const tv = Math.tan((camera.fov * Math.PI) / 360), th = tv * camera.aspect;
+      camYaw -= Math.atan(lockV.x * th) * k; camPitch = Math.max(-0.4, Math.min(0.9, camPitch + Math.atan(lockV.y * tv) * k));
+    } else { camYaw += angDiffM(wy, camYaw) * k; camPitch += (wp - camPitch) * k; }
   } else if (live) {
     flickPrev = lx;
     camYaw -= (lx * Math.abs(lx) * 2.7 * dt + mdx * 0.0042) * sens;
@@ -701,7 +708,7 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
   if (inp2) turn(inp2, true); // a human P2 keeps aiming with their own stick, turned to match this view
   paintHud();
 }
-let zoomK = 0, flickPrev = 0; const aimDir = new THREE.Vector3();
+let zoomK = 0, flickPrev = 0; const aimDir = new THREE.Vector3(), lockV = new THREE.Vector3();
 const angDiffM = (a: number, b: number) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 /** 0.24.0: small orange diamonds on each foe painted for the missile volley (count shown when one foe holds several). */
 let paintEl: HTMLDivElement | null = null; const paintV = new THREE.Vector3();
