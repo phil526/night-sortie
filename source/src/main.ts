@@ -14,14 +14,18 @@ import { ARCADE, XBOX, claimController, goToArcade } from './platform';
 import { skinButtons, iconSvg } from './buttons';
 import { SUB_INFO, type Sub } from './arms';
 import { Bay } from './bay';
-import { GRADE_COL, GRADE_NAME, type Slot } from './loot';
+import { GRADE_COL, GRADE_NAME, type Slot, type Part } from './loot';
+import { kitFit } from './profile';
+import { applyKit } from './render/kit';
+import { frameHtml, ratings, startInstall, updateInstall, installing } from './frameui';
+import { GRADE_HEX } from './loot';
 import { loadProfile, applyProfile, syncProfile, SLOTS, fitted, tuned, slotParts, isFitted, partHtml, compareHtml, tuneCost, scrapValue, scrapPart, xpNeed, TUNE_MAX, STASH_MAX, LEVEL_MAX, gradeBonus, type Kept } from './profile';
 import { Opening } from './opening';
 import { STAGES, ST, setStage } from './stages';
 import { OVA } from './render/mechs';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.19.0';
+const VERSION = '0.20.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -155,7 +159,7 @@ function openBay(intro: boolean, hard: boolean) {
   audio.unlock(); hardRun = hard; bayIntro = intro;
   if (game?.prof) { syncProfile(game, prof); store(); }
   if (!bay) bay = new Bay(envMap());
-  bay.setSub(prof.startSub); bay.focus = 'ALL';
+  bay.setSub(prof.startSub); bay.focus = 'ALL'; bayKit();
   hud.show(false); document.body.classList.remove('playing'); $('cine').classList.remove('on'); $('bigmap').style.display = 'none'; $('bossbar').classList.remove('on');
   $('title').classList.remove('on'); $('landmarks').innerHTML = '';
   audio.ambience(false); audio.hold('jetLoop', 0); audio.hold('servoLoop', 0); audio.song('title');
@@ -164,6 +168,7 @@ function openBay(intro: boolean, hard: boolean) {
   bayMenu();
 }
 function closeBay() {
+  hideFrame();
   if (screen !== 'bay' && !camera.view) return;
   camera.clearViewOffset(); camera.near = 4; camera.updateProjectionMatrix(); resize();
 }
@@ -174,6 +179,23 @@ function pilotBar() {
   return `<div class="pilot"><b>PILOT LV ${prof.level}${prof.level >= LEVEL_MAX ? ' · MAX' : ''}</b>${xpBar()}<span>AP ${ap}</span><span>DAMAGE +${(prof.level - 1) * 7}%</span><span class="scrap">SCRAP ${prof.scrap}</span><span>HANGAR ${prof.stash.length}/${STASH_MAX}</span></div>`;
 }
 const partLabel = (k: Kept) => `<b style="color:${GRADE_COL[k.grade]}">${tuned(k).name}</b>${k.isNew ? ' <i class="newtag">NEW</i>' : ''}`;
+// 0.20.0: the fitted parts' kit on the hangar frame, the FRAME STATUS panel and the install moment
+function bayKit() { if (bay) applyKit(bay.mech, kitFit(prof)); }
+let framePanel: HTMLDivElement | null = null;
+function showFrame(focus: Slot | null, preview?: Part | null) {
+  if (!framePanel) { framePanel = document.createElement('div'); framePanel.id = 'framep'; document.body.appendChild(framePanel); }
+  framePanel.innerHTML = frameHtml(prof, focus, preview); framePanel.classList.add('on');
+}
+function hideFrame() { framePanel?.classList.remove('on'); }
+function runInstall(k: Kept, verb: 'INSTALLING' | 'TUNING', before: number[], then: () => void) {
+  const B = bay!; menu.hide(); hideFrame(); B.focus = k.slot; B.install(GRADE_HEX[k.grade]);
+  startInstall({
+    slot: k.slot, name: tuned(k).name.toUpperCase(), grade: k.grade, verb, before, after: ratings(prof),
+    onKit: () => { bayKit(); B.fitFx(); audio.play('thud', 0.6, 1.2); },
+    onDone: then,
+    sound: w => { if (w === 'clank') { audio.play('creak', 0.5); audio.play('clank', 0.5, 0.8); } else if (w === 'weld') { audio.play('zap', 0.4, 1.4); audio.play('reload', 0.6); } else { audio.stinger('rare', 0.9); audio.play('chime', 0.8); } },
+  });
+}
 function bayMenu(sel = 0) {
   const B = bay!;
   bayBack = showTitle;
@@ -188,7 +210,7 @@ function bayMenu(sel = 0) {
       label: `${s}${fresh ? ' <i class="newtag">NEW</i>' : ''}`,
       value: () => { const k = fitted(prof, s); return k ? tuned(k).name.toUpperCase() : 'STANDARD ISSUE'; },
       info: () => partHtml(fitted(prof, s), null, true) + `<div class="pspare">${n ? `${n} PART${n > 1 ? 'S' : ''} IN THE HANGAR FOR THIS SLOT` : 'NO PARTS FOR THIS SLOT YET · WRECKS, CACHES AND ACES DROP THEM'}</div>`,
-      hover: () => { B.focus = s; },
+      hover: () => { B.focus = s; showFrame(s); },
       act: () => slotMenu(s),
     };
   });
@@ -199,7 +221,7 @@ function bayMenu(sel = 0) {
       ? (prof.startSub ? `<div class="pname" style="color:#60d8ff">${SUB_INFO[prof.startSub].name}</div><div class="pstats">${SUB_INFO[prof.startSub].how}<br>LAUNCHES WITH ${SUB_INFO[prof.startSub].give} ROUNDS</div>` : '<div class="pname none">NONE</div>')
         + `<div class="pspare">← → TO CHANGE · ${prof.subs.length} OF 4 FOUND</div>`
       : '<div class="pname none">LOCKED</div><div class="pstats">Pick up a special weapon in the field and it is yours to launch with from then on.</div>',
-    hover: () => { B.focus = 'SPECIAL'; },
+    hover: () => { B.focus = 'SPECIAL'; showFrame(null); },
     act: () => cycleSub(1), left: () => cycleSub(-1), right: () => cycleSub(1),
   });
   const toggleIntro = () => { if ((save.op ?? 0) === 0) bayIntro = !bayIntro; };
@@ -209,7 +231,7 @@ function bayMenu(sel = 0) {
     value: () => { const S = STAGES[save.op ?? 0]; return `${S.op} · ${S.title}`; },
     info: () => { const S = STAGES[save.op ?? 0], rec = save.ops?.[S.id] ?? (S.id === 'drysea' && save.clears ? { clears: save.clears, best: save.best, grade: save.bestGrade } : null);
       return `<div class="pname">${S.title}${rec ? '' : ' <i class="newtag">NEW</i>'}</div><div class="pstats">${S.sub}<br>${S.blurb}${rec ? `<br><b>CLEARED ${rec.clears}× · BEST ${fmt(rec.best)}${rec.grade ? ' · RANK ' + rec.grade : ''}</b>` : ''}</div><div class="pspare">← → TO CHOOSE · ${STAGES.length} OPERATIONS</div>`; },
-    hover: () => { B.focus = 'LAUNCH'; },
+    hover: () => { B.focus = 'LAUNCH'; showFrame(null); },
     act: () => cycleOp(1), left: () => cycleOp(-1), right: () => cycleOp(1),
   });
   items.push(
@@ -217,14 +239,14 @@ function bayMenu(sel = 0) {
       label: hardRun ? 'LAUNCH · NIGHT 2' : 'LAUNCH', cls: 'launch',
       value: () => (bayIntro && (save.op ?? 0) === 0 ? 'WITH THE OPENING' : 'QUICK DROP'),
       info: () => `<div class="pname">${hardRun ? 'NIGHT 2 · ' : ''}${STAGES[save.op ?? 0].title}</div><div class="pstats">SORTIE ${prof.sorties + 1}${prof.level > 1 ? `<br>Directorate frames scale with your level: +${Math.round((prof.level - 1) * 4.5)}% armour` : ''}${(save.op ?? 0) === 0 ? '<br>← → opening on or off' : ''}</div>`,
-      hover: () => { B.focus = 'LAUNCH'; },
+      hover: () => { B.focus = 'LAUNCH'; showFrame(null); },
       left: toggleIntro, right: toggleIntro,
       act: () => {
-        menu.hide(); B.launch(); audio.play('catapult', 1); audio.play('door', 0.5, 1.3);
+        menu.hide(); hideFrame(); B.launch(); audio.play('catapult', 1); audio.play('door', 0.5, 1.3);
         setTimeout(() => { if (screen === 'bay') startSortie(bayIntro, hardRun); }, 900);
       },
     },
-    { label: 'BACK TO TITLE', hover: () => { B.focus = 'ALL'; }, act: showTitle },
+    { label: 'BACK TO TITLE', hover: () => { B.focus = 'ALL'; showFrame(null); }, act: () => { hideFrame(); showTitle(); } },
   );
   menu.show('HANGAR', 'CV-03 HALCYON · LAUNCH DECK', items, 'bay', pilotBar());
   menu.select(sel);
@@ -237,10 +259,10 @@ function slotMenu(s: Slot, sel = 0, note = '') {
     label: partLabel(k),
     value: () => (isFitted(prof, k) ? 'FITTED' : GRADE_NAME[k.grade]),
     info: () => partHtml(k, cur ? tuned(cur) : null, isFitted(prof, k)),
-    hover: () => { B.focus = s; },
+    hover: () => { B.focus = s; showFrame(s, tuned(k)); },
     act: () => { clearNew(s); partMenu(k); },
   }));
-  items.push({ label: 'BACK', info: () => partHtml(cur, null, true), hover: () => { B.focus = s; }, act: bayBack });
+  items.push({ label: 'BACK', info: () => partHtml(cur, null, true), hover: () => { B.focus = s; showFrame(s); }, act: bayBack });
   menu.show(s, note || (list.length ? `${list.length} IN THE HANGAR · SCRAP ${prof.scrap}` : 'NOTHING HERE YET · WRECKS, CACHES AND ACES DROP PARTS'), items, 'bay', pilotBar());
   menu.select(sel);
 }
@@ -253,19 +275,20 @@ function partMenu(k: Kept, sel = 0, note = '') {
   const card = () => { const cur = fitted(prof, s); return partHtml(k, cur ? tuned(cur) : null, isFitted(prof, k)); };
   const items: MenuItem[] = [];
   if (!isFitted(prof, k)) items.push({
-    label: 'FIT TO THE KESTREL', info: card, hover: () => { B.focus = s; },
-    act: () => { prof.fit[s] = k.id; B.fitFx(); audio.play('reload'); audio.play('thud', 0.4, 1.4); store(); slotMenu(s, slotParts(prof, s).indexOf(k), `${tuned(k).name.toUpperCase()} FITTED`); },
+    label: 'FIT TO THE KESTREL', info: card, hover: () => { B.focus = s; showFrame(s, tuned(k)); },
+    act: () => { const before = ratings(prof); prof.fit[s] = k.id; store(); runInstall(k, 'INSTALLING', before, () => slotMenu(s, slotParts(prof, s).indexOf(k), `${tuned(k).name.toUpperCase()} FITTED`)); },
   });
   if (k.tune < TUNE_MAX) {
     const cost = tuneCost(k);
     items.push({
       label: `TUNE TO +${k.tune + 1}`, value: () => `${cost} SCRAP`,
       info: () => { const next = { ...k, tune: k.tune + 1 }; return `<div class="pname" style="color:${GRADE_COL[k.grade]}">${tuned(next).name}</div><div class="pgrade">EVERY BONUS +12%</div><div class="pcmp">AFTER TUNING<br>${compareHtml(tuned(next), tuned(k))}</div><div class="pspare">${prof.scrap >= cost ? `SCRAP ${prof.scrap} → ${prof.scrap - cost}` : `NEED ${cost} SCRAP · YOU HAVE ${prof.scrap}`}</div>`; },
-      hover: () => { B.focus = s; },
+      hover: () => { B.focus = s; showFrame(s, isFitted(prof, k) ? tuned({ ...k, tune: k.tune + 1 }) : undefined); },
       act: () => {
         if (prof.scrap < cost) { audio.play('clank', 0.6); partMenu(k, items.findIndex(i => i.label.startsWith('TUNE')), `NOT ENOUGH SCRAP · NEED ${cost}`); return; }
-        prof.scrap -= cost; k.tune++; if (game) game.scrap = prof.scrap; B.fitFx(); audio.play('rare', 0.8); audio.play('reload', 0.6, 1.2); store();
-        partMenu(k, k.tune < TUNE_MAX ? items.findIndex(i => i.label.startsWith('TUNE')) : 0, `TUNED TO +${k.tune}`);
+        const before = ratings(prof); prof.scrap -= cost; k.tune++; if (game) game.scrap = prof.scrap; store();
+        const done = () => partMenu(k, k.tune < TUNE_MAX ? items.findIndex(i => i.label.startsWith('TUNE')) : 0, `TUNED TO +${k.tune}`);
+        if (isFitted(prof, k)) runInstall(k, 'TUNING', before, done); else { B.fitFx(); audio.play('rare', 0.8); audio.play('reload', 0.6, 1.2); done(); }
       },
     });
   } else items.push({ label: 'FULLY TUNED', info: card, hover: () => { B.focus = s; }, act: () => audio.play('clank', 0.4) });
@@ -275,7 +298,7 @@ function partMenu(k: Kept, sel = 0, note = '') {
     hover: () => { B.focus = s; },
     act: () => {
       if (!armed) { armed = true; menu.refresh(); return; }
-      const v = scrapValue(k); scrapPart(prof, k); if (game) game.scrap = prof.scrap; audio.play('clank'); audio.play('thud', 0.5, 0.8); store();
+      const v = scrapValue(k); scrapPart(prof, k); bayKit(); if (game) game.scrap = prof.scrap; audio.play('clank'); audio.play('thud', 0.5, 0.8); store();
       slotMenu(s, 0, `STRIPPED FOR ${v} SCRAP · SCRAP ${prof.scrap}`);
     },
   });
@@ -448,7 +471,7 @@ function frame(now: number) {
   audio.update();
   xboxHelp();
   if (dirty && now - storedAt > 2000 && game?.prof) { dirty = false; storedAt = now; store(); }
-  if (screen === 'bay' && bay) { menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : bayBack); bay.update(dt, camera); post.render(bay.scene, camera, now / 1000); return; }
+  if (screen === 'bay' && bay) { if (installing()) updateInstall(dt, !!m.confirm); else menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : bayBack); bay.update(dt, camera); post.render(bay.scene, camera, now / 1000); return; }
   if (screen === 'title') { menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : menu.el.querySelector('.mtitle')?.textContent ? showTitle : undefined); renderTitle(now); return; }
   if (screen === 'pause' || screen === 'dead' || screen === 'clear') menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : screen === 'pause' ? resume : undefined);
   if (screen === 'play' && (m.pause || (m.back && !menu.open))) pause();

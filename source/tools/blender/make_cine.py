@@ -123,7 +123,7 @@ def pod():
 
 if __name__ == '__main__':
     reset()
-    objs = [hangar(), shuttle(), crew('crewA', True), crew('crewB', False), pod()]
+    objs = [shuttle(), pod()]   # 0.20: the hangar and crew have their own files (make_hangar.py, make_crew.py)
     for o in objs: print(o.name, tri_count(o))
     os.makedirs(os.path.join(ROOT, 'assets/models'), exist_ok=True)
     export(os.path.join(ROOT, 'assets/models/ns_cine.glb'), objs)

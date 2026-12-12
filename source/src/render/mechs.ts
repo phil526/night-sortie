@@ -153,7 +153,7 @@ export class Mech {
     this.pads = ['padL', 'padR'].map(n).filter(Boolean); this.skirts = ['skirtL', 'skirtR', 'skirtF', 'skirtB'].map(j => n(j) ?? null);
     this.vents = ['ventL', 'ventR'].map(n).filter(Boolean); this.hatch = n('hatch') ?? null;
     // one material per frame (hit flash, burnt wrecks); glows keep their own
-    const frame = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45, emissive: new THREE.Color(0) });
+    const frame = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2, emissive: new THREE.Color(0) });
     celFrame(frame, kind === 'kestrel' ? 0xa8d0ff : 0xffa070, kind === 'kestrel' ? 1.1 : 1.05);
     frame.userData.wear.scale.value = scale * (kind === 'boss' ? 1.1 : 1);
     // 0.17: the hero's paint is scratched like the title art's, and its shadows take a cool violet cel tone
@@ -234,7 +234,7 @@ export class Mech {
       for (const me of list) { outNormals(me.geometry); const ol = new THREE.Mesh(me.geometry, outlineMat); ol.userData.ink = true; ol.castShadow = false; ol.raycast = () => {}; me.add(ol); }
     }
     // exposed mechanics: knee and elbow pistons, hoses at the neck and waist, verniers on the calves
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xb8c0cc, roughness: 0.25, metalness: 0.9 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0x9aa2ae, roughness: 0.45, metalness: 0.7 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.6, metalness: 0.5 });
     const hose = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85, metalness: 0.1 });
     const anchor = (p: THREE.Object3D, x: number, y: number, z: number) => { const o = new THREE.Object3D(); o.position.set(x, y, z); p.add(o); return o; };
@@ -580,7 +580,7 @@ export class Crawler {
 // ------------------------------------------------------------------ 0.9.0: the OVA look
 /** Ink outlines on (High picture) or off (Low); the outline width in pixels and the screen height. */
 export const OVA = { ink: true, width: { value: 1.7 }, res: { value: new THREE.Vector2(1280, 720) } };
-const outlineMat = new THREE.ShaderMaterial({
+export const outlineMat = new THREE.ShaderMaterial({
   uniforms: { uW: OVA.width, uRes: OVA.res }, side: THREE.BackSide,
   vertexShader: `attribute vec3 aOut; uniform float uW; uniform vec2 uRes;
     void main() { vec4 c = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -589,7 +589,7 @@ const outlineMat = new THREE.ShaderMaterial({
   fragmentShader: 'void main() { gl_FragColor = vec4(0.012, 0.012, 0.02, 1.0); }',
 });
 /** Smoothed normals (averaged over vertices at the same place) so the inflated hull has no cracks at hard edges. */
-function outNormals(g: THREE.BufferGeometry) {
+export function outNormals(g: THREE.BufferGeometry) {
   if (g.getAttribute('aOut')) return;
   const pos = g.getAttribute('position') as THREE.BufferAttribute, nor = g.getAttribute('normal') as THREE.BufferAttribute;
   const acc = new Map<string, THREE.Vector3>(), key = (i: number) => `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
@@ -627,18 +627,22 @@ export function celFrame(m: THREE.MeshStandardMaterial, rimHex: number, k = 1.1)
         }
         #endif`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 2.6); totalEmissiveRadiance += uRim * smoothstep(0.32, 0.4, fr) * 0.7; }`)
+        { float fr = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 2.6); totalEmissiveRadiance += uRim * smoothstep(0.42, 0.46, fr) * 0.45; }`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         {
           vec3 dd = reflectedLight.directDiffuse; float dc = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
           float l = max(max(dd.r, dd.g), dd.b) / max(dc, 0.02);
           vec3 hue = diffuseColor.rgb * mix(vec3(0.8, 0.85, 0.96), dd / max(l * dc, 1e-4) * 0.9, step(0.02, l));
           float n = l / 0.62;
-          float band = mix(0.44, 0.68, smoothstep(0.05, 0.08, n)); band = mix(band, max(1.0, n * 0.9), smoothstep(0.3, 0.34, n));
-          reflectedLight.directDiffuse = hue * band * 0.85 * mix(uShade, vec3(1.0), smoothstep(0.3, 0.34, n));
+          // 0.20: matte OVA paint. Two flat tones (cool shadow, lit) and a capped light level so strong
+          // lamps never blow the paint out to white; the shine is a thin painted glint, not a sheen.
+          float lit = smoothstep(0.3, 0.34, n);
+          float band = mix(mix(0.46, 0.62, smoothstep(0.05, 0.08, n)), min(1.0, 0.92 + n * 0.08), lit);
+          vec3 shadeTint = mix(vec3(0.74, 0.77, 0.95) * uShade, vec3(1.0), lit);
+          reflectedLight.directDiffuse = hue * band * 0.82 * shadeTint;
           vec3 ds = reflectedLight.directSpecular; float sp = max(max(ds.r, ds.g), ds.b);
-          reflectedLight.directSpecular = vec3(0.85, 0.88, 0.95) * smoothstep(0.26, 0.3, sp) * 0.9;
-          reflectedLight.indirectSpecular *= 0.4;
+          reflectedLight.directSpecular = vec3(0.9, 0.92, 0.98) * smoothstep(0.62, 0.66, sp) * 0.32;
+          reflectedLight.indirectSpecular *= 0.08;
           #ifdef USE_COLOR
           float ink = 1.0 - smoothstep(0.006, 0.009, max(max(vColor.r, vColor.g), vColor.b));
           reflectedLight.directDiffuse *= 1.0 - ink; reflectedLight.directSpecular *= 1.0 - ink; reflectedLight.indirectSpecular *= 1.0 - ink; reflectedLight.indirectDiffuse *= 1.0 - ink * 0.8;
@@ -708,7 +712,7 @@ function decalTex(key: string) {
 let _wpnMat: THREE.MeshStandardMaterial | null = null;
 export function weaponModel(name: string, frame?: THREE.Material): THREE.Object3D | null {
   const o = unit(name); if (!o) return null;
-  if (!frame) { if (!_wpnMat) { _wpnMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45 }); celFrame(_wpnMat, 0xa8d0ff, 1.1); } frame = _wpnMat; }
+  if (!frame) { if (!_wpnMat) { _wpnMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2 }); celFrame(_wpnMat, 0xa8d0ff, 1.1); } frame = _wpnMat; }
   const list: THREE.Mesh[] = [];
   o.traverse(c => {
     const me = c as THREE.Mesh; if (!me.isMesh) return;
