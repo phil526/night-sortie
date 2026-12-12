@@ -97,8 +97,10 @@ export class Chatter {
     if (e.rank >= 1 && e.kind === 'elite' && this.line('elite')) return;
     if (e.sniper && this.line('sniper')) return;
     if (e.shield > 0 && Math.random() < 0.5 && this.line('shielded')) return;
-    const dx = e.x - p.x, dz = e.z - p.z; // the camera looks up -z: up the screen is ahead
-    const cat: Cat = -dz > Math.abs(dx) * 0.8 ? 'contactAhead' : dz > Math.abs(dx) ? 'contactBehind' : dx < 0 ? 'contactLeft' : 'contactRight';
+    // 0.23.0: ahead/left/right/behind as the view sees it (the top-down camera looks up -z; the chase camera turns)
+    const dx = e.x - p.x, dz = e.z - p.z, vy = this.g.viewYaw, fx = Math.sin(vy), fz = Math.cos(vy);
+    const al = dx * fx + dz * fz, sd = dx * -fz + dz * fx;
+    const cat: Cat = al > Math.abs(sd) * 0.8 ? 'contactAhead' : -al > Math.abs(sd) ? 'contactBehind' : sd < 0 ? 'contactLeft' : 'contactRight';
     this.line(cat);
   }
   kill(byP2: boolean) { if (Math.random() < 0.45) this.line(byP2 ? 'killDex' : 'killMira'); }

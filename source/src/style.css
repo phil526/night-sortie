@@ -375,3 +375,18 @@ body.touch #p2hud { bottom: auto; top: max(8px, env(safe-area-inset-top)); trans
 /* 0.21.1: no thumb sticks or buttons over the opening film */
 body.intro #touch { display: none !important; }
 #opSkip.armed { color: #ffd27a; font-size: 13px; text-shadow: 0 0 6px rgba(255,180,60,.6); animation: blink .8s steps(2) infinite; }
+
+/* 0.23.0 threat arrows on the screen edge */
+#threats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+#threats .thr { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .2s; }
+#threats .thr.on { opacity: 1; }
+#threats .thr i { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; background: #ff4a3a; clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%); filter: drop-shadow(0 0 4px #ff3020); }
+#threats .thr span { position: absolute; left: 0; top: 14px; transform: translateX(-50%); font: 700 10px var(--mono); letter-spacing: 1.5px; color: #ff7a60; text-shadow: 0 0 4px #000; white-space: nowrap; }
+#threats .thr.mis i { width: 30px; height: 30px; left: -15px; top: -15px; background: #ffb030; animation: thrb .25s infinite alternate; }
+#threats .thr.mis span { color: #ffc060; font-size: 12px; }
+#threats .thr.amb i { width: 28px; height: 28px; left: -14px; top: -14px; }
+#threats .thr.air i { background: #ff7ae0; } #threats .thr.air span { color: #ff9ae8; }
+#threats .thr.foe i { width: 14px; height: 14px; left: -7px; top: -7px; opacity: .8; }
+@keyframes thrb { from { opacity: 1; } to { opacity: .45; } }
+
+body.cutting #hud, body.cutting #chasebox, body.cutting #touch, body.cutting #coop { opacity: 0; transition: opacity .15s; }
