@@ -29,7 +29,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.26.1';
+const VERSION = '0.26.2';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -137,6 +137,7 @@ function skipLabel(armed: boolean) {
   el.textContent = armed ? (input.touchDevice ? 'TAP AGAIN TO SKIP' : 'PRESS AGAIN TO SKIP') : (input.touchDevice ? 'TAP TWICE · SKIP' : 'PRESS TWICE · SKIP');
 }
 function startSortie(intro: boolean, hard = false) {
+  input.resetTouchCursor();
   audio.unlock(); hardRun = hard;
   closeBay();
   if ((save.op ?? 0) !== 0) intro = false; // 0.19: the opening film belongs to the Dry Sea
@@ -680,8 +681,10 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
   const lx = inp.aimed ? inp.ax : 0, ly = inp.aimed ? inp.az : 0;
   // 0.25.4: free cursor. Where the page can't lock the mouse pointer (the Claude link runs in a frame that may refuse it),
   // the pointer stays on screen: the shot goes where the pointer is, and the view turns when it nears the screen edge.
-  const free = !document.pointerLockElement && input.mouseActive && !input.padUsed && !input.touchUsed;
-  const [cux, cuy] = input.cursor, cnx = Math.max(-1, Math.min(1, (cux / window.innerWidth) * 2 - 1)), cny = Math.max(-1, Math.min(1, 1 - (cuy / window.innerHeight) * 2));
+  // 0.26.2: on touch, the last place a finger aimed is the cursor (until then the crosshair stays in the middle)
+  const tcur = input.touchUsed && !input.padUsed ? input.tCursor : null;
+  const free = (!document.pointerLockElement && input.mouseActive && !input.padUsed && !input.touchUsed) || !!tcur;
+  const [cux, cuy] = tcur ?? input.cursor, cnx = Math.max(-1, Math.min(1, (cux / window.innerWidth) * 2 - 1)), cny = Math.max(-1, Math.min(1, 1 - (cuy / window.innerHeight) * 2));
   if (live && inp.lockTap) {
     if (P.hard) { P.hard = false; audio.play('tick', 0.6, 0.9); }
     else { const t = P.lock ?? game.pickLock(P, P.aimYaw, P.aimPitch, 0.7); if (t) { P.lock = t; P.hard = true; audio.play('lock', 0.7, 1.2); } else audio.play('tick', 0.5, 0.7); }
@@ -707,9 +710,11 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
     flickPrev = lx;
     if (free) {
       // pointer near the left/right edge turns the view, near the top/bottom tilts it
-      const ex = Math.abs(cnx) > 0.72 ? Math.sign(cnx) * ((Math.abs(cnx) - 0.72) / 0.28) : 0, ey = Math.abs(cny) > 0.8 ? Math.sign(cny) * ((Math.abs(cny) - 0.8) / 0.2) : 0;
-      camYaw -= (lx * Math.abs(lx) * 2.7 + ex * 2.2) * dt * sens;
-      camPitch = Math.max(-0.4, Math.min(0.9, camPitch - (ly * Math.abs(ly) * 1.6 - ey * 1.1) * dt * sens));
+      // (a touch cursor turns the view only while the finger is down, from a little further in)
+      const eg = tcur ? (input.tCursorDown ? 0.6 : 2) : 0.72;
+      const ex = Math.abs(cnx) > eg ? Math.sign(cnx) * Math.min(1, (Math.abs(cnx) - eg) / (1 - eg)) : 0, ey = !tcur && Math.abs(cny) > 0.8 ? Math.sign(cny) * ((Math.abs(cny) - 0.8) / 0.2) : 0;
+      camYaw -= (lx * Math.abs(lx) * 2.7 + ex * 2.2) * dt * sens + (tcur ? mdx * 0.0042 * sens : 0);
+      camPitch = Math.max(-0.4, Math.min(0.9, camPitch - (ly * Math.abs(ly) * 1.6 - ey * 1.1) * dt * sens - (tcur ? mdy * 0.0032 * sens : 0)));
     } else {
     camYaw -= (lx * Math.abs(lx) * 2.7 * dt + mdx * 0.0042) * sens;
     camPitch = Math.max(-0.4, Math.min(0.9, camPitch - (ly * Math.abs(ly) * 1.6 * dt + mdy * 0.0032) * sens));
@@ -807,9 +812,10 @@ function chaseCamera(dt: number) {
       if (a < ia) { bg.repeat.set(a / ia, 1); bg.offset.set((1 - a / ia) / 2, 0); } else { bg.repeat.set(1, ia / a); bg.offset.set(0, 1 - ia / a); } } }
   const box = $('chasebox'); box.classList.toggle('locked', !!game.p.lock); box.classList.toggle('onfoe', onFoe);
   // 0.25.4: the aim box sits on the free pointer (the system arrow is hidden over the game)
-  const fp = chaseView() && screen === 'play' && !document.pointerLockElement && input.mouseActive && !input.padUsed && !input.touchUsed;
+  const tcp = chaseView() && screen === 'play' && input.touchUsed && !input.padUsed ? input.tCursor : null;
+  const fp = chaseView() && screen === 'play' && ((!document.pointerLockElement && input.mouseActive && !input.padUsed && !input.touchUsed) || !!tcp);
   document.body.classList.toggle('freeaim', fp);
-  if (fp) { const [x, y] = input.cursor; box.style.left = x + 'px'; box.style.top = y + 'px'; } else if (box.style.left) { box.style.left = ''; box.style.top = ''; }
+  if (fp) { const [x, y] = tcp ?? input.cursor; box.style.left = x + 'px'; box.style.top = y + 'px'; } else if (box.style.left) { box.style.left = ''; box.style.top = ''; }
 }
 
 // ------------------------------------------------------------------ 0.23.0: cutaways and threat arrows (from Philip's high-speed mech clip)
