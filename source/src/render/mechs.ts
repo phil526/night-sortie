@@ -26,6 +26,30 @@ const PAL: Record<MechKind, Palette> = {
   boss: { main: 0x3c2e52, second: 0x1e1a26, trim: 0xe8b848, joint: 0x141018, eye: 0xff3050 },
 };
 
+/** 0.24.0: clean thruster jets like Philip's CodePhantom clip: a smooth tapered cone, hottest and widest at the nozzle,
+ * fading to nothing at the tip, soft at the edges. Additive, no particles. t = 0 at the nozzle, 1 at the tip (uv.y). */
+function jetMat(col: number, hot: number, power: number, fall: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uCol: { value: new THREE.Color(col) }, uHot: { value: new THREE.Color(hot) }, uK: { value: 1 }, uP: { value: power }, uF: { value: fall } },
+    vertexShader: `varying float vT; varying vec3 vN; varying vec3 vV;
+      void main() { vT = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 uCol; uniform vec3 uHot; uniform float uK; uniform float uP; uniform float uF; varying float vT; varying vec3 vN; varying vec3 vV;
+      void main() {
+        float along = pow(clamp(1.0 - vT, 0.0, 1.0), uF);           // bright at the nozzle, gone at the tip
+        float edge = pow(clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 1.4); // soft rim, solid middle
+        float a = along * edge * uP * uK;
+        vec3 c = mix(uCol, uHot, clamp(along * along * 1.2, 0.0, 1.0));
+        gl_FragColor = vec4(c * a, a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+  });
+}
+/** A jet of three nested cones along +Y from the nozzle: a wide faint sheath, the blue body, a short white-hot core. */
+function jetCones(len: number, r: number, col: number) {
+  const mk = (rr: number, ll: number, m: THREE.Material) => { const g = new THREE.ConeGeometry(rr, ll, 18, 6, true); g.translate(0, ll / 2, 0); const o = new THREE.Mesh(g, m); o.raycast = () => {}; o.frustumCulled = false; return o; };
+  return [mk(r * 1.55, len * 0.8, jetMat(0x2a6cff, 0x5aa8ff, 0.35, 1.6)), mk(r, len, jetMat(col, 0xbfeaff, 0.95, 1.25)), mk(r * 0.42, len * 0.45, jetMat(0xbfeaff, 0xffffff, 1.0, 1.0))];
+}
+
 export class Mech {
   root = new THREE.Group();
   hips!: THREE.Group; torso!: THREE.Group; head!: THREE.Group;
@@ -50,7 +74,7 @@ export class Mech {
   /** Standing hip height (0.16: the Kestrel's longer legs put its hips higher than the Sable frames'). */
   hipY = 1.38;
   /** 0.22.1: hip jets that fan out sideways (the clip's waist thrusters), the ground glow under them, and the rifle carry. */
-  hipJets: THREE.Mesh[] = []; hipNoz: THREE.Object3D[] = []; groundGlow: THREE.Mesh | null = null; aimHold = false; ready = 0; readyK = 1; hipFl = 0;
+  hipJets: THREE.Mesh[] = []; hipNoz: THREE.Object3D[] = []; cleanJets = false; private jetT = Math.random() * 10; groundGlow: THREE.Mesh | null = null; aimHold = false; ready = 0; readyK = 1; hipFl = 0;
   wings: THREE.Object3D[] = []; still = 0; idle = 0; blinkT = 2.5; ventT = 3; puff = false; flare = 0; t = 0; crouch = 0;
   constructor(public kind: MechKind, scale = 1) {
     if (this.fromModel(kind, scale)) return;
@@ -269,6 +293,14 @@ export class Mech {
   /** 0.22.1 (Philip: posture and jets closer to his mech clip): broad blocky shoulders, a head sunk between them,
    *  heavier legs and big flat feet, and twin hip jets that spray out sideways. Colours untouched. */
   private clipBuild(kind: MechKind) {
+    // 0.24.0: the backpack jets become clean blades too (same direction as before, swapped to the jet cones)
+    for (const f of this.flames) {
+      f.geometry.computeBoundingBox(); const bb = f.geometry.boundingBox!, down = bb.max.y < -bb.min.y;
+      for (const c of [...f.children]) f.remove(c);
+      f.geometry = new THREE.BufferGeometry(); f.material = new THREE.MeshBasicMaterial({ visible: false });
+      for (const c of jetCones(1, 0.13, 0x6cc4ff)) { if (down) c.rotation.x = Math.PI; f.add(c); }
+    }
+    this.cleanJets = true;
     for (const p of this.pads) { p.scale.multiplyScalar(1.32); p.position.x *= 1.1; p.position.y += 0.06; }
     for (const a of [this.armL, this.armR]) a.position.x *= 1.07;
     this.head.position.y -= 0.07; this.head.scale.setScalar(0.76);
@@ -278,15 +310,12 @@ export class Mech {
     const col = 0x6cc4ff, house = new THREE.MeshStandardMaterial({ color: 0x2a2d34, roughness: 0.55, metalness: 0.6 });
     for (const sd of [-1, 1]) {
       const noz = new THREE.Group(); noz.position.set(sd * 0.46, -0.04, -0.2); this.hips.add(noz); this.hipNoz.push(noz);
-      const dir = new THREE.Vector3(sd * 0.82, -0.22, -0.53).normalize();
+      const dir = new THREE.Vector3(sd * 0.3, -0.42, -0.86).normalize(); // 0.24.0: back and down, alongside the backpack jets (CodePhantom clip)
       const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, 0.22, 10, 1, true), house); bell.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir); bell.position.copy(dir).multiplyScalar(0.06); bell.castShadow = false; noz.add(bell);
-      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.9, 10, 1, true), glowMat(col, 0.9));
-      fl.geometry.translate(0, -0.45, 0); fl.geometry.rotateX(Math.PI);
-      fl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); fl.position.copy(dir).multiplyScalar(0.16); fl.scale.setScalar(0.001);
-      const core = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.65, 8, 1, true), glowMat(0xf0faff, 1)); core.geometry.translate(0, -0.32, 0); core.geometry.rotateX(Math.PI); fl.add(core);
-      // the spray: a short, very wide fan round the core, like the clip's burst
-      const fan = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.7, 12, 1, true), glowMat(0x3a88ff, 0.3)); fan.geometry.translate(0, -0.35, 0); fan.geometry.rotateX(Math.PI); fl.add(fan);
-      const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0x9fdcff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 })); h.scale.setScalar(1.3); h.position.set(0, 0.25, 0); fl.add(h);
+      // 0.24.0: a clean tapered jet (no fan, no halo sprite)
+      const fl = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ visible: false }));
+      for (const c of jetCones(1, 0.17, col)) fl.add(c);
+      fl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); fl.position.copy(dir).multiplyScalar(0.14); fl.scale.setScalar(0.001);
       noz.add(fl); this.hipJets.push(fl);
     }
     const g = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), new THREE.MeshBasicMaterial({ map: glow(), color: 0x3f9cff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
@@ -449,9 +478,18 @@ export class Mech {
     this.flare = Math.max(0, this.flare - dt * 4);
     const pilot = isHero(this.kind) && !this.dead ? 0.16 + Math.random() * 0.06 : 0;
     const fl = Math.max(pilot, b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0) + this.flare * 1.1;
-    { const hero = isHero(this.kind), len = hero ? 1.15 : 1.3, wid = hero ? 0.45 : 0.5; // 0.22.1: the hero's backpack jets are short now; the hip jets carry the boost
+    if (this.cleanJets) {
+      // 0.24.0: steady jets (a gentle shimmer, no random jitter): a short blue pilot at rest, long blades on boost, a lunge on the dash
+      this.jetT += dt; const sh = 1 + Math.sin(this.jetT * 41) * 0.035 + Math.sin(this.jetT * 23.7) * 0.025;
+      const k = this.dead ? 0 : Math.min(1.6, (b > 0.05 ? b : 0) + this.flare * 0.9);
+      const len = (0.32 + k * 2.6) * sh, wid = 0.85 + k * 0.35;
+      for (const f of this.flames) f.scale.set(wid, this.dead ? 0.001 : len, wid);
+      const hl = (0.26 + k * 1.9) * sh, hw = 0.85 + k * 0.3; this.hipFl = this.dead ? 0 : 0.2 + k;
+      for (const f of this.hipJets) f.scale.set(hw, this.dead ? 0.001 : hl, hw);
+      if (this.groundGlow) { const gy = this.root.position.y; (this.groundGlow.material as THREE.MeshBasicMaterial).opacity = this.dead ? 0 : Math.min(1, k) * 0.4 * Math.max(0, 1 - gy / 6); this.groundGlow.position.y = 0.06 - gy / (this.root.scale.y || 1); }
+    } else { const hero = isHero(this.kind), len = hero ? 1.15 : 1.3, wid = hero ? 0.45 : 0.5; // 0.22.1: the hero's backpack jets are short now; the hip jets carry the boost
       for (const f of this.flames) f.scale.set(0.7 + fl * wid, fl * len + 0.001, 0.7 + fl * wid); }
-    if (this.hipJets.length) {
+    if (this.hipJets.length && !this.cleanJets) {
       const hf = this.dead ? 0 : Math.max(pilot * 1.3, b > 0.05 ? b * (0.9 + Math.random() * 0.5) : 0) + this.flare * 1.4; this.hipFl = hf;
       for (const f of this.hipJets) { const j = 0.85 + Math.random() * 0.3; f.scale.set((0.7 + hf * 1.0) * j, hf * 1.6 * (0.8 + Math.random() * 0.4) + 0.001, (0.7 + hf * 1.0) * j); }
       if (this.groundGlow) { const gy = this.root.position.y; (this.groundGlow.material as THREE.MeshBasicMaterial).opacity = Math.max(0, hf - 0.2) * 0.55 * Math.max(0, 1 - gy / 6); this.groundGlow.position.y = 0.06 - gy / (this.root.scale.y || 1); }

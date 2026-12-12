@@ -268,12 +268,13 @@ export class Hud {
     if (lk.id !== this.lockId) { this.lockId = lk.id; this.lockT = 0; audio.play('lock', 0.5); }
     this.lockT += 1 / 60;
     const h = lk.kind === 'boss' ? 4 : lk.kind === 'drone' ? 2.2 : lk.kind === 'crawler' ? 1.4 : lk.kind === 'elite' ? 2.4 : 1.8;
-    const [sx, sy] = this.toScreen(lk.x, h, lk.z, cam);
+    const [sx, sy] = this.toScreen(lk.x, h + (lk.alt ?? 0), lk.z, cam); // 0.24.0: gunships fly at alt
     // brackets start wide and close on the target, like an anime lock-on
     const snap = Math.min(1, this.lockT / 0.22), ease = 1 - Math.pow(1 - snap, 3);
     const size = (lk.kind === 'boss' ? 110 : lk.kind === 'elite' ? 76 : 58) * Math.min(1.4, window.innerHeight / 800) * (1 + (1 - ease) * 1.6);
     this.reticle.classList.toggle('mis', g.p.misCd <= 0 && g.p.missiles > 0 && snap >= 1);
     this.reticle.style.opacity = '1';
+    if (this.reticle.classList.contains('hard') !== !!g.p.hard) { this.reticle.classList.toggle('hard', !!g.p.hard); (this.reticle.querySelector('.lk') as HTMLElement).textContent = g.p.hard ? 'LOCKED ON' : 'LOCK'; }
     this.reticle.style.transform = `translate(${sx - size / 2}px, ${sy - size / 2}px)`;
     this.reticle.style.width = this.reticle.style.height = size + 'px';
     this.reticle.classList.remove('r0', 'r1', 'r2', 'r3'); this.reticle.classList.add('r' + lk.rank); this.reticle.classList.toggle('snap', snap < 1);
