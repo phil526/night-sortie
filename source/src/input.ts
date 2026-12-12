@@ -39,6 +39,9 @@ export class Input {
   chase = false; private camTap = false; private lookDX = 0; private lookDY = 0;
   /** 0.24.0: edge-triggered lock / switch presses since the last poll, and the touch ZOOM / FIRE buttons. */
   private lockTapQ = false; private flickQ = 0; private lockPrev: Record<number, boolean> = {}; private dpPrev: Record<number, number> = {}; private tZoom = false; private tFire = false; private tLast: Record<number, [number, number]> = {};
+  /** 0.26.2: third person on touch, a finger on the screen is the cursor: the crosshair sits under it and the frame fires there. */
+  tCursor: [number, number] | null = null; tCursorDown = false;
+  resetTouchCursor() { this.tCursor = null; this.tCursorDown = false; }
   /** One press of the CAMERA VIEW key / button / touch key since the last call. */
   takeCam() { const t = this.camTap; this.camTap = false; return t; }
   /** Mouse movement since the last call (pixels), for turning the chase camera. */
@@ -186,12 +189,14 @@ export class Input {
       const left = e.clientX < window.innerWidth / 2;
       if (left && !this.moveStick && this.dpad) { const r = dp.getBoundingClientRect(); this.moveStick = { id: e.pointerId, ox: r.left + r.width / 2, oy: r.top + r.height / 2, x: e.clientX, y: e.clientY, el: dp, knob: dp }; place(this.moveStick); }
       else if (left && !this.moveStick) { this.moveStick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY, ...mv }; place(this.moveStick); }
-      else if (!left && !this.aimStick) { this.aimStick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY, ...am }; if (!this.chase) place(this.aimStick); }
+      else if (!left && !this.aimStick) { this.aimStick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: e.clientX, y: e.clientY, ...am }; if (!this.chase) place(this.aimStick); else { this.tCursor = [e.clientX, e.clientY]; this.tCursorDown = true; } }
       e.preventDefault();
     });
     layer.addEventListener('pointermove', e => {
       // 0.24.0: in third person the right thumb drags the view (from anywhere on the right, or while holding FIRE)
-      if (this.chase && ((this.aimStick && this.aimStick.id === e.pointerId) || btnIds[e.pointerId] === 'fire')) {
+      // 0.26.2: the aiming finger moves the crosshair with it (FIRE dragged still turns the view)
+      if (this.chase && this.aimStick && this.aimStick.id === e.pointerId) { this.aimStick.x = e.clientX; this.aimStick.y = e.clientY; this.tCursor = [e.clientX, e.clientY]; this.tCursorDown = true; return; }
+      if (this.chase && btnIds[e.pointerId] === 'fire') {
         const s = this.aimStick && this.aimStick.id === e.pointerId ? this.aimStick : null, px = (s ? s.x : this.tLast[e.pointerId]?.[0]) ?? e.clientX, py = (s ? s.y : this.tLast[e.pointerId]?.[1]) ?? e.clientY;
         this.lookDX += (e.clientX - px) * 1.15; this.lookDY += (e.clientY - py) * 1.15; this.tLast[e.pointerId] = [e.clientX, e.clientY];
         if (s) { s.x = e.clientX; s.y = e.clientY; } return;
@@ -203,7 +208,7 @@ export class Input {
       if (k && (k === 'fire' || k === 'zoom' || k === 'lock')) { if (k === 'fire') this.tFire = false; layer.querySelector('.tc-' + k)?.classList.remove('dn'); delete btnIds[e.pointerId]; delete this.tLast[e.pointerId]; }
       else if (k) { (this.tBtn as any)[k] = false; btns[k].classList.remove('dn'); delete btnIds[e.pointerId]; }
       if (this.moveStick && this.moveStick.id === e.pointerId) { release(this.moveStick); this.moveStick = null; }
-      if (this.aimStick && this.aimStick.id === e.pointerId) { release(this.aimStick); this.aimStick = null; }
+      if (this.aimStick && this.aimStick.id === e.pointerId) { release(this.aimStick); this.aimStick = null; this.tCursorDown = false; }
     };
     layer.addEventListener('pointerup', up);
     layer.addEventListener('pointercancel', up);
@@ -327,7 +332,7 @@ export class Input {
     const [mx, mz] = this.touchVec(this.moveStick), [ax, az] = this.touchVec(this.aimStick);
     inp.mx = mx; inp.mz = mz; inp.ax = ax; inp.az = az; inp.aimed = Math.hypot(ax, az) > 0.2;
     inp.fire = !!this.aimStick;
-    if (this.chase) { inp.ax = inp.az = 0; inp.aimed = false; inp.fire = this.tFire; inp.zoom = this.tZoom; }
+    if (this.chase) { inp.ax = inp.az = 0; inp.aimed = false; inp.fire = this.tFire || this.tCursorDown; inp.zoom = this.tZoom; }
     inp.boost = this.tBtn.boost; inp.missile = this.tBtn.missile; inp.saber = this.tBtn.saber; inp.repair = this.tBtn.repair; inp.strike = this.tBtn.strike; inp.hop = this.tBtn.hop; inp.special = this.tBtn.special;
     return inp;
   }
