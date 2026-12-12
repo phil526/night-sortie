@@ -23,12 +23,13 @@ import { loadProfile, applyProfile, syncProfile, SLOTS, fitted, tuned, slotParts
 import { Opening } from './opening';
 import { setLifePR } from './hangarlife';
 import { Chatter } from './chatter';
-import { STAGES, ST, setStage } from './stages';
+import { STAGES, ST, setStage, stageIndex } from './stages';
+import { CampaignMap } from './campaign';
 import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.25.4';
+const VERSION = '0.26.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -81,9 +82,18 @@ input.keyBinds = save.keys!; input.padBinds = save.pad!;
 input.setDpad(save.dpad);
 const hud = new Hud();
 const menu = new Menu();
+// 0.26.0: the campaign chart (destinations unlock one by one)
+const cmap = new CampaignMap();
+const opRec = (i: number) => { const S = STAGES[i]; const r = save.ops?.[S.id] ?? (S.id === 'drysea' && save.clears ? { clears: save.clears, best: save.best, grade: save.bestGrade } : null); return r && r.clears ? r : null; };
+const allOps = new URLSearchParams(location.search).has('allops');
+const opOpen = (i: number) => allOps || i === 0 || !!opRec(i) || !!opRec(i - 1);
+function showMap(o: { sel: number; from?: number; to?: number; confirm: string; back: string; onPick: (i: number) => void; onBack: () => void }) {
+  menu.hide(); hideFrame(); screen = 'map';
+  cmap.show({ sel: o.sel, from: o.from, to: o.to, rec: opRec, open: opOpen, confirmLabel: o.confirm, backLabel: o.back, onPick: i => { cmap.hide(); o.onPick(i); }, onBack: () => { cmap.hide(); o.onBack(); }, fmt });
+}
 let game: Game;
 let introTap = false, introArm = 0; // 0.21.2: skipping takes two presses, so a stray touch or held button never skips the film
-type Screen = 'title' | 'bay' | 'intro' | 'play' | 'pause' | 'dead' | 'clear';
+type Screen = 'title' | 'bay' | 'intro' | 'play' | 'pause' | 'dead' | 'clear' | 'map';
 let screen: Screen = 'title';
 let dropT = -1, dropBrake = false, coopZoom = 1;
 let opening: Opening | null = null;
@@ -273,15 +283,18 @@ function bayMenu(sel = 0) {
     act: () => cycleSub(1), left: () => cycleSub(-1), right: () => cycleSub(1),
   });
   const toggleIntro = () => { if ((save.op ?? 0) === 0) bayIntro = !bayIntro; };
-  const cycleOp = (d: number) => { save.op = ((save.op ?? 0) + d + STAGES.length) % STAGES.length; if (save.op !== 0) bayIntro = false; audio.play('tick', 0.8); store(); };
-  items.push({
+  const cycleOp = (d: number) => { let i = save.op ?? 0; for (let n = 0; n < STAGES.length; n++) { i = (i + d + STAGES.length) % STAGES.length; if (opOpen(i)) break; } save.op = i; if (save.op !== 0) bayIntro = false; audio.play('tick', 0.8); store(); };
+  const opMap = () => { const at = items.indexOf(opItem); showMap({ sel: save.op ?? 0, confirm: 'SET COURSE', back: 'BACK TO THE HANGAR', onPick: i => { save.op = i; if (i !== 0) bayIntro = false; store(); screen = 'bay'; bayMenu(at); }, onBack: () => { screen = 'bay'; bayMenu(at); } }); };
+  const opItem: MenuItem = {
     label: 'OPERATION',
     value: () => { const S = STAGES[save.op ?? 0]; return `${S.op} · ${S.title}`; },
     info: () => { const S = STAGES[save.op ?? 0], rec = save.ops?.[S.id] ?? (S.id === 'drysea' && save.clears ? { clears: save.clears, best: save.best, grade: save.bestGrade } : null);
-      return `<div class="pname">${S.title}${rec ? '' : ' <i class="newtag">NEW</i>'}</div><div class="pstats">${S.sub}<br>${S.blurb}${rec ? `<br><b>CLEARED ${rec.clears}× · BEST ${fmt(rec.best)}${rec.grade ? ' · RANK ' + rec.grade : ''}</b>` : ''}</div><div class="pspare">← → TO CHOOSE · ${STAGES.length} OPERATIONS</div>`; },
+      const open = STAGES.filter((_, i) => opOpen(i)).length;
+      return `<div class="pname">${S.title}${rec ? '' : ' <i class="newtag">NEW</i>'}</div><div class="pstats">${S.sub}<br>${S.blurb}${rec ? `<br><b>CLEARED ${rec.clears}× · BEST ${fmt(rec.best)}${rec.grade ? ' · RANK ' + rec.grade : ''}</b>` : ''}</div><div class="pspare">SELECT TO OPEN THE CAMPAIGN CHART · ← → TO CHOOSE · ${open} OF ${STAGES.length} DESTINATIONS OPEN</div>`; },
     hover: () => { B.focus = 'LAUNCH'; showFrame(null); },
-    act: () => cycleOp(1), left: () => cycleOp(-1), right: () => cycleOp(1),
-  });
+    act: opMap, left: () => cycleOp(-1), right: () => cycleOp(1),
+  };
+  items.push(opItem);
   items.push(
     {
       label: hardRun ? 'LAUNCH · NIGHT 2' : 'LAUNCH', cls: 'launch',
@@ -485,6 +498,8 @@ function showClear() {
   // 0.19: every operation keeps its own record
   { const ops = (save.ops ??= {}), o = (ops[ST.id] ??= { clears: 0, best: 0, grade: '' }); o.clears++; o.best = o.best ? Math.min(o.best, game.timeTaken) : game.timeTaken; if (!o.grade || order.indexOf(gr.letter) > order.indexOf(o.grade)) o.grade = gr.letter; }
   const unlock = !save.night2 && order.indexOf(gr.letter) >= 2;
+  const nx = stageIndex() + 1, next = nx < STAGES.length ? nx : -1;
+  const opened = next >= 0 && !save.ops?.[STAGES[next].id];
   if (unlock) save.night2 = true;
   // 0.15.0: the Halcyon pays out scrap for the rank (more on Night 2)
   const bonus = Math.round((gradeBonus[gr.letter] ?? 8) * (hardRun ? 1.5 : 1));
@@ -494,7 +509,12 @@ function showClear() {
   const bar = (k: number) => '■'.repeat(Math.round(k * 10)) + '□'.repeat(10 - Math.round(k * 10));
   const rows = `TIME ${fmt(game.timeTaken)} ${bar(gr.time)}<br>DAMAGE TAKEN ${Math.round(L.dmgTaken)} ${bar(gr.dmg)}<br>ACES ${L.aces} / ${L.acesTotal} ${bar(gr.aces)}<br>BEST BOOST COMBO ×${L.bestCombo} ${bar(gr.combo)}`;
   const extras = [`${ST.txt.wreckBox === 'BLACK BOX' ? 'BLACK BOXES' : ST.txt.wreckBox + 'S'} ${game.imm.boxesFound} / ${game.imm.boxes.length}`, `SECRET PATHS ${game.imm.secretsFound} / ${game.world.secrets.length}`, L.silent ? 'SILENT ENTRY' : '', L.walker?.safe ? 'WALKER SAVED' : '', L.duelsWon ? `DUELS WON ${L.duelsWon}` : ''].filter(Boolean).join(' · ');
-  menu.show(hardRun ? 'NIGHT 2 CLEAR' : 'ZONE CLEAR', `<b>${ST.op} · ${ST.title}</b><div class="grade ${gr.letter}">${gr.letter}</div>${rows}${extras ? '<br>' + extras : ''}<br>WRECKS ${game.kills} · PARTS ${game.found} · PILOT LV ${game.p.level}<br><b style="color:#ffd84a">RANK BONUS +${bonus} SCRAP</b> · SCRAP ${prof.scrap}${unlock ? '<br><br><b style="color:#ffd84a">NIGHT 2 UNLOCKED · tougher frames, more aces</b>' : save.night2 ? '' : '<br><br>Rank B or better unlocks Night 2.'}`, [
+  menu.show(hardRun ? 'NIGHT 2 CLEAR' : 'ZONE CLEAR', `<b>${ST.op} · ${ST.title}</b><div class="grade ${gr.letter}">${gr.letter}</div>${rows}${extras ? '<br>' + extras : ''}<br>WRECKS ${game.kills} · PARTS ${game.found} · PILOT LV ${game.p.level}<br><b style="color:#ffd84a">RANK BONUS +${bonus} SCRAP</b> · SCRAP ${prof.scrap}${opened ? `<br><b style="color:#8fe8ff">NEW DESTINATION · ${STAGES[next].op} ${STAGES[next].title}</b>` : next < 0 ? '<br><b style="color:#ffd84a">CAMPAIGN COMPLETE · EVERY DESTINATION CLEARED</b>' : ''}${unlock ? '<br><br><b style="color:#ffd84a">NIGHT 2 UNLOCKED · tougher frames, more aces</b>' : save.night2 ? '' : '<br><br>Rank B or better unlocks Night 2.'}`, [
+    { label: next >= 0 ? 'CONTINUE · CAMPAIGN CHART' : 'CAMPAIGN CHART', act: () => {
+      const here = stageIndex();
+      if (next >= 0) { save.op = next; store(); }
+      showMap({ sel: next >= 0 ? next : here, from: here, to: next >= 0 ? next : undefined, confirm: 'TO THE HANGAR', back: 'TITLE', onPick: i => { save.op = i; store(); openBay(false, hardRun); }, onBack: showTitle });
+    } },
     { label: 'BACK TO THE HANGAR', act: () => openBay(false, hardRun) },
     ...(save.night2 && !hardRun ? [{ label: 'NIGHT 2 · HARD', act: () => openBay(false, true) }] : []),
     { label: 'TITLE', act: showTitle },
@@ -525,6 +545,7 @@ function frame(now: number) {
   audio.update();
   xboxHelp();
   if (dirty && now - storedAt > 2000 && game?.prof) { dirty = false; storedAt = now; store(); }
+  if (screen === 'map') { cmap.input(m); cmap.update(dt); return; }
   if (screen === 'bay' && bay) { if (installing()) updateInstall(dt, !!m.confirm); else menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : bayBack); bay.update(dt, camera); post.render(bay.scene, camera, now / 1000); return; }
   if (screen === 'title') { menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : menu.el.querySelector('.mtitle')?.textContent ? showTitle : undefined); renderTitle(now); return; }
   if (screen === 'pause' || screen === 'dead' || screen === 'clear') menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : screen === 'pause' ? resume : undefined);
@@ -920,6 +941,6 @@ function boot() {
   else if (qs.has('bay')) openBay(false, false);
   else showTitle();
   requestAnimationFrame(frame);
-  (window as any).__ns = { THREE, audio, camera, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, hud, startSortie, input, save, get screen() { return screen; }, renderer, post, prof, openBay, get bay() { return bay; }, menu };
+  (window as any).__ns = { THREE, audio, camera, get opening() { return opening; }, snap() { camTarget.set(game.p.x, 0, game.p.z); }, get game() { return game; }, hud, startSortie, input, save, get screen() { return screen; }, renderer, post, prof, openBay, get bay() { return bay; }, menu, cmap, showMap, clear: () => events.clear() };
 }
 loadModels().then(() => { try { boot(); } catch (e) { const l = document.getElementById('loading'); if (l) l.textContent = 'Could not start: ' + (e as Error).message; throw e; } });
