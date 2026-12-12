@@ -41,11 +41,13 @@ export interface Enemy {
   gunship?: boolean; alt?: number; diveCd?: number; dive?: number; diveX?: number; diveZ?: number;
 }
 interface Bullet { x: number; y: number; z: number; vx: number; vz: number; vy?: number; life: number; dmg: number; mine: boolean; col: number; len: number; w: number; whiz?: boolean; splash?: number; fx?: string }
-interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean; kind?: 'rocket' | 'swarm'; wob?: number }
+interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean; kind?: 'rocket' | 'swarm'; wob?: number;
+  /** 0.25.0 guided flight like the clip: fan out on a wide arc, then curve back in on the target; arrivals spaced one by one. */
+  g?: { t: number; T: number; x0: number; y0: number; z0: number; cx: number; cy: number; cz: number; rx: number; ry: number; rz: number; A: number; px?: number; py?: number; pz?: number }; style?: number }
 interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: number; mine?: boolean }
 export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair' | 'flare' | 'weapon'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string; sub?: Sub; obj?: THREE.Object3D | null }
 const inert = (e: { kind: Kind }) => e.kind === 'crate' || e.kind === 'gen';
-export interface Events { radio: (who: Who, lines: string[]) => void; banner: (t: string, s?: string) => void; pickup: (text: string, sub: string, col: string) => void; dead: () => void; clear: () => void; boss: (on: boolean) => void; levelUp: (lv: number) => void; persist?: () => void }
+export interface Events { radio: (who: Who, lines: string[], o?: { opt?: boolean; own?: boolean; join?: boolean }) => void; banner: (t: string, s?: string) => void; pickup: (text: string, sub: string, col: string) => void; dead: () => void; clear: () => void; boss: (on: boolean) => void; levelUp: (lv: number) => void; persist?: () => void }
 export type Who = 'okafor' | 'mira' | 'kroll' | 'box' | 'sable' | 'dex';
 
 const STAT0: Record<Stat, number> = { rifleDmg: 0, rifleRate: 0, mag: 0, reload: 0, misDmg: 0, misCount: 0, misCd: 0, sabDmg: 0, sabRange: 0, sabCd: 0, ap: 0, armour: 0, repair: 0, boostSpd: 0, boostCap: 0, boostRegen: 0 };
@@ -548,13 +550,13 @@ export class Game {
       const n = vol, tg = p.paints.length ? p.paints.slice() : null;
       p.missiles -= n; p.misCd = 2.4 * C.mis.cd * (1 - st.misCd / 100);
       this.chat?.fired(p, 'mis');
-      for (let i = 0; i < n; i++) p.volley.push({ t: i * (C.id === 'bastion' ? 0.05 : C.id === 'swift' ? 0.045 : 0.07), n: i, tg: tg ? tg[i % tg.length] : undefined });
+      for (let i = 0; i < n; i++) p.volley.push({ t: i * (C.id === 'bastion' ? 0.05 : C.id === 'swift' ? 0.07 : 0.15), n: i, tg: tg ? tg[i % tg.length] : undefined });
       p.paints = [];
     } else if (!box && inp.missile && !p.misPrev && p.misCd <= 0 && p.missiles > 0) {
       const n = vol;
       p.missiles -= n; p.misCd = 2.4 * C.mis.cd * (1 - st.misCd / 100);
       this.chat?.fired(p, 'mis');
-      for (let i = 0; i < n; i++) p.volley.push({ t: i * (C.id === 'bastion' ? 0.05 : C.id === 'swift' ? 0.045 : 0.07), n: i });
+      for (let i = 0; i < n; i++) p.volley.push({ t: i * (C.id === 'bastion' ? 0.05 : C.id === 'swift' ? 0.07 : 0.15), n: i });
     } else if (inp.missile && !p.misPrev && p.missiles <= 0) { audio.play('tick'); if (main) this.chat?.noMissiles(); }
     p.misPrev = inp.missile;
     for (const v of p.volley) {
@@ -573,13 +575,17 @@ export class Game {
         } else if (C.id === 'swift') {
           // 0.21.2 MICRO SWARM: two little missiles per tube that corkscrew in on the lock
           for (let j = 0; j < 2; j++) { const a = p.aimYaw + (Math.random() - 0.5) * 2.6;
-            this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 12, vy: 5 + Math.random() * 4, vz: Math.cos(a) * 12, life: 3.2, dmg: dmgM, mine: true, target: v.tg ?? p.lock, arm: 0.12 + j * 0.05, speed: 14, turn: 6, trailT: 0, big: false, kind: 'swarm', wob: Math.random() * 6.28 }); }
+            const sm: Missile = { x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 12, vy: 5 + Math.random() * 4, vz: Math.cos(a) * 12, life: 6, dmg: dmgM, mine: true, target: v.tg ?? p.lock, arm: 0.12 + j * 0.05, speed: 14, turn: 6, trailT: 0, big: false, kind: 'swarm', wob: Math.random() * 6.28 };
+            this.planGuided(sm, p, v.n * 2 + j, 0.6); this.missiles.push(sm); }
           this.fx.glow.emit(v3.x, v3.y, v3.z, 0, 0, 0, 0.08, 1.2, 0.4, 0xc8fff8, 0x20b0c0, 1);
           audio.play('missile', 0.45, 1.45);
         } else {
-          const side = (v.n % 2 ? 1 : -1) * (0.6 + v.n * 0.25), a = p.aimYaw + side * 0.9;
-          this.fx.launch(v3.x, v3.y, v3.z, Math.sin(a), Math.cos(a));
-          this.missiles.push({ x: v3.x, y: v3.y, z: v3.z, vx: Math.sin(a) * 10, vy: 7 + Math.random() * 3, vz: Math.cos(a) * 10, life: 3.6, dmg: dmgM, mine: true, target: v.tg ?? p.lock, arm: 0.22, speed: 10, turn: 4.2, trailT: 0, big: false });
+          // 0.25.0: one at a time off the pod with a pink flash, each on its own wide arc, homing back in on the lock one by one
+          const km: Missile = { x: v3.x, y: v3.y, z: v3.z, vx: 0, vy: 6, vz: 0, life: 7, dmg: dmgM, mine: true, target: v.tg ?? p.lock, arm: 0.22, speed: 10, turn: 4.2, trailT: 0, big: false, style: 1 };
+          this.planGuided(km, p, v.n, 1);
+          const kl = Math.hypot(km.vx, km.vz) || 1;
+          this.fx.launch(v3.x, v3.y, v3.z, km.vx / kl, km.vz / kl, true);
+          this.missiles.push(km);
           audio.play('missile', 0.7);
         }
       }
@@ -729,7 +735,7 @@ export class Game {
       if (o.kind === 'boss' && !this.bossSeen) {
         this.bossSeen = true; this.ev.boss(true); this.ev.banner(ST.boss.name, ST.boss.frame);
         this.ev.radio('kroll', ST.boss.intro);
-        setTimeout(() => this.ev.radio('mira', ['Get out of my way.']), 6500);
+        setTimeout(() => this.ev.radio('mira', ['Get out of my way.'], { join: true }), 6500);
         audio.play('alarm');
       }
     }
@@ -854,6 +860,40 @@ export class Game {
     return Math.abs(b.y - this.aimHeight(e)) < (e.alt ? 2.6 : e.kind === 'boss' ? 6 : 3.4);
   }
   /** 0.24.0: the height to aim at on a foe (gunships fly at alt). */
+  /** 0.25.0: plan a missile's guided arc (cubic curve: pod, a wide control point out to one side or straight up, a point beside the target, the target).
+   *  n picks its place in the fan and makes later missiles fly a little longer, so they land one by one. k < 1 = the SWIFT's tighter swarm. */
+  private static FAN = [1.57, 0.3, 2.85, 1.0, 2.15, 0.06, 3.08, 1.3, 1.85, 0.62, 2.5, 0.45];
+  planGuided(m: Missile, p: Player | null, n: number, k: number, mid = false) {
+    const tg = m.target && !m.target.dead ? m.target : null;
+    const yaw = p && !mid ? p.aimYaw : Math.atan2(m.vx, m.vz);
+    let tx: number, ty: number, tz: number, px: number | undefined, py: number | undefined, pz: number | undefined;
+    if (tg) { tx = tg.x; ty = this.aimHeight(tg); tz = tg.z; }
+    else { // nothing locked: the volley converges on the aim point ahead
+      const ox = p ? p.x : m.x, oz = p ? p.z : m.z, pit = p ? Math.max(-0.2, Math.min(0.6, p.aimPitch || 0)) : 0;
+      tx = px = ox + Math.sin(yaw) * 26; tz = pz = oz + Math.cos(yaw) * 26; ty = py = 1.2 + Math.tan(pit) * 26 * 0.5;
+    }
+    const d = Math.hypot(tx - m.x, tz - m.z), slot = k < 1 ? n % 16 : n % 8;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    let rx: number, ry: number, rz: number;
+    if (mid) { // re-aimed in flight: keep its heading, bend out to the side it is already on
+      const vl = Math.hypot(m.vx, m.vy, m.vz) || 1; rx = m.vx / vl; ry = Math.max(0.2, m.vy / vl); rz = m.vz / vl;
+    } else {
+      const th = Game.FAN[n % Game.FAN.length] + (Math.random() - 0.5) * 0.2;
+      rx = -Math.cos(yaw) * Math.cos(th); rz = Math.sin(yaw) * Math.cos(th); ry = Math.max(0.28, Math.sin(th));
+    }
+    const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
+    const A = mid ? 3 + d * 0.15 : (4.5 + Math.min(d, 60) * 0.3 + slot * (k < 1 ? 0.35 : 0.7)) * k;
+    const T = mid ? 0.45 + d / 40 : (0.7 + Math.min(d, 70) / 36) * (k < 1 ? 0.85 : 1) + slot * (k < 1 ? 0.11 : 0.24);
+    const cx = mid ? m.x + m.vx * T / 3 : m.x + rx * A + fx * A * 0.75, cy = mid ? m.y + m.vy * T / 3 : m.y + ry * A + 1.5, cz = mid ? m.z + m.vz * T / 3 : m.z + rz * A + fz * A * 0.75;
+    m.g = { t: 0, T, x0: m.x, y0: m.y, z0: m.z, cx, cy, cz, rx, ry, rz, A, px, py, pz };
+    // launch velocity = the curve's starting tangent, slowed (the eased curve starts at 0.35 of full speed)
+    m.vx = 3 * (cx - m.x) / T * 0.35; m.vy = 3 * (cy - m.y) / T * 0.35; m.vz = 3 * (cz - m.z) / T * 0.35;
+  }
+  private foeNear(x: number, y: number, z: number, r: number) {
+    let best: Enemy | null = null, bd = r;
+    for (const e of this.foes) { if (e.dead || inert(e)) continue; const d = Math.hypot(e.x - x, this.aimHeight(e) - y, e.z - z); if (d < bd) { bd = d; best = e; } }
+    return best;
+  }
   aimHeight(e: Enemy) { return (e.alt ?? 0) + (e.kind === 'drone' ? 2.2 : e.kind === 'boss' ? 3.2 : e.kind === 'crawler' ? 1.2 : 1.7); }
   /** 0.24.0: the best foe inside a cone round the crosshair (yaw + elevation from the chest), nearer and more central first. */
   pickLock(p: Player, yaw: number, pitch: number, cone: number, skip: Enemy[] = []): Enemy | null {
@@ -1021,7 +1061,7 @@ export class Game {
     // the commander's escape pod streaks away
     setTimeout(() => { this.missiles.push({ x: e.x, y: 3, z: e.z, vx: 0, vy: 30, vz: -6, life: 2.5, dmg: 0, mine: true, target: null, arm: 99, speed: 30, turn: 0, trailT: 0, big: true }); }, 900);
     this.ev.radio('kroll', [ST.boss.down]);
-    setTimeout(() => this.ev.radio('okafor', ST.txt.okaforDown), 4200);
+    setTimeout(() => this.ev.radio('okafor', ST.txt.okaforDown, { join: true }), 4200);
     // finish off the escort
     for (const o of this.foes) if (!o.dead && o.pack === e.pack) this.damage(o, 99999);
     audio.song('end');
@@ -1160,19 +1200,39 @@ export class Game {
       else if (m.mine) { if (tg) { tx = tg.x; ty = (tg.alt ?? 0) + (tg.kind === 'drone' ? 2.2 : 1.6); tz = tg.z; } else { tx = m.x + m.vx; ty = 1.6; tz = m.z + m.vz; } }
       else { const tp = this.nearestPlayer(m.x, m.z); tx = tp.x; ty = 1.6; tz = tp.z; }
       const dx = tx - m.x, dy = ty - m.y, dz = tz - m.z, dl = Math.hypot(dx, dy, dz) || 1;
-      if (m.arm <= 0) {
+      let arrived = false;
+      if (m.g && m.target && m.target.dead) { // its target died: pick the nearest foe and bend onto it, else fly on
+        const nt = this.foeNear(m.x, m.y, m.z, 40);
+        if (nt) { m.target = nt; this.planGuided(m, null, 0, 1, true); } else { m.g = undefined; m.target = null; m.arm = 0; m.life = Math.min(m.life, 1.2); }
+      }
+      if (m.g && dt > 0) {
+        // 0.25.0 guided arc: eased so it leaves the pod slowly and whips in fast at the end
+        const g = m.g; g.t += dt;
+        const u0 = Math.min(1, g.t / g.T), u = 0.35 * u0 + 0.65 * u0 * u0, w = 1 - u;
+        const tg2 = m.target && !m.target.dead ? m.target : null;
+        const X3 = tg2 ? tg2.x : g.px!, Y3 = tg2 ? this.aimHeight(tg2) : g.py!, Z3 = tg2 ? tg2.z : g.pz!;
+        const ex = X3 + g.rx * g.A * 0.45, ey = Y3 + 1.5 + g.A * 0.12 * Math.max(0, g.ry), ez = Z3 + g.rz * g.A * 0.45;
+        let nx = w * w * w * g.x0 + 3 * w * w * u * g.cx + 3 * w * u * u * ex + u * u * u * X3;
+        let ny = w * w * w * g.y0 + 3 * w * w * u * g.cy + 3 * w * u * u * ey + u * u * u * Y3;
+        let nz = w * w * w * g.z0 + 3 * w * w * u * g.cz + 3 * w * u * u * ez + u * u * u * Z3;
+        if (m.kind === 'swarm') { m.wob = (m.wob ?? 0) + dt * 14; const a = Math.sin(Math.PI * u0) * 0.8; nx += Math.cos(m.wob) * a * g.rz; nz -= Math.cos(m.wob) * a * g.rx; ny += Math.sin(m.wob) * a; }
+        ny = Math.max(0.4, ny);
+        m.vx = (nx - m.x) / dt; m.vy = (ny - m.y) / dt; m.vz = (nz - m.z) / dt;
+        arrived = u0 >= 1;
+      } else if (m.arm <= 0) {
         const cur = new THREE.Vector3(m.vx, m.vy, m.vz).normalize(), want = new THREE.Vector3(dx / dl, dy / dl, dz / dl);
         const ang = cur.angleTo(want), step = Math.min(1, (m.turn * dt) / Math.max(ang, 1e-4));
         cur.lerp(want, step).normalize();
         m.vx = cur.x * m.speed; m.vy = cur.y * m.speed; m.vz = cur.z * m.speed;
       } else { m.vy -= (m.kind === 'rocket' ? 1.2 : 6) * dt; }
-      if (m.kind === 'swarm' && m.arm <= 0) { m.wob = (m.wob ?? 0) + dt * 16; const w = Math.sin(m.wob) * 9, sp = Math.hypot(m.vx, m.vz) || 1; m.vx += (-m.vz / sp) * w * dt * 6; m.vz += (m.vx / sp) * w * dt * 6; m.vy += Math.cos(m.wob) * 6 * dt; } // corkscrew
+      if (m.kind === 'swarm' && m.arm <= 0 && !m.g) { m.wob = (m.wob ?? 0) + dt * 16; const w = Math.sin(m.wob) * 9, sp = Math.hypot(m.vx, m.vz) || 1; m.vx += (-m.vz / sp) * w * dt * 6; m.vz += (m.vx / sp) * w * dt * 6; m.vy += Math.cos(m.wob) * 6 * dt; } // corkscrew
       m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
       m.trailT -= dt;
-      while (m.trailT <= 0) { m.trailT += 0.016; const k = m.trailT / 0.016, tx2 = m.x - m.vx * 0.016 * k, ty2 = m.y - m.vy * 0.016 * k, tz2 = m.z - m.vz * 0.016 * k; if (m.kind === 'rocket') this.fx.rocketTrail(tx2, ty2, tz2); else if (m.kind === 'swarm') this.fx.swarmTrail(tx2, ty2, tz2); else this.fx.trail(tx2, ty2, tz2, m.big, m); }
-      let boom = m.life <= 0 || (m.y < 3 && W.solid(m.x, m.y, m.z)) || m.y < 0.2;
+      while (m.trailT <= 0) { m.trailT += 0.016; const k = m.trailT / 0.016, tx2 = m.x - m.vx * 0.016 * k, ty2 = m.y - m.vy * 0.016 * k, tz2 = m.z - m.vz * 0.016 * k; if (m.kind === 'rocket') this.fx.rocketTrail(tx2, ty2, tz2); else if (m.kind === 'swarm') this.fx.swarmTrail(tx2, ty2, tz2); else this.fx.trail(tx2, ty2, tz2, m.big, m, m.style ?? 0); }
+      // guided missiles fly their arc over rock (they never clip the canyon wall by accident); free ones still hit the ground
+      let boom = m.life <= 0 || arrived || (!m.g && ((m.y < 3 && W.solid(m.x, m.y, m.z)) || m.y < 0.2));
       if (!m.big) {
-        if (m.mine) { for (const e of this.foes) { if (e.dead || e.kind === 'crate' && !tg) continue; if (Math.hypot(e.x - m.x, e.z - m.z) < e.radius + 0.6 && m.y < 4) { boom = true; break; } } }
+        if (m.mine) { for (const e of this.foes) { if (e.dead || e.kind === 'crate' && !tg) continue; if (Math.hypot(e.x - m.x, e.z - m.z) < e.radius + 0.6 && Math.abs(m.y - this.aimHeight(e)) < (e.kind === 'boss' ? 4.5 : 2.4) && (!m.g || e === m.target || m.g.t > m.g.T * 0.5)) { boom = true; break; } } }
         else if (m.y < 4 && this.players.some(q => !q.dead && Math.hypot(q.x - m.x, q.z - m.z) < 1.6)) boom = true;
       }
       if (boom) {
@@ -1181,7 +1241,7 @@ export class Game {
         const R = m.kind === 'rocket' ? 3.4 : m.kind === 'swarm' ? 2.0 : 2.8;
         if (m.kind === 'rocket') { this.fx.explode(m.x, Math.max(0.5, m.y), m.z, 0.75, false); this.fx.flak(m.x, Math.max(0.5, m.y), m.z, 2.2); audio.from(m.x, m.y, m.z).play('boom', 0.5, 1.3); }
         else if (m.kind === 'swarm') { this.fx.swarmPop(m.x, Math.max(0.5, m.y), m.z); audio.from(m.x, m.y, m.z).play('pop', 0.5, 1.5); }
-        else { this.fx.explode(m.x, Math.max(0.5, m.y), m.z, 0.55, false); audio.from(m.x, m.y, m.z).play('pop', 0.7); }
+        else { this.fx.explode(m.x, Math.max(0.5, m.y), m.z, 0.55, false); if (m.style === 1) this.fx.flashLight(m.x, m.y + 0.5, m.z, 0xff5a30, 6, 0.12); audio.from(m.x, m.y, m.z).play('pop', 0.7); }
         this.imm.blast(m.x, m.z, R - 0.3, m.dmg);
         if (m.mine) { for (const e of this.foes) { if (e.dead) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < R + e.radius) { this.damage(e, m.dmg * (d < e.radius + 0.8 ? 1 : 0.5), false, true); this.fx.hitStars(e.x, 2, e.z, 3); } } }
         else for (const q of this.players) if (Math.hypot(q.x - m.x, q.z - m.z) < 3) this.hurtPlayer(m.dmg, m.x - m.vx, m.z - m.vz, q);
@@ -1248,7 +1308,7 @@ export class Game {
     // story beats along the route
     const prog = W.progress(p.x, p.z);
     if (prog > 0.03 && !this.flags.has('r1')) { this.flags.add('r1'); this.ev.radio('okafor', ['Contacts ahead. Directorate line frames and drones.', 'Lock on and they are yours: rifle, missiles, and the saber up close.']); }
-    if (prog > 0.62 && !this.flags.has('r2')) { this.flags.add('r2'); const [a, b] = ST.txt.r2; this.ev.radio(a[0], [a[1]]); setTimeout(() => this.ev.radio(b[0], [b[1]]), 3500); }
+    if (prog > 0.62 && !this.flags.has('r2')) { this.flags.add('r2'); const [a, b] = ST.txt.r2; this.ev.radio(a[0], [a[1]]); setTimeout(() => this.ev.radio(b[0], [b[1]], { join: true }), 3500); }
     if (prog > 0.84 && !this.bossSeen && !this.flags.has('r3')) { this.flags.add('r3'); this.ev.radio('okafor', [ST.txt.r3]); }
     this.status = this.level.status() || (this.bossDead ? (this.cleared ? '' : 'REACH THE EXTRACTION BEACON') : this.bossSeen ? `DESTROY '${ST.boss.short}'` : !this.outpostOpen && this.flags.has('outpost') ? 'DESTROY THE BARRIER GENERATORS' : this.checkpoint ? (this.outpostOpen ? 'FIND THE ENEMY COMMANDER' : ST.txt.push) : ST.txt.relay);
   }

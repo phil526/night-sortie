@@ -47,6 +47,7 @@ const dexImg = card(x => {
 });
 const FACES: Record<Who, [string, string]> = { dex: [dexImg, 'LT. DEX ROURKE · WINGMAN'], okafor: [okaforImg, 'CHIEF OKAFOR · HALCYON'], mira: [miraImg, 'LT. MIRA SADOW · KESTREL'], kroll: [krollImg, 'VASHTI KROLL · DIRECTORATE'], box: [boxImg, 'BLACK BOX · RAVEN SQUADRON'], sable: [sableImg, 'INTERCEPT · SABLE NET'] };
 
+interface RQ { who: Who; text: string; kind: 'story' | 'bark' | 'warn'; grp: number; opt?: boolean; born: number }
 export class Hud {
   /** 0.21.0: P1's frame code under the damage outline. */
   frameCode = 'AV-7';
@@ -54,7 +55,9 @@ export class Hud {
   private gauge = $('gauge') as HTMLCanvasElement; private gg = this.gauge.getContext('2d')!;
   private mini = $('minimap') as HTMLCanvasElement; private mg = this.mini.getContext('2d')!;
   private big = $('bigmap') as HTMLCanvasElement; private bg = this.big.getContext('2d')!;
-  private radioQ: [Who, string][] = []; private radioWho = ''; private radioT = 0; private radioText = ''; private radioShown = 0;
+  private radioQ: RQ[] = []; private radioWho = ''; private radioT = 0; private radioText = ''; private radioShown = 0;
+  // 0.25.0 radio pacing: one conversation at a time, then a stretch of quiet before the next; warnings can still cut in
+  private rClock = 0; private rest = 0; private grp = 0; private curGrp = -1; private curKind: RQ['kind'] = 'story'; private lastStory = -99; private lastWarn = -99;
   private bannerT = 0;
   private labels: HTMLElement[] = [];
   private feed: { el: HTMLElement; t: number }[] = [];
@@ -68,20 +71,60 @@ export class Hud {
     x.putImageData(im, 0, 0); document.documentElement.style.setProperty('--noise', `url(${n.toDataURL()})`);
   }
   show(on: boolean) { this.root.classList.toggle('on', on); }
-  reset() { audio.voiceStop(); this.zoneImg = null; this.fogImg = null; this.radioQ = []; this.radioText = ''; this.radioWho = ''; audio.radio(false); $('radio').classList.remove('on'); for (const f of this.feed) f.el.remove(); this.feed = []; }
-  radio(who: Who, lines: string[]) { for (const l of lines) { this.radioQ.push([who, l]); this.prefetch(who, l); } if (!this.radioText) this.nextLine(); }
-  /** 0.21.2: a battle-chatter line. Plays now if the radio is quiet; an urgent one (a warning) goes to the front of the queue; others are dropped. */
-  bark(who: Who, text: string, urgent: boolean): boolean {
-    if (!this.radioText) { this.radio(who, [text]); return true; }
-    if (!urgent || this.radioQ.length > 2) return false;
-    this.radioQ.unshift([who, text]); this.prefetch(who, text); if (this.radioWho !== who && this.radioT > 1.2 && this.radioWho !== 'kroll') this.radioT = Math.min(this.radioT, 0.9); return true;
+  reset() { audio.voiceStop(); this.zoneImg = null; this.fogImg = null; this.radioQ = []; this.radioText = ''; this.radioWho = ''; this.rest = 0; this.curGrp = -1; audio.radio(false); $('radio').classList.remove('on'); for (const f of this.feed) f.el.remove(); this.feed = []; }
+  /** A story line or conversation (lines pushed together, or follow-ups while it is still running, stay one conversation).
+   *  opt = flavour (enemy chatter, lookouts): dropped if it has waited too long. own = always its own conversation. */
+  radio(who: Who, lines: string[], o: { opt?: boolean; own?: boolean; join?: boolean } = {}) {
+    // join = a scripted reply to the last story line: it rides with that conversation (front of the queue if that one is done)
+    const join = !o.own && (this.rClock - this.lastStory < 0.25 || !!o.join);
+    if (!join) this.grp++;
+    if (o.join) {
+      const g = this.radioText && this.curKind === 'story' ? this.curGrp : -1;
+      if (g >= 0) { let at = this.radioQ.findIndex(q => q.grp !== g); if (at < 0) at = this.radioQ.length; this.radioQ.splice(at, 0, ...lines.map(l => ({ who, text: l, kind: 'story' as const, grp: g, born: this.rClock }))); for (const l of lines) this.prefetch(who, l); this.lastStory = this.rClock; return; }
+      this.grp++; // its conversation already ended: it starts a short one of its own, first in line
+      this.radioQ.unshift(...lines.map(l => ({ who, text: l, kind: 'story' as const, grp: this.grp, born: this.rClock }))); for (const l of lines) this.prefetch(who, l);
+      this.lastStory = this.rClock; if (!this.radioText) { this.rest = Math.min(this.rest, 1); }
+      return;
+    }
+    for (const l of lines) { this.radioQ.push({ who, text: l, kind: 'story', grp: this.grp, opt: o.opt, born: this.rClock }); this.prefetch(who, l); }
+    this.lastStory = this.rClock;
+    if (!this.radioText && this.rest <= 0) this.nextLine();
   }
+  /** 0.21.2 battle chatter / 0.25.0 paced: warnings play now (or next) unless one just played; small talk only in a quiet moment with nothing waiting. */
+  bark(who: Who, text: string, urgent: number | boolean): boolean {
+    // contact calls: a heads-up when the radio is free (even in the quiet spell), never on top of a conversation
+    if (urgent === 1 && (this.radioText || this.radioQ.length)) return false;
+    if (urgent) {
+      if (this.rClock - this.lastWarn < 6 || this.radioQ.some(q => q.kind === 'warn')) return false;
+      this.lastWarn = this.rClock; this.prefetch(who, text);
+      const q: RQ = { who, text, kind: 'warn', grp: ++this.grp, born: this.rClock };
+      if (!this.radioText) { this.radioQ.unshift(q); this.nextLine(); return true; }
+      this.radioQ.unshift(q); if (this.radioWho !== who && this.radioT > 1.2 && this.radioWho !== 'kroll') this.radioT = Math.min(this.radioT, 0.9); return true;
+    }
+    if (this.radioText || this.rest > 0 || this.radioQ.length) return false;
+    this.radioQ.push({ who, text, kind: 'bark', grp: ++this.grp, born: this.rClock }); this.prefetch(who, text); this.nextLine(); return true;
+  }
+  /** Seconds of quiet still owed (for tests). */
+  get radioRest() { return this.rest; }
   private take(who: Who, l: string): [string, number] | null { const k = voiceKey(voiceOf(who, l, ST.boss.name), spoken(who, l)); const d = VOICE[k]; if (!d) ((window as any).__novox ??= []).push(who + ': ' + l); return d ? [k, d] : null; }
   private prefetch(who: Who, l: string) { const t = this.take(who, l); if (t) audio.voicePrefetch(t[0]); }
   private nextLine() {
-    const n = this.radioQ.shift();
-    if (!n) { audio.voiceStop(); if (this.radioText) audio.play('fizz', 0.35); this.radioText = ''; $('radio').classList.remove('on'); audio.radio(false); this.radioWho = ''; return; }
-    const [who, l] = n;
+    // flavour that waited too long is no longer news
+    this.radioQ = this.radioQ.filter(q => !(q.opt && this.rClock - q.born > 24 && q.grp !== this.curGrp));
+    let n = this.radioQ[0];
+    // carry on the same conversation, or let a warning in; anything else waits for the quiet stretch to pass
+    if (n && this.radioText && n.kind !== 'warn' && n.grp !== this.curGrp) n = undefined as unknown as RQ;
+    if (!n) {
+      // a long quiet after a conversation (shorter when more story is already waiting, so it never falls far behind the action)
+      if (this.radioText) this.rest = this.curKind === 'story' ? (this.radioQ.some(q => q.kind === 'story' && this.rClock - q.born > 12) ? 4.5 : 7.5) : this.curKind === 'warn' ? 5 : 6;
+      audio.voiceStop(); if (this.radioText) audio.play('fizz', 0.35); this.radioText = ''; $('radio').classList.remove('on'); audio.radio(false); this.radioWho = ''; return;
+    }
+    this.radioQ.shift();
+    // a warning in the middle of a conversation: the conversation picks up again straight after it
+    if (n.kind === 'warn' && this.radioQ[0] && this.radioQ[0].grp === this.curGrp) n.grp = this.curGrp;
+    else this.curGrp = n.grp;
+    if (n.kind !== 'warn' || n.grp !== this.curGrp) this.curKind = n.kind;
+    const who = n.who, l = n.text;
     if (this.radioWho && this.radioWho !== who) audio.radio(false); // 0.18.0: each speaker keys their own mic: click off, squelch on
     audio.radio(true); this.radioWho = who;
     const face = who === 'kroll' ? [bossFace(krollImg), ST.boss.label] : FACES[who];
@@ -90,6 +133,7 @@ export class Hud {
     audio.play('fizz', 0.25, 1.3);
     this.radioText = l; this.radioShown = 0; this.radioT = 2.4 + l.length * 0.045;
     { const t = this.take(who, l); if (t && audio.voiceOn) { audio.voicePlay(t[0]); this.radioT = Math.max(t[1] + 0.45, 1.4 + l.length * 0.02); } else audio.voiceStop(); }
+    this.radioT += 0.3; // a breath between lines
     audio.play('tick', 0.6, 0.7);
   }
   banner(text: string, sub = '') {
@@ -122,6 +166,9 @@ export class Hud {
         el.innerHTML = A.kind ? Array.from({ length: SUB_INFO[A.kind].cap }, (_, i) => `<i class="${i < A.ammo ? 'on' : ''}"></i>`).join('') + `<span>${SUB_INFO[A.kind].short}</span><u><s></s></u>` : ''; }
       if (A.kind) { const f = A.kind === 'rail' ? A.charge : A.kind === 'bits' ? A.bitsT / 14 : A.kind === 'bazooka' ? 1 - A.cd / 1.1 : 1; const s = el.querySelector('s') as HTMLElement | null; if (s) s.style.width = `${Math.max(0, Math.min(1, f)) * 100}%`; el.classList.toggle('full', A.kind === 'rail' && A.charge >= 1); } }
     // radio typing
+    this.rClock += dt;
+    if (!this.radioText && this.radioQ.length) { if (this.rest > 0) this.rest -= dt; else this.nextLine(); }
+    else if (!this.radioText && this.rest > 0) this.rest -= dt;
     if (this.radioText) {
       this.radioShown = Math.min(this.radioText.length, this.radioShown + dt * 55);
       $('radiotext').textContent = this.radioText.slice(0, Math.floor(this.radioShown));

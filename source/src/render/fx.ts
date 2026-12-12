@@ -131,12 +131,21 @@ class QuadPool {
 }
 
 // ---------------------------------------------------------------- missile smoke ribbons
-const RVS = `attribute float aA; attribute float aV; attribute float aH;
-varying float vA; varying float vV; varying float vH;
-void main(){ vA = aA; vV = aV; vH = aH; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const RFS = `varying float vA; varying float vV; varying float vH;
+const RVS = `attribute float aA; attribute float aV; attribute float aH; attribute float aS;
+varying float vA; varying float vV; varying float vH; varying float vS;
+void main(){ vA = aA; vV = aV; vH = aH; vS = aS; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const RFS = `varying float vA; varying float vV; varying float vH; varying float vS;
 void main(){
   float e = abs(vV);
+  if (vS > 0.5) {
+    // 0.25.0 clip smoke: soft edges, a gentle lit-top to grey-underside shade, no ink rim
+    float a = vA * pow(max(0.0, 1.0 - e * e), 1.6);
+    if (a < 0.01) discard;
+    vec3 c = mix(vec3(0.66, 0.68, 0.75), vec3(0.97, 0.97, 0.98), smoothstep(-0.9, 0.6, vV));
+    c = mix(c, vec3(2.4, 1.3, 1.6), vH);
+    gl_FragColor = vec4(pow(c, vec3(2.2)) * vec3(0.86, 0.9, 1.0), a);
+    return;
+  }
   float a = vA * (1.0 - smoothstep(0.72, 0.92, e));
   if (a < 0.01) discard;
   // painted bands: a lit top edge, a mid body, a cool shadow underneath, an ink rim
@@ -146,23 +155,23 @@ void main(){
   gl_FragColor = vec4(pow(c, vec3(2.2)) * vec3(0.8, 0.86, 1.0), a);
 }`;
 interface RPt { x: number; y: number; z: number; t: number }
-interface Rib { key: object; pts: RPt[]; last: number; seed: number; big: boolean; ended: boolean }
+interface Rib { key: object; pts: RPt[]; last: number; seed: number; big: boolean; ended: boolean; style: number }
 class Ribbons {
-  private ribs: Rib[] = []; private mesh: THREE.Mesh; private pos: Float32Array; private aA: Float32Array; private aV: Float32Array; private aH: Float32Array; private idx: Uint32Array;
-  private readonly PTS = 70; private clock = 0;
+  private ribs: Rib[] = []; private mesh: THREE.Mesh; private pos: Float32Array; private aA: Float32Array; private aV: Float32Array; private aH: Float32Array; private aS: Float32Array; private idx: Uint32Array;
+  private readonly PTS = 92; private clock = 0;
   constructor(scene: THREE.Scene, private max: number) {
     const nv = max * this.PTS * 2;
-    this.pos = new Float32Array(nv * 3); this.aA = new Float32Array(nv); this.aV = new Float32Array(nv); this.aH = new Float32Array(nv);
+    this.pos = new Float32Array(nv * 3); this.aA = new Float32Array(nv); this.aV = new Float32Array(nv); this.aH = new Float32Array(nv); this.aS = new Float32Array(nv);
     this.idx = new Uint32Array(max * (this.PTS - 1) * 6);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('aA', new THREE.BufferAttribute(this.aA, 1)); g.setAttribute('aV', new THREE.BufferAttribute(this.aV, 1)); g.setAttribute('aH', new THREE.BufferAttribute(this.aH, 1));
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('aA', new THREE.BufferAttribute(this.aA, 1)); g.setAttribute('aV', new THREE.BufferAttribute(this.aV, 1)); g.setAttribute('aH', new THREE.BufferAttribute(this.aH, 1)); g.setAttribute('aS', new THREE.BufferAttribute(this.aS, 1));
     g.setIndex(new THREE.BufferAttribute(this.idx, 1));
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: RVS, fragmentShader: RFS, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; scene.add(this.mesh);
   }
-  push(key: object, x: number, y: number, z: number, big: boolean) {
+  push(key: object, x: number, y: number, z: number, big: boolean, style = 0) {
     let r = this.ribs.find(q => q.key === key && !q.ended);
-    if (!r) { if (this.ribs.length >= this.max) this.ribs.shift(); r = { key, pts: [], last: -1, seed: Math.random() * 100, big, ended: false }; this.ribs.push(r); }
+    if (!r) { if (this.ribs.length >= this.max) this.ribs.shift(); r = { key, pts: [], last: -1, seed: Math.random() * 100, big, ended: false, style }; this.ribs.push(r); }
     r.last = this.clock;
     const q = r.pts[r.pts.length - 1];
     if (q && this.clock - q.t < 0.03) { q.x = x; q.y = y; q.z = z; return; } // move the head until the next sample
@@ -176,34 +185,43 @@ class Ribbons {
     let v = 0, n = 0;
     for (const r of this.ribs) {
       if (this.clock - r.last > 0.12) r.ended = true;
-      while (r.pts.length && this.clock - r.pts[0].t > (r.big ? life * 1.4 : life)) r.pts.shift();
-      // the smoke hangs, rises a little and curls
-      for (const q of r.pts) { const age = this.clock - q.t; q.y += dt * 0.35; q.x += Math.sin(age * 2.2 + r.seed + q.t * 3) * dt * 0.45; q.z += Math.cos(age * 1.7 + r.seed * 1.3 + q.t * 2) * dt * 0.45; }
+      const L0 = r.style === 1 ? 2.7 : r.big ? life * 1.4 : life;
+      while (r.pts.length && this.clock - r.pts[0].t > L0) r.pts.shift();
+      // the smoke hangs, rises a little and curls (the clip smoke drifts and waves a little more, and spreads)
+      const dr = r.style === 1 ? 0.75 : 0.45, up = r.style === 1 ? 0.28 : 0.35;
+      for (const q of r.pts) { const age = this.clock - q.t; q.y += dt * up; q.x += Math.sin(age * 2.2 + r.seed + q.t * 3) * dt * dr; q.z += Math.cos(age * 1.7 + r.seed * 1.3 + q.t * 2) * dt * dr; }
     }
     this.ribs = this.ribs.filter(r => r.pts.length > 1 || !r.ended);
     const P = this.pos, tmp = new THREE.Vector3(), d = new THREE.Vector3(), side = new THREE.Vector3();
     for (const r of this.ribs) {
       const pts = r.pts; if (pts.length < 2) continue;
-      const v0 = v, L = r.big ? life * 1.4 : life;
+      let psx = 0, psy = 0, psz = 0;
+      const v0 = v, S = r.style === 1, L = S ? 2.7 : r.big ? life * 1.4 : life;
       for (let i = 0; i < pts.length; i++) {
         const q = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
         d.set(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
         tmp.set(cam.x - q.x, cam.y - q.y, cam.z - q.z).normalize();
-        side.crossVectors(d, tmp).normalize();
+        side.crossVectors(d, tmp);
+        // keep the ribbon's sides from flipping where it curves round past the camera (no bow-tie twists),
+        // and where it points straight at the camera lean on the last good side (no fanned-out tips)
+        if (i > 0 && side.x * psx + side.y * psy + side.z * psz < 0) side.negate();
+        { const sl = side.length(); if (i > 0 && sl < 0.6) { const kk = (0.6 - sl) * 3; side.x += psx * kk; side.y += psy * kk; side.z += psz * kk; } side.normalize(); }
+        psx = side.x; psy = side.y; psz = side.z;
         const age = this.clock - q.t, k = age / L;
-        const w = (r.big ? 0.4 : 0.16) + Math.sqrt(age) * (r.big ? 0.8 : 0.42);
-        const al = Math.pow(Math.max(0, 1 - k), 1.4) * (r.big ? 0.8 : 0.62) * Math.min(1, (pts.length - 1 - i + 1) * 0.5 + 0.2);
+        const w = S ? 0.12 + Math.sqrt(age) * 0.62 : (r.big ? 0.4 : 0.16) + Math.sqrt(age) * (r.big ? 0.8 : 0.42);
+        const al = S ? Math.pow(Math.max(0, 1 - k), 1.15) * 0.78 * Math.min(1, (pts.length - 1 - i + 1) * 0.35 + 0.15)
+          : Math.pow(Math.max(0, 1 - k), 1.4) * (r.big ? 0.8 : 0.62) * Math.min(1, (pts.length - 1 - i + 1) * 0.5 + 0.2);
         const hot = Math.max(0, 1 - age / 0.07);
         for (const sgn of [-1, 1]) {
           P[v * 3] = q.x + side.x * w * sgn; P[v * 3 + 1] = q.y + side.y * w * sgn; P[v * 3 + 2] = q.z + side.z * w * sgn;
-          this.aA[v] = al; this.aV[v] = sgn * (side.y >= 0 ? 1 : -1); this.aH[v] = hot; v++;
+          this.aA[v] = al; this.aV[v] = sgn * (side.y >= 0 ? 1 : -1); this.aH[v] = hot; this.aS[v] = S ? 1 : 0; v++;
         }
         if (i > 0) { const s0 = v0 + (i - 1) * 2; this.idx.set([s0, s0 + 1, s0 + 2, s0 + 1, s0 + 3, s0 + 2], n); n += 6; }
       }
     }
     const g = this.mesh.geometry;
     g.setDrawRange(0, n);
-    for (const k of ['position', 'aA', 'aV', 'aH']) (g.getAttribute(k) as THREE.BufferAttribute).needsUpdate = true;
+    for (const k of ['position', 'aA', 'aV', 'aH', 'aS']) (g.getAttribute(k) as THREE.BufferAttribute).needsUpdate = true;
     g.index!.needsUpdate = true;
   }
 }
@@ -286,7 +304,7 @@ export class Fx {
     { const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
       const mesh = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: holeTex(), transparent: true, depthWrite: false, color: 0x000000, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -4 }), 220);
       mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); this.holes = { mesh, n: 0 }; }
-    this.ribbons = new Ribbons(scene, hi ? 48 : 24);
+    this.ribbons = new Ribbons(scene, hi ? 64 : 32);
     { const g = new THREE.CylinderGeometry(0.035, 0.035, 0.13, 6); const mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xe0b050, emissive: 0x3a2408 }), 70); mesh.count = 0; mesh.frustumCulled = false; scene.add(mesh);
       this.cases = { mesh, list: [], m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THREE.Euler(), p: new THREE.Vector3(), s: new THREE.Vector3() }; }
     for (let i = 0; i < (hi ? 5 : 2); i++) { const l = new THREE.PointLight(0xffa040, 0, 26, 1.6); scene.add(l); this.lights.push({ l, t: 0, max: 1, i: 0 }); }
@@ -352,12 +370,24 @@ export class Fx {
     }
   }
   /** Missile launch: a cel puff kicked out of the pod and a hot spark. */
-  launch(x: number, y: number, z: number, dx: number, dz: number) {
+  launch(x: number, y: number, z: number, dx: number, dz: number, pink = false) {
     for (let i = 0; i < 3; i++) this.cel.emit(x - dx * 0.4, y, z - dz * 0.4, -dx * 2 + (Math.random() - 0.5) * 2, 0.8 + Math.random(), -dz * 2 + (Math.random() - 0.5) * 2, 0.8 + Math.random() * 0.4, 0.5, 1.4, 0xf4f4f6, 0x9a9eac, 0.85, 2.5, 0.2);
-    this.glow.emit(x, y, z, 0, 0, 0, 0.08, 1.6, 0.5, 0xfff0c0, 0xff8030, 1);
+    if (pink) { // 0.25.0: the pod's pink-magenta launch flash from the clip
+      this.glow.emit(x, y, z, 0, 0, 0, 0.1, 2.2, 0.6, 0xffb0f0, 0xe02cb0, 1);
+      this.glow.emit(x, y, z, 0, 0, 0, 0.06, 1.0, 0.3, 0xfff0e0, 0xff9040, 1);
+      this.flashLight(x, y, z, 0xff50d0, 5, 0.08);
+    } else this.glow.emit(x, y, z, 0, 0, 0, 0.08, 1.6, 0.5, 0xfff0c0, 0xff8030, 1);
   }
   /** Missile exhaust: a curling painted ribbon (one per missile, keyed by the missile) plus a few puffs for body. */
-  trail(x: number, y: number, z: number, big = false, key?: object) {
+  trail(x: number, y: number, z: number, big = false, key?: object, style = 0) {
+    if (style === 1 && key) {
+      // 0.25.0 clip trail: a thick soft white smoke ribbon that hangs and drifts, behind a pink-magenta head with a hot orange core
+      this.ribbons.push(key, x, y, z, big, 1);
+      this.glow.emit(x, y, z, 0, 0, 0, 0.05, 1.15, 0.5, 0xff9ce8, 0xd02aa8, 0.9);
+      this.glow.emit(x, y, z, 0, 0, 0, 0.035, 0.5, 0.25, 0xfff4d8, 0xff8a30, 1);
+      if (Math.random() < 0.12) this.smoke.emit(x, y, z, (Math.random() - 0.5) * 0.5, 0.25, (Math.random() - 0.5) * 0.5, 2.4, 0.8, 2.6, 0xf2f2f4, 0xa4a8b4, 0.2, 0.8, 0.1, (Math.random() - 0.5) * 2);
+      return;
+    }
     if (key) this.ribbons.push(key, x, y, z, big);
     if (!key || Math.random() < 0.3) { const k = 0.8 + Math.random() * 0.5; this.smoke.emit(x + (Math.random() - 0.5) * 0.3, y, z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.6, 0.2 + Math.random() * 0.3, (Math.random() - 0.5) * 0.6, (big ? 3 : 2.2) * k, (big ? 1.3 : 0.95) * k, (big ? 3.6 : 2.4) * k, 0xeeeef0, 0x8a8e9c, 0.22 + Math.random() * 0.15, 0.8, 0.1, (Math.random() - 0.5) * 2); }
     this.glow.emit(x, y, z, 0, 0, 0, 0.05, 0.8, 0.4, 0xffe0a0, 0xff8020, 0.95);
