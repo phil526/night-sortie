@@ -29,7 +29,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.26.0';
+const VERSION = '0.26.1';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -733,18 +733,20 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
     // 0.25.4: the exact point on the ray, not the foe's centre (no pull onto targets)
     if (px * px + py * py + pz * pz < (e.radius + 0.3) ** 2) { best = t; hx = o.x + aimDir.x * t; hy = o.y + aimDir.y * t; hz = o.z + aimDir.z * t; }
   }
+  let blocked = false;
   for (let t = 6; t < Math.min(150, best); t += 1.5) {
     const x = o.x + aimDir.x * t, y = o.y + aimDir.y * t, z = o.z + aimDir.z * t;
-    if (W.heightAt(x, z) > y || W.solid(x, y, z)) { hx = x; hy = y; hz = z; break; }
+    if (W.heightAt(x, z) > y || W.solid(x, y, z)) { hx = x; hy = y; hz = z; blocked = true; break; }
   }
   const dx = hx - P.x, dz = hz - P.z, hd = Math.hypot(dx, dz);
+  inp.aimPt = [hx, hy, hz]; onFoe = best < 1e9 && !blocked;
   if (hd > 3) { inp.ax = dx / hd; inp.az = dz / hd; } else { inp.ax = fx; inp.az = fz; }
   inp.pitch = Math.max(-0.5, Math.min(0.9, Math.atan2(hy - cy0, Math.max(3, hd))));
   inp.aimed = true;
   if (inp2) turn(inp2, true); // a human P2 keeps aiming with their own stick, turned to match this view
   paintHud();
 }
-let zoomK = 0, flickPrev = 0; const aimDir = new THREE.Vector3(), lockV = new THREE.Vector3();
+let zoomK = 0, flickPrev = 0, onFoe = false; const aimDir = new THREE.Vector3(), lockV = new THREE.Vector3();
 const angDiffM = (a: number, b: number) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 /** 0.24.0: small orange diamonds on each foe painted for the missile volley (count shown when one foe holds several). */
 let paintEl: HTMLDivElement | null = null; const paintV = new THREE.Vector3();
@@ -803,7 +805,7 @@ function chaseCamera(dt: number) {
   { const bg = game.scene.background as THREE.Texture | null, im = bg && (bg as any).image;
     if (bg && !(bg as any).isCubeTexture && im && im.width) { const a = window.innerWidth / window.innerHeight, ia = im.width / im.height;
       if (a < ia) { bg.repeat.set(a / ia, 1); bg.offset.set((1 - a / ia) / 2, 0); } else { bg.repeat.set(1, ia / a); bg.offset.set(0, 1 - ia / a); } } }
-  const box = $('chasebox'); box.classList.toggle('locked', !!game.p.lock);
+  const box = $('chasebox'); box.classList.toggle('locked', !!game.p.lock); box.classList.toggle('onfoe', onFoe);
   // 0.25.4: the aim box sits on the free pointer (the system arrow is hidden over the game)
   const fp = chaseView() && screen === 'play' && !document.pointerLockElement && input.mouseActive && !input.padUsed && !input.touchUsed;
   document.body.classList.toggle('freeaim', fp);
