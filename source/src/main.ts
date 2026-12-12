@@ -22,17 +22,18 @@ import { GRADE_HEX } from './loot';
 import { loadProfile, applyProfile, syncProfile, SLOTS, fitted, tuned, slotParts, isFitted, partHtml, compareHtml, tuneCost, scrapValue, scrapPart, xpNeed, TUNE_MAX, STASH_MAX, LEVEL_MAX, gradeBonus, type Kept } from './profile';
 import { Opening } from './opening';
 import { setLifePR } from './hangarlife';
+import { Chatter } from './chatter';
 import { STAGES, ST, setStage } from './stages';
 import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.21.1';
+const VERSION = '0.21.2';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings and save
-interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; cls?: ClassId; wing?: 'off' | 'cpu' | 'p2'; cls2?: ClassId; ops?: Record<string, { clears: number; best: number; grade: string }> }
+interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; voices?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; cls?: ClassId; wing?: 'off' | 'cpu' | 'p2'; cls2?: ClassId; ops?: Record<string, { clears: number; best: number; grade: string }> }
 const SAVE_KEY = 'nightsortie.v1';
 const save: Save = { night2: false, bestGrade: '', best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
@@ -79,7 +80,7 @@ input.setDpad(save.dpad);
 const hud = new Hud();
 const menu = new Menu();
 let game: Game;
-let introTap = false;
+let introTap = false, introArm = 0; // 0.21.2: skipping takes two presses, so a stray touch or held button never skips the film
 type Screen = 'title' | 'bay' | 'intro' | 'play' | 'pause' | 'dead' | 'clear';
 let screen: Screen = 'title';
 let dropT = -1, dropBrake = false, coopZoom = 1;
@@ -102,6 +103,7 @@ function newGame() {
   if (game) { game.fx.clear(); }
   setStage(save.op ?? 0);
   game = new Game(events, save.quality, hardRun, prof.level, classOf(save.cls));
+  game.chat = new Chatter(game, (w, t, u) => screen === 'play' && hud.bark(w, t, u), (w, t) => hud.radio(w, [t]));
   $('zone').textContent = ST.title; ($('bossbar').querySelector('span') as HTMLElement).textContent = `${ST.boss.name} · '${ST.boss.short}'`;
   game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
   { const v = new THREE.Vector3(); audio.ear = (x, y, z) => { v.set(x, y, z).project(camera); const p = game.p; return { pan: Math.max(-1, Math.min(1, v.x)), dist: Math.hypot(x - p.x, z - p.z) }; }; } // 0.18.0: sounds pan by where they are on screen
@@ -118,6 +120,10 @@ function newGame() {
   resize();
 }
 
+function skipLabel(armed: boolean) {
+  const el = $('opSkip'); el.classList.toggle('armed', armed);
+  el.textContent = armed ? (input.touchDevice ? 'TAP AGAIN TO SKIP' : 'PRESS AGAIN TO SKIP') : (input.touchDevice ? 'TAP TWICE · SKIP' : 'PRESS TWICE · SKIP');
+}
 function startSortie(intro: boolean, hard = false) {
   audio.unlock(); hardRun = hard;
   closeBay();
@@ -132,7 +138,7 @@ function startSortie(intro: boolean, hard = false) {
   $('bossbar').classList.remove('on');
   if (intro) {
     introLite = !qs.has('fullintro') && (qs.has('lite') || input.touchDevice || save.quality === 'low'); resize();
-    screen = 'intro'; introTap = false; document.body.classList.add('intro'); $('opSkip').textContent = input.touchDevice ? 'TAP · SKIP' : 'ANY BUTTON · SKIP';
+    screen = 'intro'; introTap = false; introArm = 0; document.body.classList.add('intro'); skipLabel(false);
     opening = new Opening(game, camera, post, CAM, game.scene.environment, save.quality, introLite, renderer, (landed) => { opening = null; document.body.classList.remove('intro'); if (introLite) { introLite = false; resize(); } camTarget.set(game.p.x, 0, game.p.z); beginPlay(!landed); });
   }
   else beginPlay(true);
@@ -150,6 +156,7 @@ function beginPlay(drop: boolean) {
   setTimeout(() => {
     if (game.t < 30) {
       for (const [w, l] of ST.txt.intro) hud.radio(w, [l]);
+      game.chat?.start();
     }
   }, 1600);
 }
@@ -353,6 +360,7 @@ const options = (back: () => void): MenuItem[] => [
   { label: 'TOUCH CONTROLS', value: () => (save.dpad ? 'D-PAD' : 'JOYSTICK'), act: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); }, left: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); }, right: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); } },
   { label: 'PICTURE', value: () => (save.quality === 'high' ? 'HIGH' : 'LOW (FASTER)'), act: () => { save.quality = save.quality === 'high' ? 'low' : 'high'; store(); applyQuality(); }, left: () => { save.quality = 'low'; store(); applyQuality(); }, right: () => { save.quality = 'high'; store(); applyQuality(); } },
   { label: 'SOUND EFFECTS', value: () => '■'.repeat(save.sfx) + '□'.repeat(10 - save.sfx), act: () => { save.sfx = (save.sfx + 1) % 11; vol(); }, left: () => { save.sfx = Math.max(0, save.sfx - 1); vol(); }, right: () => { save.sfx = Math.min(10, save.sfx + 1); vol(); } },
+  { label: 'RADIO VOICES', value: () => (save.voices !== false ? 'ON' : 'OFF'), act: () => voicesSet(save.voices === false), left: () => voicesSet(save.voices === false), right: () => voicesSet(save.voices === false) },
   { label: 'SOUND SET', value: () => (save.recSound !== false ? 'RECORDED OVA' : 'CLASSIC SYNTH'), act: () => soundSet(save.recSound === false), left: () => soundSet(save.recSound === false), right: () => soundSet(save.recSound === false) },
   { label: 'MUSIC', value: () => '■'.repeat(save.mus) + '□'.repeat(10 - save.mus), act: () => { save.mus = (save.mus + 1) % 11; vol(); }, left: () => { save.mus = Math.max(0, save.mus - 1); vol(); }, right: () => { save.mus = Math.min(10, save.mus + 1); vol(); } },
   { label: 'CONTROLS', act: () => controlsMenu(() => menu.show('OPTIONS', '', options(back), menuCls())) },
@@ -411,6 +419,7 @@ function bindMenu(kind: 'keys' | 'pad', back: () => void, sel = 0) {
   menu.select(sel);
 }
 void mergeBinds; void ({} as KeyBinds | PadBinds);
+function voicesSet(on: boolean) { save.voices = on; audio.voiceOn = on; if (!on) audio.voiceStop(); store(); }
 function soundSet(on: boolean) { save.recSound = on; audio.setRecorded(on); store(); }
 function vol() { audio.setVol(save.sfx / 10, save.mus / 10); store(); }
 function applyQuality() { post.enabled = save.quality === 'high'; renderer.shadowMap.enabled = save.quality === 'high'; resize(); }
@@ -505,7 +514,7 @@ let fpsAvg = 60, lowFor = 0;
 const camTarget = new THREE.Vector3();
 function frame(now: number) {
   requestAnimationFrame(frame);
-  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  let dt = Math.min(0.05, (now - last) / 1000) * ((window as any).__dtScale || 1); last = now;
   fpsAvg += (1 / Math.max(dt, 1e-3) - fpsAvg) * 0.05;
   const m = input.takeMenu();
   if (m.confirm || m.pause) audio.unlock();
@@ -524,8 +533,11 @@ function frame(now: number) {
   const inp2 = game?.p2 && !game.p2.cpu && input.p2Pad !== null ? input.pollPad(input.p2Pad) : null;
   if (screen === 'intro') {
     void inp;
-    const tap = introTap; introTap = false;
-    if (!opening || !opening.update(dt, m.confirm || m.back || m.pause || tap)) { if (opening) opening.finish(true); }
+    const press = (introTap || m.confirm || m.back || m.pause) && !!opening && opening.t > 1.2; introTap = false;
+    let skip = false;
+    if (introArm > 0) { introArm -= dt; if (press) skip = true; else if (introArm <= 0) skipLabel(false); }
+    else if (press) { introArm = 3; skipLabel(true); }
+    if (!opening || !opening.update(dt, skip)) { if (opening) opening.finish(true); }
     return;
   }
   if (game.hitstop > 0) { game.hitstop -= dt; dt *= 0.15; }
@@ -639,13 +651,13 @@ function boot() {
   claimController();
   newGame();
   applyQuality();
-  audio.setVol(save.sfx / 10, save.mus / 10); audio.recorded = save.recSound !== false;
+  audio.setVol(save.sfx / 10, save.mus / 10); audio.recorded = save.recSound !== false; audio.voiceOn = save.voices !== false;
   document.addEventListener('pointerdown', () => audio.unlock());
   document.addEventListener('keydown', () => audio.unlock());
   // touch: the pause button sits above the thumb layer and answers the press itself (a click never came through on iPad)
   $('pausebtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio.unlock(); if (screen === 'play') pause(); });
   // touch: a tap anywhere skips the opening film
-  document.addEventListener('pointerdown', e => { if (screen === 'intro') introTap = true; }, true);
+  document.addEventListener('pointerdown', e => { if (screen === 'intro' && e.isPrimary) introTap = true; }, true);
   window.addEventListener('popstate', () => { if (screen === 'play') pause(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play') pause(); });
   $('loading').remove();

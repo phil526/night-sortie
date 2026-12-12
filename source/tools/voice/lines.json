@@ -1,0 +1,3117 @@
+[
+ {
+  "voice": "okafor",
+  "key": "okafor_jq2a3p",
+  "text": "Kestrel, Halcyon. You are down in the Dry Sea. The moon is up, so they see you as well as you see them.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_zx2ngx",
+  "text": "Copy. Frame is green. Where is the relay?",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1o32r7n",
+  "text": "North, past the mesas. Link the relay beacon, then make for extraction. Directorate frames all along the route.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_13un3nb",
+  "text": "Burning wrecks everywhere. Who fought here before us?",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_ktthq4",
+  "text": "Our first sortie. Nobody came back. Stay sharp.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_13hmzew",
+  "text": "Cloud over the moon. I can barely see the ground.",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1cz9sge",
+  "text": "Their eyes are as blind as yours. Use it.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1l7nkl5",
+  "text": "Big heat signature in the basin ahead. Heavy frame.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1t0vk8m",
+  "text": "Directorate barrier across the narrows.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_n67uri",
+  "text": "Two generators feed it, on your side. Knock them both out.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_110uyul",
+  "text": "Barrier is down. The basin is past that outpost.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_15fvzzn",
+  "text": "Whatever they are guarding, it is big.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1lz1hka",
+  "text": "Uplink complete. If your frame goes down, we will drop a fresh one here.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1qc3ivd",
+  "text": "The extraction beacon is north, past the Wreck Field and their outpost. Their commander is waiting.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1tj6wyd",
+  "text": "We lost the walker. Damn it.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_te2wur",
+  "text": "Keep moving, Kestrel. Nothing more you can do for them.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_fn91p5",
+  "text": "Halcyon passing over you. We'll light your way as far as the ridge.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_o4d81e",
+  "text": "Censer is down and the commander punched out. Extraction beacon is lit.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_f52mj8",
+  "text": "Get to the gold light, Kestrel. Halcyon is coming for you.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_y4pa9j",
+  "text": "Salvage walker from the first sortie. It is carrying a supply cache.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1o57tf2",
+  "text": "Escort it through, Kestrel. Their patrols will go for it.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1peya7q",
+  "text": "There is a frame moving in the wrecks. One of ours!",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1b278yf",
+  "text": "Sandstorm rolling over the wrecks. You will be flying blind, Kestrel.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_l264bg",
+  "text": "Trust the radar. Every sweep paints what is out there.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_187dtxt",
+  "text": "A lone Kestrel, this deep in the Dry Sea?",
+  "who": "kroll",
+  "stage": "drysea"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_1fm73gw",
+  "text": "Halcyon must be desperate. Let me end your sortie, Lieutenant.",
+  "who": "kroll",
+  "stage": "drysea"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_el7he1",
+  "text": "...Not bad, Lieutenant. Remember the name Kroll.",
+  "who": "kroll",
+  "stage": "drysea"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_v5ghvu",
+  "text": "You want heat, Lieutenant? The whole basin is a furnace.",
+  "who": "kroll",
+  "stage": "drysea"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_1f4elfd",
+  "text": "Hornets, swarm it! I will not lose to a single frame!",
+  "who": "kroll",
+  "stage": "drysea"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_15prxfl",
+  "text": "Intruder at the narrows! All units, wake up!",
+  "who": "kroll",
+  "stage": "drysea"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_mx8cmg",
+  "text": "One of my best is waiting for you, Lieutenant. Do try to make it interesting.",
+  "who": "kroll",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_12aw32q",
+  "text": "Landing Flats, clear... no. Movement on the ridge. They knew we were coming.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_q78aey",
+  "text": "A black box. This frame is one of ours.",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_19c1cot",
+  "text": "Raven Squadron. The first sortie. Pull every recorder you find, Kestrel.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_up2unj",
+  "text": "Halcyon, the relay on the ridge is bait. Sable will hit whoever links it.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_gz6w0n",
+  "text": "Hold it for thirty seconds and the uplink is ours. Do not let them break it.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_1eqpobx",
+  "text": "Red lasers on the cliff edge. Snipers! Break, break...",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_vm4z9q",
+  "text": "Leg is gone. Lead, go on without me.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1e6f74p",
+  "text": "Raven Two... that was Jun.",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_akw4gs",
+  "text": "Relay linked! Halcyon, do you copy?",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_1uxzr50",
+  "text": "...Nothing. They are jamming everything past the wrecks.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_x1u1ku",
+  "text": "The walker is down, the crew is alive. I am staying with them.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_1doygib",
+  "text": "Kroll's frames are everywhere. If anyone hears this, keep the walker moving north.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_163s2dd",
+  "text": "The outpost lamps see heat. Go cold. Walk, do not boost.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_7dp2pw",
+  "text": "...She is here. The Censer. Tell Okafor I am sorry.",
+  "who": "box",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1ggj7dy",
+  "text": "Captain Varga. I will finish it for you.",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_1upbahy",
+  "text": "Patrol Four to Outpost: something came down on the flats. Debris, probably.",
+  "who": "sable",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_158x7lq",
+  "text": "Outpost: Check it anyway, Four.",
+  "who": "sable",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_rpmlhg",
+  "text": "Convoy Seven, ore run to the Kiln. Lights low. A Halcyon frame is loose on the ridge.",
+  "who": "sable",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_jyudue",
+  "text": "All units: the relay has been linked. Lady Kroll wants that frame in pieces.",
+  "who": "sable",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_1h92sp6",
+  "text": "Outpost watch: lamps sweeping. Heat only. Nothing boosts past us.",
+  "who": "sable",
+  "stage": "drysea"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_x3pdug",
+  "text": "Kiln control: the Censer is on the field. Seal the basin when the Kestrel enters.",
+  "who": "sable",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1c36ktg",
+  "text": "Relay mast on the ridge. Snipers dug in all along the edge.",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_qzqe6",
+  "text": "The wreck field... frames as far as I can see. It is the first sortie.",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_v0z1t4",
+  "text": "A walker survived down there. Find it.",
+  "who": "okafor",
+  "stage": "drysea"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_2n13pt",
+  "text": "Smoke over the basin. That is where she is.",
+  "who": "mira",
+  "stage": "drysea"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_xlcjxf",
+  "text": "Kestrel, Halcyon. You are on the White Shelf. Minus forty out there, so watch your heat.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1q4hwsy",
+  "text": "Copy. I can see the aurora from here. Where do I go?",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1gsehyl",
+  "text": "North over the ridges to the old relay mast. Link it, then the depot. Their marshal is at the borehole.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_2gjdhz",
+  "text": "There is a ship frozen into the ice. A whole breaker ship.",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_zl05av",
+  "text": "Directorate breaker. It never made it home. Stay sharp in there.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1ovyaaf",
+  "text": "Snow cloud over the moon. Everything has gone grey.",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_d2no8o",
+  "text": "Their sensors hate this weather too. Use it.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_9ivpxf",
+  "text": "Big heat signature in the pit ahead. Heavy frame, and it is not alone.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_11qvxu1",
+  "text": "Barrier across the depot gate.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_hn07nz",
+  "text": "Two generators feed it, on your side of the fence. Knock them both out.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_j7a1d2",
+  "text": "Barrier is down. The borehole is past the depot.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1awehl0",
+  "text": "Whatever comes up out of that pit, it is heavy.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_fp1493",
+  "text": "Uplink complete. Lose your frame and we drop a fresh one here.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1z00sh1",
+  "text": "The extraction beacon is north, past the frozen ship and the depot. The marshal is waiting.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1r8gved",
+  "text": "Halcyon passing over you. We can cover you as far as the ridges.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1kskywa",
+  "text": "Hoarfrost is down and Osk punched out. Extraction beacon is lit.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_lkyiwr",
+  "text": "Salvage walker from the recon team. It is carrying a supply cache.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_4hd04e",
+  "text": "Escort it through, Kestrel. The depot patrol will go for it.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1l3enzi",
+  "text": "There is a walker moving by the ship. It is Cormorant’s!",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_3il39v",
+  "text": "Blizzard coming off the ridges. Visibility is gone, Kestrel.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_2fx5hy",
+  "text": "Fly on the radar. Every sweep shows you who is out there.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "osk",
+  "key": "osk_1nw4uqv",
+  "text": "You came all the way to the end of the world for a fuel depot, Lieutenant?",
+  "who": "kroll",
+  "stage": "shelf"
+ },
+ {
+  "voice": "osk",
+  "key": "osk_fyb37q",
+  "text": "The cold takes everyone here eventually. I am only quicker.",
+  "who": "kroll",
+  "stage": "shelf"
+ },
+ {
+  "voice": "osk",
+  "key": "osk_1h91xjb",
+  "text": "Pull me out! The ice is giving... Kroll will hear of this.",
+  "who": "kroll",
+  "stage": "shelf"
+ },
+ {
+  "voice": "osk",
+  "key": "osk_2xmwza",
+  "text": "Feel that? The drill heads are venting. Stand still and you boil.",
+  "who": "kroll",
+  "stage": "shelf"
+ },
+ {
+  "voice": "osk",
+  "key": "osk_1uqx7sm",
+  "text": "Wardens, on me! Lock the shield!",
+  "who": "kroll",
+  "stage": "shelf"
+ },
+ {
+  "voice": "osk",
+  "key": "osk_1uy4qqw",
+  "text": "Contact at the depot fence! Sound the horn!",
+  "who": "kroll",
+  "stage": "shelf"
+ },
+ {
+  "voice": "osk",
+  "key": "osk_66nq3t",
+  "text": "My best blade is on the ice ahead. She does not miss in the snow.",
+  "who": "kroll",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_1h6gko1",
+  "text": "Down on the shelf edge. The ice is cracking under the frame...",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1cidfxd",
+  "text": "Another recorder. Cormorant Flight came this way.",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1xujeqp",
+  "text": "Our recon team. They went silent a week ago. Pull every box, Kestrel.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_1posgi1",
+  "text": "The relay mast on the ridges still works. Link it and Halcyon can see the depot.",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_1jvu48f",
+  "text": "They will come for whoever links it. Hold it.",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_cxnap",
+  "text": "Snipers in the pressure ridges. White frames, we cannot see them until they fire.",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_t4col3",
+  "text": "White paint on white ice. Clever.",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_1bwxhbp",
+  "text": "Relay is up! ...Halcyon? The storm is eating the signal.",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_1fevsof",
+  "text": "There is a breaker ship frozen in the ice. The crew of our walker sheltered inside.",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_j4rlpg",
+  "text": "Get them moving before the depot patrol finds them.",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_gtj78e",
+  "text": "They are pumping fuel straight up from under the shelf. Osk runs it.",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_8z6r9m",
+  "text": "Hoarfrost is at the borehole. Do not fight it near the vents.",
+  "who": "box",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_qcv8m1",
+  "text": "Noted, Lead. Thank you.",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_amyvlx",
+  "text": "Northwatch to Patrol Two: something came down by the calving edge.",
+  "who": "sable",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1d5hig9",
+  "text": "Patrol Two: Probably ice falling. Checking.",
+  "who": "sable",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_h3a40d",
+  "text": "Fuel train Nine leaving the ridges for the borehole. A Halcyon frame is loose out here.",
+  "who": "sable",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1ax8hbz",
+  "text": "All units: the old relay is talking to the Halcyon. Marshal Osk wants it silent.",
+  "who": "sable",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_1dk7lv9",
+  "text": "Depot watch: lamps on the fence. Heat stands out on the ice. Nothing boosts past us.",
+  "who": "sable",
+  "stage": "shelf"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_1x6rvj8",
+  "text": "Borehole control: Hoarfrost is on the ice. Seal the pit when the Kestrel enters.",
+  "who": "sable",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1gt0n9e",
+  "text": "Ridges of broken ice as far as I can see. The relay mast is up there.",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_10h9ux7",
+  "text": "A whole ship, frozen into the shelf.",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_hv0opx",
+  "text": "Our walker is in there somewhere. Find it.",
+  "who": "okafor",
+  "stage": "shelf"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_cz82mp",
+  "text": "Steam over the pit. That is the drill head.",
+  "who": "mira",
+  "stage": "shelf"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_19fobf",
+  "text": "Kestrel, Halcyon. You are down in the Green Dark. Rain all night, so their eyes are as bad as yours.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1v221gb",
+  "text": "Copy. It is so dark under these trees. Which way?",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_oqf0b6",
+  "text": "Upriver. Link the relay tower on the canopy road, then find the cave. Their captain is waiting in it.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_xopruj",
+  "text": "A river carrier, run aground. Wrecks all round it.",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_10wuu6n",
+  "text": "Kingfisher Flight. They got this far. Stay sharp.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_dqpswv",
+  "text": "The rain just got heavier. I can barely see the river.",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1ochl2h",
+  "text": "So can they. Use it.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_11dqwrp",
+  "text": "Big heat signature in the cave mouth. Heavy frame.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1v1buwu",
+  "text": "Barrier across the sluice gate.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_trktm7",
+  "text": "Two generators feed it, on your bank. Knock them both out.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1lcyual",
+  "text": "Barrier is down. The cave mouth is past the sluice.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1hgi2s2",
+  "text": "Whatever lives in there, it is big.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_gd89a4",
+  "text": "Extraction is upriver, past the ferry and the sluice. Their captain is waiting.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_b7rzkt",
+  "text": "Halcyon passing over the canopy. We can see you as far as the road.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_19svsdu",
+  "text": "Mangrove is down and Telle punched out. Extraction beacon is lit.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1fvj2ga",
+  "text": "Salvage walker from Kingfisher Flight. It is carrying a supply cache.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_150w8gv",
+  "text": "There is a frame moving by the ferry. One of ours!",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1obdfzz",
+  "text": "Monsoon cell right on top of you. You will see nothing, Kestrel.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1cj888h",
+  "text": "Fly the radar. Every sweep paints what is out there.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "telle",
+  "key": "telle_1yjfxr",
+  "text": "So the Halcyon found our river. Clever little Kestrel.",
+  "who": "kroll",
+  "stage": "jungle"
+ },
+ {
+  "voice": "telle",
+  "key": "telle_xd3jb1",
+  "text": "Nobody walks out of the Green Dark. The jungle keeps them.",
+  "who": "kroll",
+  "stage": "jungle"
+ },
+ {
+  "voice": "telle",
+  "key": "telle_1sxzyrh",
+  "text": "My den... you have not seen the last of us.",
+  "who": "kroll",
+  "stage": "jungle"
+ },
+ {
+  "voice": "telle",
+  "key": "telle_1mnai3",
+  "text": "Breathe deep, Lieutenant. The cave is waking up.",
+  "who": "kroll",
+  "stage": "jungle"
+ },
+ {
+  "voice": "telle",
+  "key": "telle_yavcl1",
+  "text": "Hornets! Cover me, now!",
+  "who": "kroll",
+  "stage": "jungle"
+ },
+ {
+  "voice": "telle",
+  "key": "telle_1vubhpo",
+  "text": "Intruder on the river! Close the sluice!",
+  "who": "kroll",
+  "stage": "jungle"
+ },
+ {
+  "voice": "telle",
+  "key": "telle_qafm7k",
+  "text": "My hunter is waiting on the road ahead. She likes the rain.",
+  "who": "kroll",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_1axcdpi",
+  "text": "Down in the mud. Something big moved under the water...",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_p6egs0",
+  "text": "A recorder. This frame is one of ours.",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_su8i0d",
+  "text": "Kingfisher Flight. They came looking for this base. Pull every box, Kestrel.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_1936w8u",
+  "text": "The relay tower on the canopy road still works. Link it.",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_11zs9ps",
+  "text": "Hold it thirty seconds. They will come out of the trees.",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_1n4ronv",
+  "text": "Sniper in the treetops! I cannot see the muzzle flash...",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_ajkpn6",
+  "text": "They shoot from the canopy. Watch the branches.",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_j646ol",
+  "text": "Relay linked! Halcyon? ...the rain is killing the signal.",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_7n7inc",
+  "text": "Our walker made it to the ferry. The crew is hiding in the hull.",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_sgsoop",
+  "text": "Get them upriver before the patrol boats find them.",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_ker8op",
+  "text": "The base is in the cave. They bring frames in by river, under the trees.",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_twcao4",
+  "text": "Telle is there. Mangrove. Do not let it pin you in the water.",
+  "who": "box",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_125hsga",
+  "text": "I will not, Lead.",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_87kxjs",
+  "text": "River Post to Patrol Six: something hit the mudbanks. Big splash.",
+  "who": "sable",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1g0ak6v",
+  "text": "Patrol Six: Probably a croc. Checking.",
+  "who": "sable",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_vhm230",
+  "text": "Supply column Three, moving up the canopy road. A Halcyon frame is in the trees.",
+  "who": "sable",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1g5ic88",
+  "text": "All units: the relay is talking to the Halcyon. Captain Telle wants it cut.",
+  "who": "sable",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_qb0rdr",
+  "text": "Sluice watch: lamps on the water. Heat shows in the rain. Nothing boosts past us.",
+  "who": "sable",
+  "stage": "jungle"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1rpvknj",
+  "text": "Cave control: Mangrove is in the water. Seal the mouth when the Kestrel enters.",
+  "who": "sable",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_cx8djo",
+  "text": "A road under the trees. The relay tower is up ahead.",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_am97xf",
+  "text": "A river carrier, run aground and rusting.",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_ofrrcu",
+  "text": "Our walker is near it. Find it.",
+  "who": "okafor",
+  "stage": "jungle"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1831eva",
+  "text": "Lights inside the cave. That is the base.",
+  "who": "mira",
+  "stage": "jungle"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1d7gao6",
+  "text": "Kestrel, Halcyon. You are down in Port Castellan. What is left of it.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_10afj4q",
+  "text": "Copy. Nobody lives here any more, do they?",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_r742vp",
+  "text": "Not since the colony fell. Link the relay on the transit line, then make for the crater. Dray holds the city from there.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_nkepa3",
+  "text": "That fragment... it is the size of a mountain.",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1pp43iq",
+  "text": "A piece of a colony. A city of people, dropped on a city of people. Stay sharp.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_19jd3d1",
+  "text": "Smoke over the moon. The whole city has gone dark.",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_qz4cvt",
+  "text": "Big heat signature in the crater ahead. Heavy frame.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_14yjkgw",
+  "text": "Directorate barrier across the avenue.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_8bium2",
+  "text": "Barrier is down. The crater is past that barricade.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_uy9uzu",
+  "text": "Extraction is north, past the fragment and the barricade. Dray is waiting.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_16ttx2d",
+  "text": "Halcyon passing over the city. We can cover you as far as the transit line.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1ajgecc",
+  "text": "Gallows is down and Dray punched out. Extraction beacon is lit.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1skc6au",
+  "text": "Salvage walker from the evac flight. It is carrying a supply cache.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_yg69c2",
+  "text": "There is a frame moving in the ruins. One of ours!",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1j59zfy",
+  "text": "Ash cloud off the fragment. You will be flying blind, Kestrel.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "dray",
+  "key": "dray_vxur5s",
+  "text": "This city died the night the colony fell. I made it useful again.",
+  "who": "kroll",
+  "stage": "city"
+ },
+ {
+  "voice": "dray",
+  "key": "dray_v5q53b",
+  "text": "And now you come to bury it twice, Lieutenant?",
+  "who": "kroll",
+  "stage": "city"
+ },
+ {
+  "voice": "dray",
+  "key": "dray_1yd12wb",
+  "text": "Take the crater, then. It was only ever a grave.",
+  "who": "kroll",
+  "stage": "city"
+ },
+ {
+  "voice": "dray",
+  "key": "dray_1vhfn96",
+  "text": "The ground here never stopped burning. Let me show you.",
+  "who": "kroll",
+  "stage": "city"
+ },
+ {
+  "voice": "dray",
+  "key": "dray_lh07dq",
+  "text": "Hornets! Every one of you, on me!",
+  "who": "kroll",
+  "stage": "city"
+ },
+ {
+  "voice": "dray",
+  "key": "dray_g7rn5s",
+  "text": "Intruder at the barricade! Lights! Lights!",
+  "who": "kroll",
+  "stage": "city"
+ },
+ {
+  "voice": "dray",
+  "key": "dray_15kzl0v",
+  "text": "My best is waiting in the ruins ahead. He knows every street.",
+  "who": "kroll",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_1m6r1yf",
+  "text": "Harbour Road, taking fire. There are still people in the buildings...",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_gaxo82",
+  "text": "A recorder. Halcyon colours.",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_b8zhpq",
+  "text": "The evac flight. They came to get the last civilians out. Pull every box, Kestrel.",
+  "who": "okafor",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_1sqgn85",
+  "text": "The relay on the transit line still works. Link it and the Halcyon can see the city.",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_ql2vb1",
+  "text": "Hold it thirty seconds. They will come off the rooftops.",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_1skbusb",
+  "text": "Snipers in the towers! Red lasers in every window...",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_195gnrj",
+  "text": "Watch the windows.",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_mf0x5f",
+  "text": "Relay linked! Halcyon? ...Static. The fragment jams everything.",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_1ml6e84",
+  "text": "Our walker is by the fragment with a load of supplies. The crew is alive.",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_17a7wim",
+  "text": "Get them north before Dray’s patrols find them.",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_152kzhm",
+  "text": "The barricade lamps see heat. Go cold. Walk, do not boost.",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "sq_lead",
+  "key": "sq_lead_1ycvcgx",
+  "text": "Gallows is in the crater. Dray runs the whole city from there.",
+  "who": "box",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_o9fqcs",
+  "text": "Then that is where I am going.",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_3qb7ps",
+  "text": "Barricade to Patrol One: something landed on Harbour Road.",
+  "who": "sable",
+  "stage": "city"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1b4fiq5",
+  "text": "Patrol One: More falling debris. Checking.",
+  "who": "sable",
+  "stage": "city"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_p95kt4",
+  "text": "Salvage convoy Five, moving down the transit line. A Halcyon frame is in the city.",
+  "who": "sable",
+  "stage": "city"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_njz5vw",
+  "text": "All units: the relay is linked. Colonel Dray wants that frame in pieces.",
+  "who": "sable",
+  "stage": "city"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1cpg1bu",
+  "text": "Barricade watch: lamps sweeping the street. Heat only. Nothing boosts past us.",
+  "who": "sable",
+  "stage": "city"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_15isj5o",
+  "text": "Crater control: Gallows is on the field. Seal the crater when the Kestrel enters.",
+  "who": "sable",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_qiqd5j",
+  "text": "An empty city. The relay is on the transit line ahead.",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_19spr9l",
+  "text": "That is a piece of a space colony. It came down right here.",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_gg3rih",
+  "text": "Fire in the crater. That is where Dray is.",
+  "who": "mira",
+  "stage": "city"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_ipa234",
+  "text": "Kestrel, Halcyon. You are inside Vesper. The mirrors are shut, so it is night in here.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1cvhica",
+  "text": "Copy. Gravity feels light. Where do I go?",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_kqn0pr",
+  "text": "Along the land strip. Link the relay by the farms, then cross the window bridge. Vance holds the core plaza.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1xt8bt0",
+  "text": "There are wrecks on the bridge. And under them... stars.",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1n0ychr",
+  "text": "The window strip. Glass, then vacuum. Stay sharp.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1hu8voi",
+  "text": "They dimmed the colony lights. It is pitch black.",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1fc7mjs",
+  "text": "They are blind as well. Use it.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1ui85z0",
+  "text": "Big heat signature on the plaza ahead. Heavy frame.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_112pv2g",
+  "text": "Directorate barrier across the road to the plaza.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_hoy5fl",
+  "text": "Barrier is down. The plaza is past mirror control.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1dirw2v",
+  "text": "Extraction is past the window bridge and mirror control. Vance is waiting.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_wetbon",
+  "text": "Halcyon is holding at the spaceport. Our shuttle will pass over you once.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_6r43n5",
+  "text": "The Lantern is down and Vance punched out. Extraction beacon is lit.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1k9s9nl",
+  "text": "Get to the gold light, Kestrel. Our shuttle is coming for you.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_nmtc1w",
+  "text": "It is carrying a supply cache for us.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1vj1r4x",
+  "text": "Escort it over, Kestrel. Their patrols will go for it.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1j36ktn",
+  "text": "There is a walker moving by the bridge. The colonists’ walker!",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_14jm6d6",
+  "text": "The colony weather just switched on. Rain, right on schedule.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1x3kaj5",
+  "text": "Fly the radar, Kestrel. Every sweep paints what is out there.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "vance",
+  "key": "vance_1wmz6pu",
+  "text": "Two million people live in this cylinder, Lieutenant. Mind where you shoot.",
+  "who": "kroll",
+  "stage": "colony"
+ },
+ {
+  "voice": "vance",
+  "key": "vance_trxku1",
+  "text": "I mean to keep them. The Halcyon means to break them.",
+  "who": "kroll",
+  "stage": "colony"
+ },
+ {
+  "voice": "vance",
+  "key": "vance_1vbuf3n",
+  "text": "Vesper is yours... for tonight.",
+  "who": "kroll",
+  "stage": "colony"
+ },
+ {
+  "voice": "vance",
+  "key": "vance_1lfug2w",
+  "text": "You want light? I control the sun in here.",
+  "who": "kroll",
+  "stage": "colony"
+ },
+ {
+  "voice": "vance",
+  "key": "vance_zsvbf4",
+  "text": "Hornets! Shield me, now!",
+  "who": "kroll",
+  "stage": "colony"
+ },
+ {
+  "voice": "vance",
+  "key": "vance_ac87tm",
+  "text": "Intruder at mirror control! Wake the garrison!",
+  "who": "kroll",
+  "stage": "colony"
+ },
+ {
+  "voice": "vance",
+  "key": "vance_2o28e5",
+  "text": "My best blade waits by the farms. Try not to trample the crops.",
+  "who": "kroll",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_ny28du",
+  "text": "If anyone finds this... the Directorate took the mirrors. They choose when it is day.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1q3a82p",
+  "text": "A recorder. Not ours. Colonists.",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_yxlcgm",
+  "text": "The resistance in Vesper. They called us here. Pull every one you find, Kestrel.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_1addjqq",
+  "text": "The relay by the farms is ours. Link it and the Halcyon can hear us.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_j5073u",
+  "text": "They will come the moment it talks. Hold it.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_hj7bc7",
+  "text": "Snipers in the grain silos. Stay low in the crops.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1tkz3be",
+  "text": "Silos. Watch the silos.",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_2siw1j",
+  "text": "Relay linked! Halcyon, do you hear us? ...They are jamming.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_1i3u3zj",
+  "text": "We hid a walker by the window bridge with food and parts for you.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_8gkoni",
+  "text": "Please get it across before they find it.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_kvko42",
+  "text": "Mirror control sees heat. Go slow.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_1anb18y",
+  "text": "Vance and the Lantern are in the core plaza. End this.",
+  "who": "box",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1f3il9t",
+  "text": "I will. I promise.",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_79lgm8",
+  "text": "Mirror Control to Patrol Two: the spaceport logged an unknown docking.",
+  "who": "sable",
+  "stage": "colony"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1nd4uda",
+  "text": "Patrol Two: Smugglers again. Checking the orchards.",
+  "who": "sable",
+  "stage": "colony"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_ukkbj2",
+  "text": "Grain convoy Eight, moving down the farm strip. A Halcyon frame is inside the colony.",
+  "who": "sable",
+  "stage": "colony"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_rlo9q8",
+  "text": "All units: the farm relay is talking. Commander Vance wants it silent.",
+  "who": "sable",
+  "stage": "colony"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_yzfoxw",
+  "text": "Mirror watch: lamps on the road. Heat only. Nothing boosts past us.",
+  "who": "sable",
+  "stage": "colony"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_5xsxby",
+  "text": "Plaza control: the Lantern is on the square. Seal the plaza when the Kestrel enters.",
+  "who": "sable",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1pr9i70",
+  "text": "Look up... the land just keeps going, right over my head.",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_17jg45h",
+  "text": "Welcome to a colony, Lieutenant. The relay is ahead.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1sdl919",
+  "text": "There are stars under the road. That is open space down there.",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_2y2iyz",
+  "text": "Do not stop on the glass. Find the walker.",
+  "who": "okafor",
+  "stage": "colony"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_ev0ph2",
+  "text": "Lights on the plaza. That is where Vance is.",
+  "who": "mira",
+  "stage": "colony"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1cjs1fq",
+  "text": "Kestrel, Halcyon. You are down on the far side. Low gravity, so every hop goes a long way.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1qewh0",
+  "text": "Copy. No air, no sound... just my own frame. Where to?",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_kap51g",
+  "text": "Link the relay on the crater rim, then Helios Mine. Kroll is there. Finish it.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_3nh7v0",
+  "text": "An ore ship, broken in half. Wrecks everywhere round it.",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1f81ss5",
+  "text": "It missed the mass driver. So did everyone who came for it. Stay sharp.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1x8uq22",
+  "text": "The Earth just went behind the rim. It is black out here.",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_xsoijw",
+  "text": "Big heat signature in the pit ahead. That is the Thurible.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_c327da",
+  "text": "Directorate barrier across the haul road.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1er73k2",
+  "text": "Barrier is down. The pit is past the mine.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_6195hu",
+  "text": "She is waiting for you, Kestrel.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1brbeq5",
+  "text": "Extraction is past the freighter and the mine. Kroll is waiting.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_wb09cz",
+  "text": "Halcyon passing over you. We can cover you as far as the craters.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_10s13m7",
+  "text": "The Thurible is down and Kroll punched out. Again.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_f5iz73",
+  "text": "Extraction beacon is lit. Get to the gold light, Kestrel.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_ps7ku7",
+  "text": "Salvage walker. Its crew is low on air and it carries a supply cache.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_195nhns",
+  "text": "There is a walker moving by the freighter. Raven’s!",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_zoau65",
+  "text": "The mass driver just threw a load. Regolith is raining down on you.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_5z2i88",
+  "text": "Your sensors are swamped. Fly the radar, Kestrel.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_hw5t34",
+  "text": "Lieutenant. I told you to remember my name.",
+  "who": "kroll",
+  "stage": "moon"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_1i7p97c",
+  "text": "There is no sky for your Halcyon to hide in up here. Only me.",
+  "who": "kroll",
+  "stage": "moon"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_vsmo0b",
+  "text": "Again...? Next time, Lieutenant. There will be a next time.",
+  "who": "kroll",
+  "stage": "moon"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_zigc8f",
+  "text": "The Thurible burns hotter than the Censer ever did!",
+  "who": "kroll",
+  "stage": "moon"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_shby9",
+  "text": "Hornets, swarm it! Not again, not twice!",
+  "who": "kroll",
+  "stage": "moon"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_a8ibdh",
+  "text": "Intruder at Helios! Every frame, now!",
+  "who": "kroll",
+  "stage": "moon"
+ },
+ {
+  "voice": "kroll",
+  "key": "kroll_1862d6g",
+  "text": "My finest is waiting in the craters. She has never lost on the moon.",
+  "who": "kroll",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_1rj4zdg",
+  "text": "Raven Five... we were sent up here after the Dry Sea. No one told Halcyon.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_3ylq5g",
+  "text": "Raven Squadron? Up here?",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_xblk40",
+  "text": "Command never told us there was a second flight. Pull every box, Kestrel.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_1vs5eln",
+  "text": "The relay on the crater rim still works. Link it and the Halcyon can see the base.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_1lantc8",
+  "text": "They will drop on whoever links it. Hold it.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_14dqqkr",
+  "text": "Snipers on the crater rims. No air, no sound. You only see the flash.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_nsk2sj",
+  "text": "Watch the rims.",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_erhm19",
+  "text": "Relay linked! ...Halcyon is on the wrong side of the moon. Nobody can hear us.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_kwtk8a",
+  "text": "An ore freighter missed the driver and came down here. Our walker is in its shadow.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_m",
+  "key": "sq_m_1tglk05",
+  "text": "Get it to the mine. The crew is running out of air.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_r6m62u",
+  "text": "Kroll is here. A new frame. Bigger than the Censer.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "sq_f",
+  "key": "sq_f_osjr57",
+  "text": "If you are hearing this... finish what Varga started.",
+  "who": "box",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1yqbeup",
+  "text": "That is the plan.",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_1nhbxd5",
+  "text": "Helios to Patrol Three: a drop pod came over the terminator.",
+  "who": "sable",
+  "stage": "moon"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1kh7srx",
+  "text": "Patrol Three: Copy. On our way.",
+  "who": "sable",
+  "stage": "moon"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_1mx8i1s",
+  "text": "Ore train Two, rolling to the mass driver. A Halcyon frame is on the surface.",
+  "who": "sable",
+  "stage": "moon"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_kbprcq",
+  "text": "All units: the rim relay is linked. Lady Kroll wants that frame in pieces. Again.",
+  "who": "sable",
+  "stage": "moon"
+ },
+ {
+  "voice": "sable_b",
+  "key": "sable_b_89wm1i",
+  "text": "Helios watch: lamps on the haul road. Heat only. Nothing boosts past us.",
+  "who": "sable",
+  "stage": "moon"
+ },
+ {
+  "voice": "sable_a",
+  "key": "sable_a_8d7ixt",
+  "text": "Pit control: the Thurible is on the field. Seal the pit when the Kestrel enters.",
+  "who": "sable",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_zlfe17",
+  "text": "Craters inside craters. And the Earth, right there in the sky.",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_pit0eo",
+  "text": "An ore ship, broken in half on the plain.",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_yybjqr",
+  "text": "The walker is near it. Find it.",
+  "who": "okafor",
+  "stage": "moon"
+ },
+ {
+  "voice": "mira",
+  "key": "mira_2ersf6",
+  "text": "Engine glow in the pit. That is her.",
+  "who": "mira",
+  "stage": "moon"
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_86saat",
+  "text": "Halcyon hardware, Kestrel. It fits your special hardpoint.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_am33m",
+  "text": "Limited rounds. Caches and aces carry more.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_67byu",
+  "text": "Kestrel? Kestrel, respond!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1tfeox2",
+  "text": "Gold markings on that one. Directorate ace, Kestrel.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1yabpt4",
+  "text": "Aces carry better parts. Bring it down and take what it drops.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1o72c4y",
+  "text": "Get out of my way.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_ulkell",
+  "text": "Contacts ahead. Directorate line frames and drones.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1xvq2xl",
+  "text": "Lock on and they are yours: rifle, missiles, and the saber up close.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_xeb6qe",
+  "text": "Supply drop on your position, Kestrel. Repairs and rounds.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1h0kjeb",
+  "text": "Relay is talking to us. Keep it alive while the uplink fills.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_16zrxw9",
+  "text": "Contacts dropping on your position! Directorate drop pods!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1gvr7v0",
+  "text": "Three flares up. Halcyon’s guns are yours, Kestrel.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1htegfr",
+  "text": "Mark a target and we walk a line of shells across it.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_40ruit",
+  "text": "Fire mission, danger close! Shells away!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_qh9y95",
+  "text": "The walker will not move without you, Kestrel.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_os4v01",
+  "text": "Walker is through. Grab what it was carrying.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_124uewp",
+  "text": "That shield shrugs off rifle rounds. Hit it with missiles!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_4kzmuo",
+  "text": "Kestrel, all green. Ready when you are, Halcyon.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1ptm65q",
+  "text": "Catapult is hot. Deck crew clear. Kestrel, you are go.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_xi2gxf",
+  "text": "Kestrel, LAUNCH!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_cbnsuj",
+  "text": "Clear of the Halcyon. Starting the drop.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1qhjo4z",
+  "text": "Orbit insertion. Drop zone in sight: the Dry Sea.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_14fhp5o",
+  "text": "Re-entry looks good. Shell separation on my mark.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_tl369d",
+  "text": "Mark!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_qjiq0j",
+  "text": "Shell away. Kestrel going in.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_19qx2q",
+  "text": "Contact. Engaging.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_eh08c1",
+  "text": "Dex here, frame's warm. I've got your wing, Lieutenant.",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1bvrj3y",
+  "text": "Stay close, Dex. We do this clean.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1hph9wd",
+  "text": "Another night, another hot zone. You lead, I'll follow.",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_k643v3",
+  "text": "Just keep up this time.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_ugkir6",
+  "text": "Ha! Yes, ma'am.",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1ipbdy",
+  "text": "Halcyon to strike team. Two frames on the ground. Make it count.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1wgjvo1",
+  "text": "Copy, Chief. Boots down and hungry.",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_xb3utb",
+  "text": "Kestrel to Dex. Weapons free on my mark.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1aqvz9s",
+  "text": "Locked and loaded. Just say the word.",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_au8vt5",
+  "text": "You ever get used to the drop, Mira?",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1d5pfho",
+  "text": "No. That's how you know you're still alive.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_lxwwjs",
+  "text": "You're on your own down there, Kestrel. Eyes open.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_ex6vm0",
+  "text": "Understood, Chief. Kestrel moving out.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1valv62",
+  "text": "Kestrel on the ground. Systems green.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_vpxcpw",
+  "text": "Good. The clock starts now.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1g5gg31",
+  "text": "Contacts ahead!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1grad8t",
+  "text": "Hostiles, dead ahead!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_ru0n4i",
+  "text": "Bandits on the scope, up front!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1tor7n3",
+  "text": "Got movement ahead!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_16bilkh",
+  "text": "Multiple contacts closing on your position!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_ymhxa5",
+  "text": "Bogeys on the left!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_nz93au",
+  "text": "Watch the left!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_x150hj",
+  "text": "Contacts, your left flank!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_fsyw7i",
+  "text": "Contacts on the right flank!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1sbyq3x",
+  "text": "Right side, right side!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_xovxoi",
+  "text": "Hostiles moving in on your right!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1htnmen",
+  "text": "They're behind us!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1k0i8qc",
+  "text": "Check your six!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1msqizt",
+  "text": "Kestrel, they are coming up behind you!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_hkciac",
+  "text": "Drones inbound! Time to swat some flies!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_sugnr9",
+  "text": "Drones! Keep them off me!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_mt2256",
+  "text": "Drone swarm on radar.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1mrqgmz",
+  "text": "Crawlers under the sand! Watch your footing!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1b7vg79",
+  "text": "Something's moving under the ground!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_8npaaz",
+  "text": "Elite frame. Don't trade blows with it.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_16en1rb",
+  "text": "That one's an ace. Careful, Mira!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1aa7kyd",
+  "text": "Heavy frame. This one is mine.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1p9qyna",
+  "text": "Sniper laser! Break line of sight!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1gbi1ey",
+  "text": "Sniper! Get behind cover!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_toqm60",
+  "text": "Red laser! Sniper on the high ground!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1pxjc8r",
+  "text": "That one's shielded. Hit it hard!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1vjwul8",
+  "text": "Shield on that frame. Saber cuts through it faster.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_h4ujk3",
+  "text": "Incoming artillery! Get out of the red circles!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1tj6ziw",
+  "text": "Shells inbound! Move, move!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_di1spw",
+  "text": "Artillery! Scatter!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_kdmkk",
+  "text": "Missiles incoming!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_19cy0uo",
+  "text": "Incoming missiles, break, break!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_11kxxsj",
+  "text": "Missile lock on you! Boost out of it!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_d62iez",
+  "text": "Watch those fuel tanks. They go up big!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_svk7dr",
+  "text": "Volatile tanks nearby. Use them, or stay clear.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_shs6ud",
+  "text": "Let's dance!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_cm1f70",
+  "text": "Here I come!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_7i8d03",
+  "text": "Eat this!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_b377tt",
+  "text": "Not today!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1a4axj1",
+  "text": "You're mine!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1mdz409",
+  "text": "Get out of my sky!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1nkrkjz",
+  "text": "Yeehaw! Light 'em up!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1v0mot7",
+  "text": "Bring it on!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_4rcqvd",
+  "text": "Come get some!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_dy2tb3",
+  "text": "Hammer down!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1ugm941",
+  "text": "Let's rock!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1lm57ey",
+  "text": "Missiles away!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_184aeuu",
+  "text": "Fox three!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_ucfuu2",
+  "text": "Rockets out!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_11b8op7",
+  "text": "Fire in the hole!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_152zyw4",
+  "text": "Saber, now!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_rkfjc",
+  "text": "Too close, pal!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1pwshu9",
+  "text": "Up close and personal!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1ji914o",
+  "text": "Hope you like the axe!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_pgikp",
+  "text": "Target down.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1vgnxqx",
+  "text": "Got him!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1d4gr5r",
+  "text": "One less.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_13wg4hb",
+  "text": "Good kill, Lieutenant!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1bhnpe2",
+  "text": "Nice shooting, Mira!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1r5xjmu",
+  "text": "Good kill, Kestrel.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1sxjn44",
+  "text": "Splash one!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1a8rq0r",
+  "text": "Scratch one!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1c0szqk",
+  "text": "He's down!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_15l1sex",
+  "text": "Nice work, Dex.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_jzmpl",
+  "text": "Now THAT'S how it's done!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1hlubs2",
+  "text": "Area's clear. Keep moving.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1bnzrpw",
+  "text": "Sector clear. Moving up.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1ix3udg",
+  "text": "All quiet... for now.",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_ofl4q7",
+  "text": "I'm hit!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_gws9tx",
+  "text": "Armor's taking a beating!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_15klfia",
+  "text": "Agh! That one stung!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_18uvvlb",
+  "text": "Armor critical! I need repairs!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_16dxcbs",
+  "text": "Kestrel, your armor is critical. Use a repair!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1xncn2z",
+  "text": "Hang in there, Lieutenant! Patch up!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_7fsjzp",
+  "text": "Taking fire!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_pznxad",
+  "text": "I'm hit, I'm hit!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_122fbt6",
+  "text": "They're chewing up my armor!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_17prbgk",
+  "text": "Dex here. I'm in bad shape!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_p8h99p",
+  "text": "Armor's almost gone!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1a4fz1q",
+  "text": "Dex, pull back! I've got this!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_epy8az",
+  "text": "Dex is down! I'm covering him!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1smnp3t",
+  "text": "Wingman down! Keep them off him until he reboots!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_5ot2ff",
+  "text": "Mira's down! I've got you, I've got you!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_1gchdlk",
+  "text": "Kestrel is down! Dex, hold the line!",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_zg6s7p",
+  "text": "Back online. Miss me?",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1216w12",
+  "text": "Systems up. Where were we?",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_arsyh9",
+  "text": "Systems back. Let's go!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_1qre17k",
+  "text": "I'm up. Thanks, Dex.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_ef2e4q",
+  "text": "Patching up. Cover me.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_kx20nu",
+  "text": "Running repairs!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_olmw16",
+  "text": "Objective is up ahead. Follow the marker.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1y2eodq",
+  "text": "Marker's up ahead. Let's move.",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_xv0bap",
+  "text": "Keep moving, Kestrel. The objective won't come to you.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_ohw4tb",
+  "text": "Your route bears left. Head that way.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_grs8y9",
+  "text": "Path goes left. Follow me.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_12p6ohw",
+  "text": "Your route bears right. Head that way.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_4x6qe8",
+  "text": "Path goes right. With me, Dex.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_12j0cqb",
+  "text": "You've gone past it, Kestrel. Turn around, the objective is behind you.",
+  "who": "okafor",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_m5ngbs",
+  "text": "That's a big one. Okay. We can take her.",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_137kjm7",
+  "text": "Let's bring her down, Dex.",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_rvl5cf",
+  "text": "Shield's down! Hit it now!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_odk4mg",
+  "text": "Shield broken! Pour it on!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "mira",
+  "key": "mira_c0vtxy",
+  "text": "I'm out of missiles!",
+  "who": "mira",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_1rc45p5",
+  "text": "Rack is empty!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "dex",
+  "key": "dex_hl2k7p",
+  "text": "Ooh, spare parts. Grab that!",
+  "who": "dex",
+  "stage": ""
+ },
+ {
+  "voice": "okafor",
+  "key": "okafor_10dcl84",
+  "text": "Salvage on the ground. Pick it up, Kestrel.",
+  "who": "okafor",
+  "stage": ""
+ }
+]

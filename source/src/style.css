@@ -359,3 +359,4 @@ body.touch #p2hud { bottom: auto; top: max(8px, env(safe-area-inset-top)); trans
 
 /* 0.21.1: no thumb sticks or buttons over the opening film */
 body.intro #touch { display: none !important; }
+#opSkip.armed { color: #ffd27a; font-size: 13px; text-shadow: 0 0 6px rgba(255,180,60,.6); animation: blink .8s steps(2) infinite; }

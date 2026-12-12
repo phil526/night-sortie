@@ -255,6 +255,30 @@ export class Audio {
   update() { this.music?.schedule(); }
   /** Prefetches the recorded score (compressed; decoded only when a tune is wanted). */
   preload() { this.recMusic?.fetchAll(); }
+  // ---------------------------------------------------------------- 0.21.2: recorded voice lines (ElevenLabs), heard over the radio
+  private vRaw: Record<string, Promise<ArrayBuffer | null>> = {}; private vBuf: Record<string, AudioBuffer> = {}; private vSrc: AudioBufferSourceNode | null = null; private vIn: AudioNode | null = null; private vTok = 0;
+  voiceOn = true;
+  voicePrefetch(file: string) { if (!this.vRaw[file]) this.vRaw[file] = fetch(`voice/${file}.mp3`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null); }
+  voiceStop() { this.vTok++; if (this.vSrc) { try { this.vSrc.stop(); } catch { /* already stopped */ } this.vSrc = null; } }
+  async voicePlay(file: string, vol = 1) {
+    if (!this.ctx || !this.voiceOn) return;
+    this.voiceStop(); const tok = this.vTok; this.voicePrefetch(file);
+    let b: AudioBuffer | undefined = this.vBuf[file];
+    if (!b) { const raw = await this.vRaw[file]; if (!raw || tok !== this.vTok) return; try { b = await this.ctx.decodeAudioData(raw.slice(0)); } catch { return; } const keys = Object.keys(this.vBuf); if (keys.length > 40) delete this.vBuf[keys[0]]; this.vBuf[file] = b; }
+    if (tok !== this.vTok || !this.ctx) return;
+    const c = this.ctx;
+    if (!this.vIn) { // radio voice: band-limited, a touch of drive, a presence lift
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 260;
+      const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 1900; pk.gain.value = 4; pk.Q.value = 0.8;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4600;
+      const ws = c.createWaveShaper(); const cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cv[i] = Math.tanh(x * 1.6) / Math.tanh(1.6); } ws.curve = cv;
+      const g = c.createGain(); g.gain.value = 1.15;
+      hp.connect(pk); pk.connect(lp); lp.connect(ws); ws.connect(g); g.connect(this.sfxGain); this.vIn = hp;
+    }
+    const src = c.createBufferSource(); src.buffer = b; const g = c.createGain(); g.gain.value = vol; src.connect(g); g.connect(this.vIn); src.start(); this.vSrc = src;
+    const t = c.currentTime; this.musGain.gain.setTargetAtTime(this.musVol * 0.3, t, 0.08);
+    src.onended = () => { if (this.vSrc === src) { this.vSrc = null; this.musGain.gain.setTargetAtTime(this.musVol * 0.5, c.currentTime, 0.4); } };
+  }
 }
 
 // --------------------------------------------------------------------- music

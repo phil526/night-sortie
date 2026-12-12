@@ -15,6 +15,8 @@ import { Fx } from './render/fx';
 import { cine, hangarSet } from './render/models';
 import { DeckCrew } from './crew';
 import { HangarLife, lifeScale } from './hangarlife';
+import { voiceKey } from './voicecast';
+import VOICES from './audio/voice.json';
 import { blob, glow as glowTex } from './render/textures';
 import type { Post } from './render/post';
 import { audio } from './audio/audio';
@@ -111,6 +113,7 @@ export class Opening {
   private sub(id: string, who: string, line: string) {
     if (this.said.has(id)) return; this.said.add(id);
     const el = $('opSub'); el.innerHTML = `<i>${who}</i>${line}`; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); this.subT = 2.6;
+    { const w = who === 'MIRA' ? 'mira' : 'okafor', k = voiceKey(w, line), d = (VOICES as Record<string, number>)[k]; if (d) { audio.voicePlay(k); this.subT = Math.max(2.6, d + 0.5); } } // 0.21.2: voiced
   }
   private flash(k = 1) { const f = $('opFlash'); f.style.transition = 'none'; f.style.opacity = String(k); void f.offsetWidth; f.style.transition = 'opacity .45s'; f.style.opacity = '0'; }
   private once(id: string) { if (this.said.has(id)) return false; this.said.add(id); return true; }
@@ -562,6 +565,7 @@ export class Opening {
 
   /** Clean up; skipped = the player pressed a button. */
   finish(skipped: boolean) {
+    if (skipped) audio.voiceStop();
     if (this.phase === 'done') return;
     const g = this.game, p = g.p;
     this.phase = 'done';

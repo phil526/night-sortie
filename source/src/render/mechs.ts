@@ -194,13 +194,16 @@ export class Mech {
       }
     }
     const hilt = n('hilt');
-    const bladeCol = isHero(kind) ? 0x6ae0ff : 0xff7090, hero = isHero(kind);
-    this.blade = new THREE.Mesh(cyl(hero ? 0.09 : 0.06, hero ? 0.13 : 0.09, hero ? 2.2 : 1.9, 8), glowMat(bladeCol, hero ? 1 : 0.95));
-    this.blade.geometry.rotateX(Math.PI / 2); this.blade.geometry.translate(0, 0, hero ? 1.25 : 1.1);
-    const core = new THREE.Mesh(cyl(hero ? 0.06 : 0.025, hero ? 0.085 : 0.04, hero ? 2.1 : 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    core.geometry.rotateX(Math.PI / 2); core.geometry.translate(0, 0, hero ? 1.22 : 1.08); this.blade.add(core);
-    if (hero) { const sh = new THREE.Mesh(cyl(0.2, 0.26, 2.35, 10), glowMat(0x2cb8ff, 0.3)); sh.geometry.rotateX(Math.PI / 2); sh.geometry.translate(0, 0, 1.25); this.blade.add(sh); } // 0.18: a soft cyan edge round the white-hot core
-    if (hero) { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: 0x80d8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.7 })); h.scale.set(1.6, 1.6, 1); h.position.set(0, 0, 1.2); this.blade.add(h); this.bladeTip.position.set(0, 0, 2.35); }
+    // 0.21.2: each frame's blade has its own colour and shape: Kestrel cyan beam, Bastion orange heat axe (short, wide), Swift magenta phase blade (long, thin)
+    const hero = isHero(kind), bx = kind === 'bastion', sw = kind === 'swift';
+    const bladeCol = bx ? 0xff7a2a : sw ? 0xff5ad8 : hero ? 0x6ae0ff : 0xff7090, sheathCol = bx ? 0xff3a10 : sw ? 0xb030ff : 0x2cb8ff, haloCol = bx ? 0xffa050 : sw ? 0xff9ae8 : 0x80d8ff;
+    const BL = bx ? 1.7 : sw ? 2.6 : 2.2, BW = bx ? 1.9 : sw ? 0.75 : 1;
+    this.blade = new THREE.Mesh(cyl(hero ? 0.09 * BW : 0.06, hero ? 0.13 * BW : 0.09, hero ? BL : 1.9, 8), glowMat(bladeCol, hero ? 1 : 0.95));
+    this.blade.geometry.rotateX(Math.PI / 2); this.blade.geometry.translate(0, 0, hero ? BL * 0.57 : 1.1);
+    const core = new THREE.Mesh(cyl(hero ? 0.06 * BW : 0.025, hero ? 0.085 * BW : 0.04, hero ? BL - 0.1 : 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    core.geometry.rotateX(Math.PI / 2); core.geometry.translate(0, 0, hero ? BL * 0.555 : 1.08); this.blade.add(core);
+    if (hero) { const sh = new THREE.Mesh(cyl(0.2 * BW, 0.26 * BW, BL + 0.15, 10), glowMat(sheathCol, bx ? 0.4 : 0.3)); sh.geometry.rotateX(Math.PI / 2); sh.geometry.translate(0, 0, BL * 0.57); this.blade.add(sh); } // 0.18: a soft cyan edge round the white-hot core
+    if (hero) { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: haloCol, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.7 })); h.scale.set(1.6 * BW, 1.6 * BW, 1); h.position.set(0, 0, BL * 0.55); this.blade.add(h); this.bladeTip.position.set(0, 0, BL + 0.15); }
     this.blade.visible = false; hilt.add(this.blade);
     if (kind === 'boss') { this.blade.scale.setScalar(0.001); }
     this.dress(kind, frame);

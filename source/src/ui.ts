@@ -10,6 +10,9 @@ import { sweepAt } from './level';
 import { CELL } from './world';
 import { ST } from './stages';
 import { bossFace } from './faces';
+import { voiceOf, voiceKey, spoken } from './voicecast';
+import VOICES from './audio/voice.json';
+const VOICE = VOICES as Record<string, number>;
 import { GRADE_COL, MOD_TEXT, describe, type Slot } from './loot';
 import { SUB_INFO } from './arms';
 import type { MenuInput } from './input';
@@ -35,7 +38,14 @@ const sableImg = card(x => {
   x.fillStyle = '#ff3a40'; x.beginPath(); x.moveTo(30, 36); x.lineTo(44, 50); x.lineTo(58, 36); x.lineTo(58, 44); x.lineTo(44, 58); x.lineTo(30, 44); x.closePath(); x.fill();
   x.font = 'bold 9px monospace'; x.fillText('INTERCEPT', 18, 90);
 });
-const FACES: Record<Who, [string, string]> = { okafor: [okaforImg, 'CHIEF OKAFOR · HALCYON'], mira: [miraImg, 'LT. MIRA SADOW · KESTREL'], kroll: [krollImg, 'VASHTI KROLL · DIRECTORATE'], box: [boxImg, 'BLACK BOX · RAVEN SQUADRON'], sable: [sableImg, 'INTERCEPT · SABLE NET'] };
+/** 0.21.2: the wingman's call-sign card (Lt. Dex Rourke) until a painted portrait is made. */
+const dexImg = card(x => {
+  const g = x.createLinearGradient(0, 0, 0, 100); g.addColorStop(0, '#0a1a24'); g.addColorStop(1, '#04080c'); x.fillStyle = g; x.fillRect(0, 0, 88, 100);
+  x.strokeStyle = '#ffb44a'; x.lineWidth = 3; x.beginPath(); x.moveTo(44, 14); x.lineTo(70, 30); x.lineTo(70, 56); x.lineTo(44, 72); x.lineTo(18, 56); x.lineTo(18, 30); x.closePath(); x.stroke();
+  x.fillStyle = '#ffb44a'; x.font = 'bold 24px monospace'; x.textAlign = 'center'; x.fillText('DR', 44, 52);
+  x.font = 'bold 9px monospace'; x.fillText('HALCYON 2', 44, 90);
+});
+const FACES: Record<Who, [string, string]> = { dex: [dexImg, 'LT. DEX ROURKE · WINGMAN'], okafor: [okaforImg, 'CHIEF OKAFOR · HALCYON'], mira: [miraImg, 'LT. MIRA SADOW · KESTREL'], kroll: [krollImg, 'VASHTI KROLL · DIRECTORATE'], box: [boxImg, 'BLACK BOX · RAVEN SQUADRON'], sable: [sableImg, 'INTERCEPT · SABLE NET'] };
 
 export class Hud {
   /** 0.21.0: P1's frame code under the damage outline. */
@@ -58,11 +68,19 @@ export class Hud {
     x.putImageData(im, 0, 0); document.documentElement.style.setProperty('--noise', `url(${n.toDataURL()})`);
   }
   show(on: boolean) { this.root.classList.toggle('on', on); }
-  reset() { this.zoneImg = null; this.fogImg = null; this.radioQ = []; this.radioText = ''; this.radioWho = ''; audio.radio(false); $('radio').classList.remove('on'); for (const f of this.feed) f.el.remove(); this.feed = []; }
-  radio(who: Who, lines: string[]) { for (const l of lines) this.radioQ.push([who, l]); if (!this.radioText) this.nextLine(); }
+  reset() { audio.voiceStop(); this.zoneImg = null; this.fogImg = null; this.radioQ = []; this.radioText = ''; this.radioWho = ''; audio.radio(false); $('radio').classList.remove('on'); for (const f of this.feed) f.el.remove(); this.feed = []; }
+  radio(who: Who, lines: string[]) { for (const l of lines) { this.radioQ.push([who, l]); this.prefetch(who, l); } if (!this.radioText) this.nextLine(); }
+  /** 0.21.2: a battle-chatter line. Plays now if the radio is quiet; an urgent one (a warning) goes to the front of the queue; others are dropped. */
+  bark(who: Who, text: string, urgent: boolean): boolean {
+    if (!this.radioText) { this.radio(who, [text]); return true; }
+    if (!urgent || this.radioQ.length > 2) return false;
+    this.radioQ.unshift([who, text]); this.prefetch(who, text); if (this.radioWho !== who && this.radioT > 1.2 && this.radioWho !== 'kroll') this.radioT = Math.min(this.radioT, 0.9); return true;
+  }
+  private take(who: Who, l: string): [string, number] | null { const k = voiceKey(voiceOf(who, l, ST.boss.name), spoken(who, l)); const d = VOICE[k]; if (!d) ((window as any).__novox ??= []).push(who + ': ' + l); return d ? [k, d] : null; }
+  private prefetch(who: Who, l: string) { const t = this.take(who, l); if (t) audio.voicePrefetch(t[0]); }
   private nextLine() {
     const n = this.radioQ.shift();
-    if (!n) { if (this.radioText) audio.play('fizz', 0.35); this.radioText = ''; $('radio').classList.remove('on'); audio.radio(false); this.radioWho = ''; return; }
+    if (!n) { audio.voiceStop(); if (this.radioText) audio.play('fizz', 0.35); this.radioText = ''; $('radio').classList.remove('on'); audio.radio(false); this.radioWho = ''; return; }
     const [who, l] = n;
     if (this.radioWho && this.radioWho !== who) audio.radio(false); // 0.18.0: each speaker keys their own mic: click off, squelch on
     audio.radio(true); this.radioWho = who;
@@ -71,6 +89,7 @@ export class Hud {
     $('radio').className = 'on ' + who; void $('radio').offsetWidth; $('radio').classList.add('tvon'); $('radio').classList.toggle('jam', audio.interf > 0.3);
     audio.play('fizz', 0.25, 1.3);
     this.radioText = l; this.radioShown = 0; this.radioT = 2.4 + l.length * 0.045;
+    { const t = this.take(who, l); if (t && audio.voiceOn) { audio.voicePlay(t[0]); this.radioT = Math.max(t[1] + 0.45, 1.4 + l.length * 0.02); } else audio.voiceStop(); }
     audio.play('tick', 0.6, 0.7);
   }
   banner(text: string, sub = '') {
