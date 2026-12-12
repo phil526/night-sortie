@@ -11,13 +11,18 @@ import type { Game, Enemy } from './game';
 import { HERO, nightSky } from './game';
 import { Mech } from './render/mechs';
 import { Fx } from './render/fx';
-import { cine } from './render/models';
+import { cine, hangarSet } from './render/models';
+import { DeckCrew } from './crew';
+import { blob, glow as glowTex } from './render/textures';
 import type { Post } from './render/post';
 import { audio } from './audio/audio';
 
 const $ = (id: string) => document.getElementById(id)!;
 const ease = (k: number) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
-const T = { boot: 1.6, hangar: 6.4, eye: 6.9, wide: 8.0, launch: 10.6, pod: 12.3, blow: 14.6, land: 16.8, card: 19.6, end: 22.8 };
+// 0.20: an establishing shot of the deck before the eye close-up, umbilicals dropping, and a shot from outside the
+// carrier as the frame bursts out over the clouds; re-entry punches through a cloud deck with a plasma sheath
+const T = { boot: 1.6, hangar: 6.4, eye: 9.2, wide: 10.3, launch: 12.9, out: 14.5, pod: 16.6, blow: 18.9, land: 21.1, card: 23.9, end: 27.1 };
+const DOOR_Z = 58;
 const BOOT_LINES = ['AV-7 KESTREL  SYSTEM START', 'REACTOR ............ OK', 'FIRE CONTROL ....... OK', 'BEAM SABER ......... OK', 'THRUSTERS .......... OK', '<b>ALL GREEN</b>'];
 type Phase = 'black' | 'boot' | 'hangar' | 'pod' | 'land' | 'card' | 'done';
 
@@ -26,24 +31,26 @@ interface Flying { o: THREE.Object3D; v: THREE.Vector3; spin: THREE.Vector3 }
 export class Opening {
   t = 0; phase: Phase = 'black'; landed = false;
   private hs = new THREE.Scene(); private hfx: Fx; private hm: Mech; private shuttle: THREE.Object3D | null = null;
-  private crew: THREE.Object3D[] = []; private lls: { m: THREE.MeshBasicMaterial; z: number }[] = []; private redL: THREE.PointLight[] = [];
+  private crew: DeckCrew | null = null; private lls: { m: THREE.MeshBasicMaterial; z: number }[] = []; private redL: THREE.PointLight[] = [];
   private pod: THREE.Object3D | null = null; private podGlow: THREE.MeshBasicMaterial | null = null; private flying: Flying[] = [];
-  private podPos = new THREE.Vector3(); private podVel = new THREE.Vector3(); private fallFrom = new THREE.Vector3();
+  private shadow: THREE.Mesh | null = null; private podPos = new THREE.Vector3(); private podVel = new THREE.Vector3(); private fallFrom = new THREE.Vector3();
   private L = new THREE.Vector3(); private patrol: Enemy[] = []; private victim: Enemy | null = null;
   private slowT = 0; private cutDone = false; private subT = 0; private lastLine = -1; private said = new Set<string>();
   private camFrom = new THREE.Vector3(); private look = new THREE.Vector3(); private v = new THREE.Vector3();
+  private umb: { m: THREE.Mesh; top: THREE.Vector3; end: THREE.Vector3; vel: THREE.Vector3; off: THREE.Vector3; free: boolean }[] = [];
+  private outside: THREE.Group | null = null; private navL: THREE.MeshBasicMaterial[] = []; private sheath: THREE.Mesh | null = null; private exitV = new THREE.Vector3();
   constructor(private game: Game, private camera: THREE.PerspectiveCamera, private post: Post, private CAM: THREE.Vector3, env: THREE.Texture | null, private quality: 'high' | 'low', private lite: boolean, renderer: THREE.WebGLRenderer, private done: (landed: boolean) => void) {
     // ---- the launch deck
     const hs = this.hs; hs.background = nightSky(); hs.environment = env; hs.environmentIntensity = 0.12;
     hs.fog = new THREE.Fog(0x05060c, 40, 140);
     hs.add(new THREE.HemisphereLight(0x5a6a90, 0x141416, 0.9));
-    const hangar = cine('hangar');
+    const hangar = hangarSet() ?? cine('hangar');
     if (hangar) {
       hs.add(hangar);
       hangar.traverse(o => {
         const m = o as THREE.Mesh; if (!m.isMesh) return;
         if (/^ll[LR]\d/.test(m.name)) { const mat = new THREE.MeshBasicMaterial({ color: 0xff2010 }); m.material = mat; m.getWorldPosition(this.v); this.lls.push({ m: mat, z: this.v.z }); }
-        else if (/^lamp|^ctrl/.test(m.name)) m.material = new THREE.MeshBasicMaterial({ color: /^ctrl/.test(m.name) ? 0x60ffb0 : 0xfff0d8 });
+        else if (/^lamp|^ctrl|^bcn/.test(m.name)) m.material = new THREE.MeshBasicMaterial({ color: /^ctrl/.test(m.name) ? 0x60ffb0 : /^bcn/.test(m.name) ? 0xffa020 : 0xfff0d8, fog: false });
       });
     } else {
       // fallback deck if the set failed to load
@@ -60,17 +67,23 @@ export class Opening {
       const spot = new THREE.SpotLight(0xcfe0ff, 260, 40, 0.42, 0.6, 1.4); spot.position.set(3, 12, 10); spot.target.position.set(0, 2, 2); hs.add(spot, spot.target);
     }
     this.shuttle = cine('shuttle'); if (this.shuttle) { this.shuttle.position.set(0, 0, 2); hs.add(this.shuttle); }
-    for (const [name, x, z, ry] of [['crewA', -4.2, 7, 0.5], ['crewB', 4.6, 10, -0.8], ['crewA', 5.2, 4, -1.9]] as const) {
-      const c = cine(name); if (!c) continue; c.position.set(x, 0, z); c.rotation.y = ry; hs.add(c); this.crew.push(c);
-      c.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && /wand/.test(m.name)) m.material = new THREE.MeshBasicMaterial({ color: 0xff9a30 }); });
-    }
+    // 0.20: the deck crew (realistic people): marshaller waving it on, mechanic on the tower, officer, crew crossing
+    this.crew = new DeckCrew(hs, [
+      { name: 'crewMarshal', x: -3.4, y: 0, z: 9.5, face: [0, 4], clip: 'work' },
+      { name: 'crewMech', x: 4.3, y: 3.05, z: 1.2, face: [1.5, 2], clip: 'work' },
+      { name: 'crewOfficer', x: -5.8, y: 0, z: 0.5, face: [0, 3], clip: 'work' },
+      { name: 'crewMech', x: 5.6, y: 0, z: 6.5, face: [0, 3], clip: 'idle' },
+    ], lite ? [] : [{ name: 'crewOfficer', from: [-8.6, 14], to: [-8.6, 30], speed: 1.2 }]);
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(7, 8), new THREE.MeshBasicMaterial({ map: blob(), color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.03, 2); hs.add(shadow); this.shadow = shadow;
     this.hm = new Mech('kestrel', HERO); this.hm.root.position.set(0, 0.45, 2); hs.add(this.hm.root);
+    this.makeUmbilicals(); this.makeOutside();
     this.hfx = new Fx(hs, lite ? 'low' : quality); this.hfx.setScale(game.fx.boom.mat.uniforms.uScale.value);
     // ---- the drop site and the patrol waiting on it
     this.L.set(game.p.x, 0, game.p.z);
     // ---- the overlay
     ($('opEyes') as HTMLImageElement).src = eyesImg; ($('opFace') as HTMLImageElement).src = faceImg;
-    $('opening').className = 'on'; $('opBoot').innerHTML = ''; $('opSub').textContent = '';
+    $('opening').className = 'on'; $('opBoot').innerHTML = ''; $('opSub').textContent = ''; bootFrame(0);
     $('cine').classList.add('on'); $('cinetext').innerHTML = '';
     this.makePod();
     // compile every shader now, while the screen is still black, instead of stalling at each cut
@@ -114,7 +127,7 @@ export class Opening {
       ($('opEyes') as HTMLElement).style.transform = `scale(${1.04 + k * 0.1})`;
       // the screens wake one line at a time, with a flicker
       const n = Math.min(BOOT_LINES.length, Math.floor((t - T.boot - 0.4) / 0.62) + 1);
-      if (n !== this.lastLine && n > 0) { this.lastLine = n; $('opBoot').innerHTML = BOOT_LINES.slice(0, n).map(l => `<div>${l}</div>`).join(''); audio.play(n === BOOT_LINES.length ? 'rare' : 'tick', n === BOOT_LINES.length ? 0.6 : 0.5, 1.3); }
+      if (n !== this.lastLine && n > 0) { this.lastLine = n; $('opBoot').innerHTML = BOOT_LINES.slice(0, n).map(l => `<div>${l}</div>`).join(''); bootFrame(n); audio.play(n === BOOT_LINES.length ? 'rare' : 'tick', n === BOOT_LINES.length ? 0.6 : 0.5, 1.3); }
       $('opBoot').style.opacity = String(0.75 + Math.random() * 0.25);
       if (t > T.boot + 1.2) this.sub('m0', 'MIRA', 'Kestrel, all green. Ready when you are, Halcyon.');
       this.renderBlack(); return true;
@@ -135,14 +148,17 @@ export class Opening {
   private updateHangar(dt: number, t: number) {
     const m = this.hm, cam = this.camera, sh = this.shuttle;
     if (this.phase !== 'hangar') {
-      this.phase = 'hangar'; $('opEyes').classList.remove('on'); $('opBoot').innerHTML = ''; this.flash(0.9);
+      this.phase = 'hangar'; $('opEyes').classList.remove('on'); $('opBoot').innerHTML = ''; bootFrame(-1); this.flash(0.9);
       cam.near = 0.3; cam.updateProjectionMatrix(); audio.play('door', 0.6, 0.8); audio.song('title');
     }
     this.hfx.begin();
     // the launch: the shuttle runs the rail with the frame crouched on it
-    const lt = Math.max(0, t - T.launch), z = 2 + 0.5 * 46 * lt * lt;
-    if (sh) sh.position.z = z;
-    m.root.position.set(0, 0.45, z);
+    const lt = Math.max(0, t - T.launch), ot = Math.max(0, t - T.out);
+    // the shuttle runs to the end of the rail; past the bay door the frame flies free, climbing away over the clouds
+    const z = ot > 0 ? DOOR_Z + 4 + 73 * ot - 9 * ot * ot : 2 + 0.5 * 46 * lt * lt;
+    if (sh) sh.position.z = Math.min(z, DOOR_Z + 2);
+    m.root.position.set(0, 0.45 + (ot > 0 ? ot * ot * 9 + ot * 3 : 0), z);
+    if (ot > 0) { m.root.rotation.x = -Math.min(0.5, ot * 0.6); }
     m.crouch = t > T.launch - 0.8 ? 1 : 0;
     // the pilot's in: the cockpit hatch swings shut just before the eyes light
     if (this.once('hatchOpen')) m.setHatch(1, true);
@@ -157,15 +173,26 @@ export class Opening {
     const head = this.v.clone();
     if (eyesOn && this.once('eye')) {
       audio.play('lock', 0.8, 0.7); audio.play('zap', 0.4, 0.6);
-      this.hfx.cross.emit(head.x, head.y + 0.1, head.z + 0.5, 0, 0, 0, 0.5, 6, 10, 0xd8ffe0, 0x60ff90, 1, 0, 0, 0);
-      this.hfx.glow.emit(head.x, head.y + 0.1, head.z + 0.5, 0, 0, 0, 0.4, 2.2, 4, 0xffffff, 0x7dff9a, 1);
+      this.hfx.cross.emit(head.x, head.y + 0.1, head.z + 0.5, 0, 0, 0, 0.45, 2.6, 4.5, 0xb8ffc8, 0x40d070, 0.9, 0, 0, 0);
+      this.hfx.glow.emit(head.x, head.y + 0.1, head.z + 0.5, 0, 0, 0, 0.4, 1.3, 2.2, 0xd8ffe0, 0x50d080, 0.8);
       this.hfx.flashLight(head.x, head.y, head.z + 1.5, 0x7dff9a, 20, 0.6);
     }
     // crew wave it on; the launch lights go green down the deck, near to far
-    for (const c of this.crew) for (const a of c.children) if (/arm/.test(a.name)) a.rotation.x = Math.PI * 0.85 + Math.sin(t * 7 + (a.name.endsWith('L') ? 0 : 1.4)) * 0.5;
+    this.crew?.update(dt);
+    if (this.shadow) { this.shadow.position.z = z; this.shadow.visible = ot <= 0; }
+    this.updateUmbilicals(dt, t);
+    // establishing shot: the mechanic on the tower still welding, steam off the deck vents
+    if (t < T.eye) {
+      if (Math.random() < (this.lite ? 0.35 : 0.8)) { const wx = 2.5, wy = 4.6, wz = 1.6; this.hfx.glow.emit(wx, wy, wz, (Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.2) * 3, 0.5, 0.18, 0.05, 0xfff4c0, 0xff8020, 1, 1, -12); if (!this.lite && Math.random() < 0.3) this.hfx.flashLight(wx, wy, wz, 0x9fd8ff, 14, 0.06); }
+      if (Math.random() < (this.lite ? 0.12 : 0.3)) for (const sx of [-1, 1]) this.hfx.cel.emit(sx * 4.2, 0.2, 13 + Math.random() * 6, 0, 1.6, 0, 2.2, 1.2, 3.4, 0xc8ccd4, 0x6a6e78, 0.45, 0.6, 0.15);
+    }
+    // the clouds and the carrier's outside appear once the frame clears the bay
+    if (this.outside) this.outside.visible = t > T.launch + 1.1;
+    for (const n of this.navL) n.color.setHex(Math.sin(t * 6) > 0.4 ? 0xff3020 : 0x300806);
     const greenUpTo = t < T.wide + 0.4 ? -1 : 6 + (t - T.wide - 0.4) * 22;
     for (const l of this.lls) l.m.color.setHex(l.z <= greenUpTo ? 0x30ff70 : (Math.sin(t * 9) > 0 ? 0xff2010 : 0x601008));
     for (const l of this.redL) l.color.setHex(greenUpTo > 30 ? 0x30ff70 : 0xff2010);
+    this.crew?.setWands(greenUpTo > 6 ? 0x40ff80 : 0xff9a30);
     if (t > T.wide + 0.3) this.sub('o0', 'CHIEF OKAFOR', 'Catapult is hot. Deck crew clear. Kestrel, you are go.');
     if (t > T.launch - 0.9 && this.once('launchcall')) { this.sub('o1', 'CHIEF OKAFOR', 'Kestrel, LAUNCH!'); audio.play('catapult', 1); }
     if (lt > 0) {
@@ -176,23 +203,93 @@ export class Opening {
       if (this.once('launchboom')) { this.hfx.flashLight(0, 2, z, 0x9fd8ff, 30, 0.5); }
     }
     // cameras: the eye close-up, the wide deck, the chase out of the bay
-    if (t < T.wide) {
-      const k = ease((t - T.hangar) / (T.wide - T.hangar));
+    if (t < T.eye - 0.5) {
+      // crane down over the deck: crew at work, the frame on the catapult
+      const k = ease((t - T.hangar) / (T.eye - 0.5 - T.hangar));
+      cam.position.set(-7.5 + k * 3.2, 10.5 - k * 5.6, 24 - k * 9);
+      cam.lookAt(0.6 * k, 2.6 + k * 0.4, 2 + (1 - k) * 4);
+    } else if (t < T.wide) {
+      const k = ease((t - T.eye + 0.5) / (T.wide - T.eye + 0.5));
       cam.position.set(head.x + 1.6 - k * 0.8, head.y - 0.3 - k * 0.2, head.z + 5.6 - k * 1.4);
       cam.lookAt(head.x, head.y + 0.05, head.z);
     } else if (lt <= 0) {
       const k = ease((t - T.wide) / (T.launch - T.wide));
       cam.position.set(7.5 - k * 2, 2.0 + k * 0.6, 15 - k * 2);
       cam.lookAt(0, 2.6, 3 + k * 2);
-    } else {
+    } else if (ot <= 0) {
       cam.position.set(2.2, 2.4 + lt * 0.8, z - 8 - lt * 4);
       cam.lookAt(0, 2.8, z + 10);
+    } else {
+      // outside: off the carrier's quarter as the frame bursts out of the bay, then panning after it over the clouds
+      const k = ease(Math.min(1, ot / (T.pod - T.out))), mp = m.root.position;
+      cam.position.set(-15 + k * 3, 4 + k * 4, DOOR_Z + 44 + k * 10);
+      this.look.set(0, 5, DOOR_Z + 2).lerp(mp, ease(Math.min(1, Math.max(0, (mp.z - DOOR_Z - 6) / 34))));
+      cam.lookAt(this.look);
     }
-    if (lt > 0) { const s = 0.12 * Math.min(1, lt * 2); cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; }
+    if (ot > 0 && this.once('outboom')) { audio.play('flyby', 1, 0.8); audio.play('boostOn', 0.8, 0.7); this.sub('m3', 'MIRA', 'Clear of the Halcyon. Starting the drop.'); }
+    if (ot > 0) for (const f of m.flames) { f.getWorldPosition(this.v); this.hfx.thrust(this.v.x, this.v.y, this.v.z, 0, -6, -10, -1, 1); }
+    if (lt > 0 && ot <= 0) { const s = 0.12 * Math.min(1, lt * 2); cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; }
+    (this.hs.fog as THREE.Fog).far = ot > 0 ? 900 : 140; (this.hs.fog as THREE.Fog).near = ot > 0 ? 200 : 40;
     this.hfx.update(dt); this.hfx.end(dt);
     this.hfx.cam.copy(cam.position); this.post.fx = this.hfx;
     if (t > T.pod - 0.15 && this.once('cut')) this.flash(1);
     this.post.render(this.hs, cam, t);
+  }
+
+  /** Three umbilical cables from the tower walkways into the frame's back; they let go just before the launch. */
+  private makeUmbilicals() {
+    const mat = new THREE.MeshLambertMaterial({ color: 0x1c1e22 });
+    const geo = new THREE.CylinderGeometry(0.07, 0.07, 1, 6); geo.translate(0, 0.5, 0); geo.rotateX(Math.PI / 2);
+    const plug = new THREE.CylinderGeometry(0.13, 0.13, 0.3, 8); plug.rotateX(Math.PI / 2); plug.translate(0, 0, 0.98);
+    const pm = new THREE.MeshLambertMaterial({ color: 0xd0a020 });
+    for (const [tx, ty, tz, ox, oy, oz] of [[5.6, 6.6, 1.8, 0.35, 4.3, 1.2], [5.6, 4.0, 0.6, 0.55, 3.4, 1.0], [-5.6, 5.4, 1.2, -0.4, 4.0, 1.1]] as const) {
+      const m = new THREE.Mesh(geo, mat); const pl = new THREE.Mesh(plug, pm); pl.scale.set(1, 1, 1); m.add(pl); this.hs.add(m);
+      this.umb.push({ m, top: new THREE.Vector3(tx, ty, tz), end: new THREE.Vector3(), vel: new THREE.Vector3(), off: new THREE.Vector3(ox, oy, oz), free: false });
+    }
+  }
+  private updateUmbilicals(dt: number, t: number) {
+    const mp = this.hm.root.position;
+    for (const [i, u] of this.umb.entries()) {
+      const rel = T.wide + 0.9 + i * 0.18;
+      if (!u.free) {
+        u.end.set(mp.x + u.off.x, mp.y - 0.45 + u.off.y, mp.z + u.off.z - 2 + 0.0);
+        if (t > rel) { u.free = true; u.vel.set(Math.sign(u.top.x) * 2.5, 2, -1); audio.play('clank', 0.5, 1.3); this.hfx.glow.emit(u.end.x, u.end.y, u.end.z, 0, 1, 0, 0.3, 0.8, 0.2, 0xffffff, 0x80c0ff, 1); for (let k = 0; k < 6; k++) this.hfx.glow.emit(u.end.x, u.end.y, u.end.z, (Math.random() - 0.5) * 6, Math.random() * 4, (Math.random() - 0.5) * 6, 0.4, 0.15, 0.05, 0xfff0c0, 0xff8020, 1, 1, -12); }
+      } else {
+        // swing back toward the tower and drop
+        u.vel.y -= 16 * dt; u.vel.x += (u.top.x - u.end.x) * 3 * dt; u.end.addScaledVector(u.vel, dt);
+        if (u.end.y < 0.3) { u.end.y = 0.3; u.vel.y = Math.abs(u.vel.y) * 0.25; u.vel.x *= 0.6; }
+      }
+      const d = this.v.subVectors(u.end, u.top), len = d.length();
+      u.m.position.copy(u.top); u.m.scale.set(1, 1, len); u.m.lookAt(u.end);
+      (u.m.children[0] as THREE.Mesh).scale.set(1, 1, 1 / Math.max(0.01, len)); (u.m.children[0] as THREE.Mesh).position.z = 0;
+    }
+  }
+  /** The carrier's stern round the bay door, nav lights, and a moonlit cloud deck far below. */
+  private makeOutside() {
+    const g = new THREE.Group(); g.visible = false; this.hs.add(g); this.outside = g;
+    const plate = sternTex();
+    const hull = new THREE.MeshLambertMaterial({ color: 0x8a90a0, emissive: 0x6a7080, map: plate, emissiveMap: plate });
+    const hullD = new THREE.MeshLambertMaterial({ color: 0x3a3f4c, emissive: 0x06070a });
+    const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material = hull) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
+    // stern face with the door cut out (door about 22 wide, 13 high)
+    box(60, 14, 3, 0, 20.5, DOOR_Z + 1.6); box(60, 8, 3, 0, -4.2, DOOR_Z + 1.6, hullD);
+    box(19, 13.5, 3, -20.5, 6.6, DOOR_Z + 1.6); box(19, 13.5, 3, 20.5, 6.6, DOOR_Z + 1.6);
+    // flanks, keel and engine pods for the silhouette
+    box(4, 30, 70, -31, 8, DOOR_Z - 34, hullD); box(4, 30, 70, 31, 8, DOOR_Z - 34, hullD); box(60, 4, 70, 0, -8, DOOR_Z - 34, hullD);
+    for (const sx of [-1, 1]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(5, 6, 26, 12).rotateX(Math.PI / 2), hull); pod.position.set(sx * 38, -2, DOOR_Z - 8); g.add(pod);
+      const core = new THREE.Mesh(new THREE.CircleGeometry(3.6, 16), new THREE.MeshBasicMaterial({ color: 0x2a4a80, fog: false })); core.position.set(sx * 38, -2, DOOR_Z + 5.1); g.add(core);
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshBasicMaterial({ map: glowTex(), color: 0x7ab8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); glow.position.set(sx * 38, -2, DOOR_Z + 5.3); g.add(glow);
+      for (const y of [27, -8]) { const nm = new THREE.MeshBasicMaterial({ color: 0xff3020, fog: false }); const n = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 4), nm); n.position.set(sx * 29, y, DOOR_Z + 3.3); g.add(n); this.navL.push(nm); }
+    }
+    // door edge stripes
+    for (const sx of [-1, 1]) box(0.6, 13, 0.4, sx * 11.2, 6.5, DOOR_Z + 3.2, new THREE.MeshBasicMaterial({ color: 0xc8a020 }));
+    // cloud deck, moonlit, far below
+    const cl = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshBasicMaterial({ map: cloudTex(), color: 0x8a98c0, fog: false, transparent: true, depthWrite: false }));
+    cl.rotation.x = -Math.PI / 2; cl.position.set(0, -34, DOOR_Z + 300); g.add(cl);
+    const cl2 = cl.clone(); cl2.material = (cl.material as THREE.MeshBasicMaterial).clone(); (cl2.material as THREE.MeshBasicMaterial).color.setHex(0x5a6890); (cl2.material as THREE.MeshBasicMaterial).opacity = 0.8; cl2.position.y = -70; cl2.rotation.z = 0.7; cl2.scale.setScalar(1.4); g.add(cl2);
+    const moon = new THREE.Mesh(new THREE.CircleGeometry(18, 24), new THREE.MeshBasicMaterial({ color: 0xf2ecd8, fog: false })); moon.position.set(-140, 90, DOOR_Z + 500); moon.lookAt(0, 0, DOOR_Z); g.add(moon);
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(130, 130), new THREE.MeshBasicMaterial({ map: glowTex(), color: 0x8090c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); halo.position.copy(moon.position).add(new THREE.Vector3(0, 0, 1)); halo.lookAt(0, 0, DOOR_Z); g.add(halo);
   }
 
   private startPod() {
@@ -206,6 +303,11 @@ export class Opening {
     // park the (hidden) Kestrel behind the drop site until it lands
     p.x = L.x; p.z = L.z + 46; p.vx = p.vz = 0;
     if (this.pod) this.pod.visible = true;
+    if (!this.sheath) {
+      const sg = new THREE.ConeGeometry(4.2, 11, 14, 1, true); sg.translate(0, 3.5, 0);
+      this.sheath = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0xff7a30, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, map: glowTex() }));
+      g.scene.add(this.sheath);
+    }
     this.podPos.set(L.x + 46, 150, L.z - 70); this.podVel.set(-26, -44, 38).multiplyScalar(0.95);
     audio.play('surge', 0.8, 0.6); audio.song('zone');
     this.sub('o2', 'CHIEF OKAFOR', 'Re-entry looks good. Shell separation on my mark.');
@@ -226,6 +328,14 @@ export class Opening {
         this.pod.rotateY(t * 0.6);
       }
       if (this.podGlow) this.podGlow.opacity = 0.7 + Math.random() * 0.3;
+      const pk0 = (t - T.pod) / (T.blow - T.pod);
+      if (this.sheath && this.pod) { this.sheath.visible = pk0 < 0.75; this.sheath.position.copy(this.podPos); this.sheath.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), this.podVel.clone().normalize()); const sm = this.sheath.material as THREE.MeshBasicMaterial; sm.opacity = (0.35 + Math.random() * 0.2) * Math.max(0, 1 - pk0 / 0.75); this.sheath.scale.setScalar(1 + Math.random() * 0.08); }
+      // punching down through a cloud deck: a ring of cloud thrown out round the pod
+      if (pk0 > 0.42 && this.once('cloudpunch')) {
+        const nC = this.lite ? 10 : 22;
+        for (let i = 0; i < nC; i++) { const a = (i / nC) * 6.28; g.fx.cel.emit(this.podPos.x + Math.sin(a) * 4, this.podPos.y, this.podPos.z + Math.cos(a) * 4, Math.sin(a) * 26, (Math.random() - 0.5) * 6, Math.cos(a) * 26, 2.4 + Math.random(), 7, 14, 0xe8ecf4, 0x8890a8, 0.85, 0.4, 0); }
+        g.fx.shockwave(this.podPos.x, this.podPos.y, this.podPos.z, 2.2); audio.play('thunder', 0.6, 1.2); this.flash(0.25);
+      }
       const dir = this.podVel.clone().normalize(), hx = this.podPos.x + dir.x * 0.3, hy = this.podPos.y + dir.y * 0.3, hz = this.podPos.z + dir.z * 0.3;
       for (let i = 0; i < (this.lite ? 1 : 3); i++) g.fx.fire.emit(hx + (Math.random() - 0.5) * 3, hy + (Math.random() - 0.5) * 2, hz + (Math.random() - 0.5) * 3, -this.podVel.x * 0.35, -this.podVel.y * 0.35, -this.podVel.z * 0.35, 0.35 + Math.random() * 0.2, 3, 1.2, 0xfff0a0, 0xd03010, 1, 1.5, 0);
       g.fx.glow.emit(hx, hy, hz, 0, 0, 0, 0.1, 9, 6, 0xffb060, 0xff4010, 0.8);
@@ -279,6 +389,7 @@ export class Opening {
       }
       this.pod.visible = false;
     }
+    if (this.sheath) this.sheath.visible = false;
     this.sub('m1', 'MIRA', 'Shell away. Kestrel going in.');
   }
 
@@ -291,6 +402,11 @@ export class Opening {
     audio.play('thud'); audio.play('boom', 0.7, 1.1); g.shake = 1; this.post.flash = 0.6;
     const nd = this.lite ? 14 : 28; for (let i = 0; i < nd; i++) { const a = (i / nd) * 6.28; g.fx.dust(L.x + Math.sin(a) * 1.5, L.z + Math.cos(a) * 1.5, Math.sin(a) * 18, Math.cos(a) * 18, 2); }
     g.fx.shockwave(L.x, 0.5, L.z, 1.2); g.fx.shock.push({ x: L.x, z: L.z, t: 0, max: 0.6, r: 14 });
+    // 0.20: rocks and grit thrown up, a slow dust wall rolling out, sparks off the feet
+    const nr = this.lite ? 10 : 24;
+    for (let i = 0; i < nr; i++) { const a = Math.random() * 6.28, sp = 6 + Math.random() * 10; g.fx.cel.emit(L.x + Math.sin(a), 0.4, L.z + Math.cos(a), Math.sin(a) * sp, 8 + Math.random() * 10, Math.cos(a) * sp, 0.9 + Math.random() * 0.6, 0.35, 0.25, 0x5a4a3c, 0x2a221c, 1, 1, -22); }
+    for (let i = 0; i < (this.lite ? 8 : 18); i++) { const a = (i / 18) * 6.28; g.fx.cel.emit(L.x + Math.sin(a) * 3, 0.6, L.z + Math.cos(a) * 3, Math.sin(a) * 6, 0.6, Math.cos(a) * 6, 2.6 + Math.random(), 3, 7, 0xb8a890, 0x6a5e50, 0.6, 0.5, 0.05); }
+    for (let i = 0; i < (this.lite ? 6 : 14); i++) g.fx.glow.emit(L.x + (Math.random() - 0.5) * 2, 0.3, L.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 14, 3 + Math.random() * 6, (Math.random() - 0.5) * 14, 0.5, 0.2, 0.05, 0xfff0c0, 0xff7020, 1, 1, -18);
     // the GRAUL under the feet is crushed flat
     const v = this.victim;
     if (v && !v.dead) { g.damage(v, 1e7); const r = v.mech?.root; if (r) { r.scale.y *= 0.42; r.rotation.z = 0.25; } }
@@ -345,7 +461,7 @@ export class Opening {
     if (this.phase === 'done') return;
     const g = this.game, p = g.p;
     this.phase = 'done';
-    $('opening').className = ''; $('opEyes').classList.remove('on'); $('opCard').classList.remove('on'); $('opSub').classList.remove('show'); $('opBoot').innerHTML = '';
+    bootFrame(-1); $('opening').className = ''; $('opEyes').classList.remove('on'); $('opCard').classList.remove('on'); $('opSub').classList.remove('show'); $('opBoot').innerHTML = '';
     $('cinetext').innerHTML = ''; $('cinetext').style.opacity = '1';
     this.post.mat.uniforms.uPaint.value = 0; this.post.mat.uniforms.uInk.value = 0; this.post.fx = g.fx;
     this.camera.near = 4; this.camera.updateProjectionMatrix();
@@ -360,3 +476,50 @@ export class Opening {
 }
 
 const NONE = { mx: 0, mz: 0, ax: 0, az: 0, aimed: false, fire: false, boost: false, missile: false, saber: false, repair: false, reload: false, map: false, strike: false, hop: false, special: false };
+
+/** 0.20: the boot screen draws the frame and lights each system as its line comes up. n = lines shown, -1 = hide. */
+function bootFrame(n: number) {
+  let el = document.getElementById('opFrame');
+  if (n < 0) { el?.classList.remove('on'); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'opFrame'; $('opening').appendChild(el); }
+  const on = (k: number) => (n > k ? 'on' : '');
+  el.innerHTML = `<svg viewBox="0 0 200 260"><g class="${on(5)}" id="fAll">
+    <path class="${on(1)}" d="M70 70 L130 70 L140 130 L60 130 Z M85 130 L115 130 L112 150 L88 150 Z"/>
+    <path class="${on(0)}" d="M88 40 L112 40 L116 66 L84 66 Z M94 52 L106 52"/>
+    <path class="${on(2)}" d="M60 72 L40 78 L32 130 L44 160 L52 158 L46 128 L58 96 M140 72 L160 78 L168 130 L176 172 L168 176 L156 130 L142 96 M168 150 L196 150"/>
+    <path class="${on(3)}" d="M40 150 L20 212 M44 162 L24 220"/>
+    <path class="${on(4)}" d="M88 150 L76 200 L70 248 L90 248 L94 200 L100 160 L106 200 L110 248 L130 248 L124 200 L112 150 M66 110 L52 104 L54 124 M134 110 L148 104 L146 124"/>
+  </g></svg><div class="fl">AV-7 KESTREL · FRAME CHECK</div>`;
+  el.classList.add('on');
+}
+let _cloud: THREE.Texture | null = null;
+/** A soft cloud-deck texture from a few octaves of value noise (made once). */
+function cloudTex(): THREE.Texture {
+  if (_cloud) return _cloud;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d')!, img = x.createImageData(S, S);
+  const R = (i: number, j: number) => { const h = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return h - Math.floor(h); };
+  const N = (u: number, v: number, p: number) => { const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j, a = R(i % p, j % p), b = R((i + 1) % p, j % p), cc = R(i % p, (j + 1) % p), d = R((i + 1) % p, (j + 1) % p), su = fu * fu * (3 - 2 * fu), sv = fv * fv * (3 - 2 * fv); return a + (b - a) * su + (cc - a) * sv + (a - b - cc + d) * su * sv; };
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    let v = 0, amp = 0.5, f = 4; for (let o = 0; o < 5; o++) { v += N(i / S * f, j / S * f, f) * amp; amp *= 0.5; f *= 2; }
+    const k = Math.max(0, Math.min(1, (v - 0.38) * 2.4)), q = (j * S + i) * 4;
+    img.data[q] = img.data[q + 1] = img.data[q + 2] = 150 + k * 105; img.data[q + 3] = k * 235;
+  }
+  x.putImageData(img, 0, 0);
+  _cloud = new THREE.CanvasTexture(c); _cloud.wrapS = _cloud.wrapT = THREE.RepeatWrapping; _cloud.repeat.set(6, 6); _cloud.colorSpace = THREE.SRGBColorSpace;
+  return _cloud;
+}
+
+let _stern: THREE.Texture | null = null;
+/** Hull plating for the carrier's outside: panel seams, rows of lit ports, a hazard band. */
+function sternTex(): THREE.Texture {
+  if (_stern) return _stern;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d')!;
+  x.fillStyle = '#5a5f6a'; x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${0.04 + Math.random() * 0.06})`; x.fillRect(Math.random() * S, Math.random() * S, 20 + Math.random() * 70, 10 + Math.random() * 40); }
+  x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 1.5;
+  for (let y = 0; y <= S; y += 32) { x.beginPath(); x.moveTo(0, y); x.lineTo(S, y); x.stroke(); }
+  for (let y = 0; y < S; y += 32) for (let xx = (y / 32) % 2 ? 24 : 0; xx < S; xx += 48) { x.beginPath(); x.moveTo(xx, y); x.lineTo(xx, y + 32); x.stroke(); }
+  for (let y = 12; y < S; y += 64) for (let xx = 6; xx < S; xx += 12) if (Math.random() < 0.55) { x.fillStyle = Math.random() < 0.85 ? '#ffe6a8' : '#9fd8ff'; x.fillRect(xx, y, 5, 3); }
+  _stern = new THREE.CanvasTexture(c); _stern.wrapS = _stern.wrapT = THREE.RepeatWrapping; _stern.repeat.set(3, 1); _stern.colorSpace = THREE.SRGBColorSpace;
+  return _stern;
+}

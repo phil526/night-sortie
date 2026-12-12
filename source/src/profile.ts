@@ -5,6 +5,7 @@ import type { Part, Slot, Stat, Grade } from './loot';
 import { describe, GRADE_COL, GRADE_NAME } from './loot';
 import type { Sub } from './arms';
 import type { Game } from './game';
+import { applyKit, type KitFit } from './render/kit';
 
 export const SLOTS: Slot[] = ['RIFLE', 'MISSILES', 'SABER', 'ARMOUR', 'THRUSTERS'];
 export const STASH_MAX = 40;
@@ -96,6 +97,13 @@ export function applyProfile(g: Game, pr: Profile) {
   g.scrap = pr.scrap;
   g.prof = pr;
   if (pr.startSub) g.arms.equip(pr.startSub);
+  g.kit = kitFit(pr); applyKit(p.mech, g.kit);
+}
+/** 0.20.0: what the fitted parts put on the Kestrel's frame (grade, tune steps, name). */
+export function kitFit(pr: Profile): KitFit {
+  const f: KitFit = {};
+  for (const s of SLOTS) { const k = fitted(pr, s); if (k) f[s] = { grade: k.grade, tune: k.tune, name: k.name }; }
+  return f;
 }
 /** Copy a sortie's progress back into the profile (called on every pick-up, level-up and screen change). */
 export function syncProfile(g: Game, pr: Profile) {

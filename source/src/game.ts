@@ -19,7 +19,8 @@ export const HERO = 1.3;
 import { Immerse } from './immerse';
 import { Arms, SUB_INFO, type Sub } from './arms';
 import { type Part, type Slot, type Stat, type Grade, type Mod, rollPart, eliteName, MODS, MOD_TEXT, GRADE_HEX, GRADE_COL } from './loot';
-import { type Profile, keep, scrapValue, LEVEL_MAX } from './profile';
+import { type Profile, keep, scrapValue, LEVEL_MAX, kitFit } from './profile';
+import { applyKit, type KitFit } from './render/kit';
 
 export type Kind = 'grunt' | 'drone' | 'crawler' | 'elite' | 'boss' | 'crate' | 'gen';
 export interface Enemy {
@@ -105,6 +106,7 @@ export class Game {
   level!: Level; imm!: Immerse; arms!: Arms;
   /** 0.15.0: the pilot's lasting profile (level, scrap, hangar). Parts found go into its stash. */
   prof: Profile | null = null;
+  kit: KitFit | null = null;
   weather: Weather;
   constructor(public ev: Events, public quality: 'high' | 'low', public hard = false, public pilotLv = 1) {
     const sc = this.scene;
@@ -903,7 +905,7 @@ export class Game {
       if (better || part.grade >= 1) {
         const before = pr.scrap, k = keep(pr, part); this.scrap += pr.scrap - before; pr.scrap = before;
         if (k) {
-          if (better) { pr.fit[part.slot] = k.id; p.parts[part.slot] = part; p.recalc(); }
+          if (better) { pr.fit[part.slot] = k.id; p.parts[part.slot] = part; p.recalc(); this.kit = kitFit(pr); applyKit(p.mech, this.kit); }
           audio.play(part.grade >= 2 ? 'rare' : better ? 'pickup' : 'clank', better ? 1 : 0.6);
           this.ev.pickup(part.name.toUpperCase(), better ? `${part.slot} FITTED · KEPT IN THE HANGAR` : 'SENT TO THE HANGAR', col);
           this.ev.persist?.(); return;
@@ -1128,7 +1130,7 @@ export class Game {
   respawn() {
     const p = this.p, W = this.world;
     this.scene.remove(p.mech.root);
-    p.mech = new Mech('kestrel', HERO); this.scene.add(p.mech.root); this.dropGhosts();
+    p.mech = new Mech('kestrel', HERO); if (this.kit) applyKit(p.mech, this.kit); this.scene.add(p.mech.root); this.dropGhosts();
     const at = this.checkpoint ? W.waypoint : W.start;
     p.x = at.x; p.z = at.z + 2; p.y = 0; p.vy = 0; p.air = false; p.flipT = 0; p.dodgeT = 0; p.mech.tilt = 0; p.vx = p.vz = 0; p.dead = false; p.ap = p.maxAp; p.repairs = 3; p.boost = p.boostCap; p.overheat = 0; p.inv = 2;
     p.mag = p.magMax; p.reserve = Math.max(p.reserve, 540); p.missiles = Math.max(p.missiles, 24); p.lock = null; p.lungeT = 0; p.reloadT = 0;
