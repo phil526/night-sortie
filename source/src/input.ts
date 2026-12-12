@@ -5,7 +5,9 @@ import { defaultKeys, defaultPad, RESERVED_KEYS, RESERVED_PAD, type KeyBinds, ty
 
 export interface PlayerInput { mx: number; mz: number; ax: number; az: number; fire: boolean; boost: boolean; missile: boolean; saber: boolean; repair: boolean; reload: boolean; map: boolean; aimed: boolean; strike: boolean; hop: boolean; special: boolean;
   /** 0.24.0 third-person controls: crosshair elevation (set by main), zoom held, lock pressed, target switch (-1 left, +1 right). */
-  pitch?: number; zoom?: boolean; lockTap?: boolean; flick?: number }
+  pitch?: number; zoom?: boolean; lockTap?: boolean; flick?: number;
+  /** 0.26.1: the exact world point under the crosshair (rounds fly from the muzzle to it). */
+  aimPt?: [number, number, number] }
 export interface MenuInput { dx: number; dy: number; confirm: boolean; back: boolean; pause: boolean }
 
 const DEAD = 0.22;

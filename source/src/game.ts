@@ -410,8 +410,9 @@ export class Game {
     // facing: the legs follow travel; dodging or gliding, they stay square to the aim; standing still, they turn to the aim
     let want = sp > 2 ? Math.atan2(p.vx, p.vz) : (Math.abs(angDiff(p.aimYaw, p.yaw)) > 1.2 ? p.aimYaw : p.yaw);
     if (p.dodgeT > 0 || (p.boosting && ml < 0.05 && sp > 2 && p.flipT <= 0)) want = p.aimYaw;
+    if (box && p.lungeT <= 0) want = p.aimYaw; // 0.26.1: third person, the frame always squares up to the crosshair (strafes)
     if (p.flipT > 0) want = p.flipTo;
-    const tr = p.flipT > 0 ? 15 : p.dodgeT > 0 ? 14 : p.boosting ? 6 : 9;
+    const tr = p.flipT > 0 ? 15 : p.dodgeT > 0 ? 14 : box ? 14 : p.boosting ? 6 : 9;
     const d = angDiff(want, p.yaw), turn = Math.sign(d) * Math.min(Math.abs(d), tr * dt);
     p.yaw += turn; p.turnRate = p.flipT > 0 || p.dodgeT > 0 ? 0 : turn / Math.max(dt, 1e-3);
     // dodge: hips tip away from the side thruster; carving: a fan of sand off the outside edge
@@ -517,7 +518,13 @@ export class Game {
         // start the round from the muzzle, but along the aim line from the frame's chest so close shots still land
         const la = p.lock?.alt ?? 0; let lvy = la > 1 && p.lock ? ((la + 1.6 - 1.9) * 95 * G.speed) / Math.max(4, Math.hypot(p.lock.x - p.x, p.lock.z - p.z)) : 0; // 0.23.0: rounds climb to a gunship overhead
         if (box) lvy = Math.tan(Math.max(-0.5, Math.min(0.9, p.aimPitch))) * 95 * G.speed; // 0.24.0: rounds fly where the crosshair points, up or down
-        this.bullets.push({ vy: lvy || undefined, x: p.x + sx * 1.2 + sz * side, y: 1.9 + (box ? p.y : 0), z: p.z + sz * 1.2 - sx * side, vx: sx * 95 * G.speed, vz: sz * 95 * G.speed, life: 0.6 / G.speed, dmg: 25 * G.dmg * (1 + st.rifleDmg / 100) * p.dmgLv * (this.imm.overwatch ? 1.5 : 1), mine: true, col: G.col, len: G.len, w: G.w, splash: G.splash || undefined, fx: cid });
+        // 0.26.1: third person, the round leaves the muzzle and flies straight to the point under the crosshair
+        const ap = box ? inp.aimPt : undefined, spd = 95 * G.speed;
+        let bx = p.x + sx * 1.2 + sz * side, by = 1.9 + (box ? p.y : 0), bz = p.z + sz * 1.2 - sx * side, bvx = sx * spd, bvz = sz * spd, life = 0.6 / G.speed;
+        if (ap) { const ddx = ap[0] - v3.x, ddy = ap[1] - v3.y, ddz = ap[2] - v3.z, dl = Math.hypot(ddx, ddy, ddz);
+          if (dl > 2.5 && Math.hypot(ddx, ddz) > 1.5) { const j = (Math.random() - 0.5) * 0.012 * G.spread, c = Math.cos(j), sn = Math.sin(j), ux = (ddx * c + ddz * sn) / dl, uz = (ddz * c - ddx * sn) / dl;
+            bx = v3.x; by = v3.y; bz = v3.z; bvx = ux * spd; bvz = uz * spd; lvy = (ddy / dl) * spd || 0.0001; life = Math.min(2, Math.max(0.6 / G.speed, dl / spd + 0.25)); } }
+        this.bullets.push({ vy: lvy || undefined, x: bx, y: by, z: bz, vx: bvx, vz: bvz, life, dmg: 25 * G.dmg * (1 + st.rifleDmg / 100) * p.dmgLv * (this.imm.overwatch ? 1.5 : 1), mine: true, col: G.col, len: G.len, w: G.w, splash: G.splash || undefined, fx: cid });
         if (cid === 'bastion') this.fx.cannonBlast(v3.x, v3.y, v3.z, sx, sz);
         else if (cid === 'swift') this.fx.needleMuzzle(v3.x, v3.y, v3.z, sx, sz);
         else { this.fx.muzzle(v3.x, v3.y, v3.z, sx, sz, 0xffc060, true); this.fx.glow.emit(v3.x + sx * 0.4, v3.y, v3.z + sz * 0.4, sx * 3, 0, sz * 3, 0.05, 3.4, 1.6, 0xfff0c0, 0xff9030, 1, 6); }

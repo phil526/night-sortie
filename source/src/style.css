@@ -168,6 +168,11 @@ body.chase #chasebox { opacity: 1; }
 #chasebox .tk { stroke: #ffb060; stroke-width: 2; vector-effect: non-scaling-stroke; }
 #chasebox .dot { fill: #ffb060; }
 #chasebox.locked .hx { stroke: #ffb060; opacity: .8; }
+/* 0.26.1: a clear crosshair at the exact aim point; red when it sits on a foe */
+#chasebox .hx { opacity: .32; } #chasebox.locked .hx { opacity: .5; }
+#chasebox .xh circle, #chasebox .xh line { fill: none; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px #000); }
+#chasebox .xh circle { stroke: #ffb060; stroke-width: 1.6; }
+#chasebox.onfoe .xh circle, #chasebox.onfoe .xh line { stroke: #ff3a3a; } #chasebox.onfoe .dot { fill: #ff3a3a; }
 body.chase.playing canvas#game { cursor: none; }
 
 @media (max-height: 500px) { .tstick.aim { left: calc(100% - 300px); } .tb-boost { width: 88px; height: 88px; } .tb-hop { width: 60px; height: 60px; right: calc(max(14px, env(safe-area-inset-right)) + 164px); } .tb-missile { width: 68px; height: 68px; right: calc(max(14px, env(safe-area-inset-right)) + 92px); } .tb-saber { width: 68px; height: 68px; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 92px); } .tb-repair { width: 54px; height: 54px; right: calc(max(14px, env(safe-area-inset-right)) + 80px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 76px); } #radio { width: 44vw; } #minimap { width: 120px; height: 120px; } #feed, body.touch #feed { top: 140px; } body.touch #gauge { top: 128px; transform: scale(.58); } #pilot { display: none; } }
