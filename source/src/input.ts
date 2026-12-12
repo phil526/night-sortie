@@ -193,7 +193,7 @@ export class Input {
   rumble(strong: number, weak: number, ms: number) {
     for (const p of this.pads()) { const a = (p as any).vibrationActuator; try { a?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); } catch { /* ignore */ } }
   }
-  private padInput(p: Gamepad): PlayerInput {
+  private padInput(p: Gamepad, second = false): PlayerInput {
     const inp = blank();
     const [lx, ly] = stick(p.axes[0] || 0, p.axes[1] || 0);
     const seen = this.axisSeen[p.index] || (this.axisSeen[p.index] = []);
@@ -209,6 +209,7 @@ export class Input {
     inp.fire = Math.hypot(rx, ry) > 0.55 || any('fire');
     inp.boost = any('boost'); inp.missile = any('missile'); inp.saber = any('saber'); inp.repair = any('repair');
     inp.reload = any('reload'); inp.hop = any('hop'); inp.strike = any('strike'); inp.special = any('special');
+    if (second) return inp;
     const view = any('map'); if (view && !this.viewPrev[p.index]) this.mapTap = true; this.viewPrev[p.index] = view;
     if (aiming || inp.fire || inp.boost || inp.hop || inp.missile || inp.saber || Math.hypot(lx, ly) > 0.3) { this.padUsed = true; this.mouseActive = false; }
     return inp;
@@ -284,9 +285,13 @@ export class Input {
     out.fire = a.fire || b.fire; out.boost = a.boost || b.boost; out.missile = a.missile || b.missile; out.saber = a.saber || b.saber; out.repair = a.repair || b.repair; out.reload = a.reload || b.reload; out.strike = a.strike || b.strike; out.hop = a.hop || b.hop; out.special = a.special || b.special;
     return out;
   }
+  /** 0.21.0: the pad flying the second frame in co-op; it is left out of P1's input. */
+  p2Pad: number | null = null;
+  /** The second frame's input from its own pad (null if that pad is gone). */
+  pollPad(index: number): PlayerInput | null { const p = this.pads().find(o => o.index === index); return p ? this.padInput(p, true) : null; }
   poll(): PlayerInput {
     let inp = this.merge(this.keyboard(), this.touch());
-    for (const p of this.pads()) inp = this.merge(inp, this.padInput(p));
+    for (const p of this.pads()) if (p.index !== this.p2Pad) inp = this.merge(inp, this.padInput(p));
     inp.map = this.mapTap; this.mapTap = false;
     // Firing with no aim given (fire key, touch tap, trigger): aim at the nearest foe.
     if (!inp.aimed || Math.hypot(inp.ax, inp.az) < 0.3) {

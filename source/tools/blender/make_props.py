@@ -318,7 +318,7 @@ if __name__ == '__main__':
     others += junk
     allo = rocks + bould + shr + others
     for o in allo: print(o.name, tri_count(o))
-    export(os.path.join(ROOT, 'assets/models/ns_props.glb'), allo)
+    export(os.path.join(ROOT, 'tools/raw/ns_props.glb'), allo)
     if '--render' in sys.argv: render(allo, '/tmp/ns/renders/props.png')
     if '--render-set' in sys.argv:
         for o in allo:

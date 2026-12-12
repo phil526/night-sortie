@@ -10,9 +10,11 @@ import faceImg from '../art/ui/mira.jpg';
 import type { Game, Enemy } from './game';
 import { HERO, nightSky } from './game';
 import { Mech } from './render/mechs';
+import { applyKit } from './render/kit';
 import { Fx } from './render/fx';
 import { cine, hangarSet } from './render/models';
 import { DeckCrew } from './crew';
+import { HangarLife } from './hangarlife';
 import { blob, glow as glowTex } from './render/textures';
 import type { Post } from './render/post';
 import { audio } from './audio/audio';
@@ -21,17 +23,19 @@ const $ = (id: string) => document.getElementById(id)!;
 const ease = (k: number) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
 // 0.20: an establishing shot of the deck before the eye close-up, umbilicals dropping, and a shot from outside the
 // carrier as the frame bursts out over the clouds; re-entry punches through a cloud deck with a plasma sheath
-const T = { boot: 1.6, hangar: 6.4, eye: 9.2, wide: 10.3, launch: 12.9, out: 14.5, pod: 16.6, blow: 18.9, land: 21.1, card: 23.9, end: 27.1 };
+// 0.21: an orbital shot of the planet between the carrier and re-entry, cloud decks to fall through, and an altitude readout
+const T = { boot: 1.6, hangar: 6.4, eye: 9.2, wide: 10.3, launch: 12.9, out: 14.5, orbit: 16.6, pod: 19.6, blow: 22.4, land: 24.6, card: 27.4, end: 30.6 };
 const DOOR_Z = 58;
-const BOOT_LINES = ['AV-7 KESTREL  SYSTEM START', 'REACTOR ............ OK', 'FIRE CONTROL ....... OK', 'BEAM SABER ......... OK', 'THRUSTERS .......... OK', '<b>ALL GREEN</b>'];
-type Phase = 'black' | 'boot' | 'hangar' | 'pod' | 'land' | 'card' | 'done';
+let FRAME_NAME = 'AV-7 KESTREL';
+let BOOT_LINES = ['AV-7 KESTREL  SYSTEM START', 'REACTOR ............ OK', 'FIRE CONTROL ....... OK', 'BEAM SABER ......... OK', 'THRUSTERS .......... OK', '<b>ALL GREEN</b>'];
+type Phase = 'black' | 'boot' | 'hangar' | 'orbit' | 'pod' | 'land' | 'card' | 'done';
 
 interface Flying { o: THREE.Object3D; v: THREE.Vector3; spin: THREE.Vector3 }
 
 export class Opening {
   t = 0; phase: Phase = 'black'; landed = false;
   private hs = new THREE.Scene(); private hfx: Fx; private hm: Mech; private shuttle: THREE.Object3D | null = null;
-  private crew: DeckCrew | null = null; private lls: { m: THREE.MeshBasicMaterial; z: number }[] = []; private redL: THREE.PointLight[] = [];
+  private crew: DeckCrew | null = null; private life: HangarLife; private lls: { m: THREE.MeshBasicMaterial; z: number }[] = []; private redL: THREE.PointLight[] = [];
   private pod: THREE.Object3D | null = null; private podGlow: THREE.MeshBasicMaterial | null = null; private flying: Flying[] = [];
   private shadow: THREE.Mesh | null = null; private podPos = new THREE.Vector3(); private podVel = new THREE.Vector3(); private fallFrom = new THREE.Vector3();
   private L = new THREE.Vector3(); private patrol: Enemy[] = []; private victim: Enemy | null = null;
@@ -67,6 +71,7 @@ export class Opening {
       const spot = new THREE.SpotLight(0xcfe0ff, 260, 40, 0.42, 0.6, 1.4); spot.position.set(3, 12, 10); spot.target.position.set(0, 2, 2); hs.add(spot, spot.target);
     }
     this.shuttle = cine('shuttle'); if (this.shuttle) { this.shuttle.position.set(0, 0, 2); hs.add(this.shuttle); }
+    this.life = new HangarLife(hs, hangar, lite);
     // 0.20: the deck crew (realistic people): marshaller waving it on, mechanic on the tower, officer, crew crossing
     this.crew = new DeckCrew(hs, [
       { name: 'crewMarshal', x: -3.4, y: 0, z: 9.5, face: [0, 4], clip: 'work' },
@@ -76,7 +81,8 @@ export class Opening {
     ], lite ? [] : [{ name: 'crewOfficer', from: [-8.6, 14], to: [-8.6, 30], speed: 1.2 }]);
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(7, 8), new THREE.MeshBasicMaterial({ map: blob(), color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.03, 2); hs.add(shadow); this.shadow = shadow;
-    this.hm = new Mech('kestrel', HERO); this.hm.root.position.set(0, 0.45, 2); hs.add(this.hm.root);
+    FRAME_NAME = `${game.p.cls.code} ${game.p.cls.name}`; BOOT_LINES[0] = `${FRAME_NAME}  SYSTEM START`;
+    this.hm = new Mech(game.p.cls.id, HERO); if (game.kit) applyKit(this.hm, game.kit); this.hm.root.position.set(0, 0.45, 2); hs.add(this.hm.root);
     this.makeUmbilicals(); this.makeOutside();
     this.hfx = new Fx(hs, lite ? 'low' : quality); this.hfx.setScale(game.fx.boom.mat.uniforms.uScale.value);
     // ---- the drop site and the patrol waiting on it
@@ -133,7 +139,9 @@ export class Opening {
       this.renderBlack(); return true;
     }
     // ---------------- 2: the launch deck
-    if (t < T.pod) { this.updateHangar(dt, t); return true; }
+    if (t < T.orbit) { this.updateHangar(dt, t); return true; }
+    // ---------------- 2b: high over the planet, the pod falling towards the night side
+    if (t < T.pod) { this.updateOrbit(dt, t); return true; }
     // ---------------- 3: re-entry over the Dry Sea
     if (t < T.land || !this.landed) { this.updatePod(dt, t); return true; }
     // ---------------- 4: the landing and the first cut
@@ -179,6 +187,7 @@ export class Opening {
     }
     // crew wave it on; the launch lights go green down the deck, near to far
     this.crew?.update(dt);
+    this.life.setScale(window.innerHeight * Math.min(window.devicePixelRatio || 1, 1.6) * 0.5 / Math.tan(this.camera.fov * Math.PI / 360)); this.life.update(dt);
     if (this.shadow) { this.shadow.position.z = z; this.shadow.visible = ot <= 0; }
     this.updateUmbilicals(dt, t);
     // establishing shot: the mechanic on the tower still welding, steam off the deck vents
@@ -221,7 +230,7 @@ export class Opening {
       cam.lookAt(0, 2.8, z + 10);
     } else {
       // outside: off the carrier's quarter as the frame bursts out of the bay, then panning after it over the clouds
-      const k = ease(Math.min(1, ot / (T.pod - T.out))), mp = m.root.position;
+      const k = ease(Math.min(1, ot / (T.orbit - T.out))), mp = m.root.position;
       cam.position.set(-15 + k * 3, 4 + k * 4, DOOR_Z + 44 + k * 10);
       this.look.set(0, 5, DOOR_Z + 2).lerp(mp, ease(Math.min(1, Math.max(0, (mp.z - DOOR_Z - 6) / 34))));
       cam.lookAt(this.look);
@@ -232,7 +241,7 @@ export class Opening {
     (this.hs.fog as THREE.Fog).far = ot > 0 ? 900 : 140; (this.hs.fog as THREE.Fog).near = ot > 0 ? 200 : 40;
     this.hfx.update(dt); this.hfx.end(dt);
     this.hfx.cam.copy(cam.position); this.post.fx = this.hfx;
-    if (t > T.pod - 0.15 && this.once('cut')) this.flash(1);
+    if (t > T.orbit - 0.15 && this.once('cut')) this.flash(1);
     this.post.render(this.hs, cam, t);
   }
 
@@ -292,6 +301,95 @@ export class Opening {
     const halo = new THREE.Mesh(new THREE.PlaneGeometry(130, 130), new THREE.MeshBasicMaterial({ map: glowTex(), color: 0x8090c0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); halo.position.copy(moon.position).add(new THREE.Vector3(0, 0, 1)); halo.lookAt(0, 0, DOOR_Z); g.add(halo);
   }
 
+  // ---------------- 0.21: the orbit shot
+  private os: THREE.Scene | null = null; private oPod: THREE.Object3D | null = null; private oStreak: THREE.Mesh | null = null; private oCarrier: THREE.Group | null = null;
+  private oPlanet: THREE.Mesh | null = null; private clouds: THREE.Mesh[] = []; private altEl: HTMLDivElement | null = null;
+  private makeOrbit() {
+    const os = this.os = new THREE.Scene(); os.background = new THREE.Color(0x01020a);
+    const R = 1000;
+    // stars
+    { const n = this.lite ? 900 : 2200, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(2600); p.set([v.x, v.y, v.z], i * 3); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      os.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.6, sizeAttenuation: false, fog: false }))); }
+    // the planet: lit from the far side, so the drop site sits just past the terminator, in the night
+    const sun = new THREE.Vector3(0.22, -0.12, 0.97).normalize();
+    const pm = new THREE.ShaderMaterial({
+      uniforms: { map: { value: planetTex() }, sun: { value: sun } },
+      vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: 'uniform sampler2D map; uniform vec3 sun; varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vec3 c = texture2D(map, vUv).rgb; vec3 d1 = texture2D(map, vUv * vec2(36.0, 18.0)).rgb; vec3 d2 = texture2D(map, vUv * vec2(140.0, 70.0) + 0.37).rgb; c *= 0.35 + 0.8 * d1 + 0.35 * (d2 - 0.4); float d = dot(normalize(vN), sun); float day = smoothstep(-0.08, 0.25, d); vec3 night = c * vec3(0.05, 0.07, 0.12) + vec3(0.0, 0.004, 0.012); float rim = pow(1.0 - max(0.0, dot(normalize(vN), normalize(vV))), 7.0); vec3 col = mix(night, c * (0.2 + 0.75 * max(d, 0.0)), day); col += vec3(0.25, 0.45, 0.9) * rim * 0.5 * (0.15 + 0.85 * smoothstep(-0.3, 0.4, d)); float term = exp(-pow(d * 9.0, 2.0)); col += vec3(1.0, 0.45, 0.18) * term * 0.12; gl_FragColor = vec4(col * 0.8, 1.0); }',
+    });
+    const planet = this.oPlanet = new THREE.Mesh(new THREE.SphereGeometry(R, this.lite ? 64 : 112, this.lite ? 40 : 72), pm);
+    planet.position.set(0, -R, 0); planet.rotation.set(0.2, -1.5, 0); os.add(planet);
+    // the atmosphere: a soft blue shell, warm where the sun skims through it
+    const am = new THREE.ShaderMaterial({
+      uniforms: { sun: { value: sun } }, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: 'uniform vec3 sun; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2); float d = dot(normalize(-vN), sun); float lit = smoothstep(-0.35, 0.3, d); vec3 col = mix(vec3(0.05, 0.1, 0.35), vec3(0.35, 0.6, 1.0), lit) + vec3(1.0, 0.5, 0.2) * exp(-pow(d * 5.0, 2.0)) * 0.6; gl_FragColor = vec4(col * f * 0.9, 1.0); }',
+    });
+    const atm = new THREE.Mesh(new THREE.SphereGeometry(R * 1.035, 96, 64), am); atm.position.copy(planet.position); os.add(atm);
+    // the sun just past the limb
+    const sunG = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshBasicMaterial({ map: glowTex(), color: 0xffe2b0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    sunG.position.copy(sun).multiplyScalar(2400).setY(-60); sunG.lookAt(0, 100, 0); os.add(sunG);
+    // the Halcyon above and behind, nav lights blinking
+    const C = this.oCarrier = new THREE.Group();
+    const hm = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.8, metalness: 0.3 });
+    const add = (w: number, h: number, d: number, x: number, y: number, z: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hm); b.position.set(x, y, z); C.add(b); return b; };
+    add(6, 3, 26, 0, 0, 0); add(3, 2, 8, 0, 2.2, -4); add(14, 0.6, 5, 0, -0.4, -6);
+    for (const sx of [-1, 1]) { add(2, 2, 9, sx * 4.4, -0.5, 4); const gl = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ map: glowTex(), color: 0x7ab8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); gl.position.set(sx * 4.4, -0.5, 8.7); C.add(gl); }
+    os.add(new THREE.AmbientLight(0x404858, 1.2)); const dl = new THREE.DirectionalLight(0xfff0d8, 2.2); dl.position.copy(sun).multiplyScalar(100); os.add(dl);
+    C.position.set(-30, 96, -60); C.rotation.set(0.15, 0.5, 0); os.add(C);
+    // the pod: the real model if there is one, else a blunt capsule; a plasma streak grows behind it
+    const pod = this.pod ? this.pod.clone(true) : new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 12), hm);
+    pod.visible = true; this.oPod = pod; os.add(pod);
+    const sg = new THREE.ConeGeometry(1.6, 1, 16, 1, true); sg.translate(0, -0.5, 0); sg.rotateX(Math.PI);
+    this.oStreak = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ map: glowTex(), color: 0xff8a40, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    os.add(this.oStreak);
+  }
+  private updateOrbit(dt: number, t: number) {
+    if (!this.os) this.makeOrbit();
+    const cam = this.camera, k = (t - T.orbit) / (T.pod - T.orbit), os = this.os!;
+    if (this.once('orbit')) { $('opEyes').classList.remove('on'); $('opBoot').innerHTML = ''; bootFrame(-1); $('cinetext').style.opacity = '0'; this.flash(0.7); cam.near = 0.5; cam.far = 6000; cam.updateProjectionMatrix(); audio.play('surge', 0.6, 0.45); this.sub('m4', 'MIRA', 'Orbit insertion. Drop zone in sight: the Dry Sea.'); this.phase = 'orbit'; }
+    // the pod falls from beside the carrier towards the night side, picking up a plasma glow as it bites the air
+    const pp = new THREE.Vector3(-18 + k * 46, 92 - k * 64 - k * k * 18, -40 + k * 70);
+    const vel = new THREE.Vector3(46, -64 - 36 * k, 70).normalize();
+    const pod = this.oPod!; pod.position.copy(pp); pod.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), vel); pod.rotateY(t * 0.8); pod.scale.setScalar(0.8);
+    const heat = ease((k - 0.35) / 0.55);
+    const st = this.oStreak!; st.position.copy(pp); st.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vel.clone().negate()); st.scale.set(1 + heat * 0.6, 2 + heat * 40, 1 + heat * 0.6);
+    (st.material as THREE.MeshBasicMaterial).opacity = heat * (0.5 + Math.random() * 0.25);
+    if (this.oCarrier) this.oCarrier.position.x = -30 - k * 6;
+    this.oPlanet!.rotation.y = -1.5 + t * 0.004;
+    // camera: high over the limb, then dropping in behind the pod as it starts to burn
+    const ck = ease(k);
+    cam.position.set(pp.x - 36 + ck * 20, pp.y + 22 - ck * 14, pp.z - 34 + ck * 16);
+    this.look.copy(pp).add(new THREE.Vector3(0, -30 * (1 - ck), 60 * (1 - ck)));
+    cam.lookAt(this.look);
+    if (heat > 0.2) { const s = 0.15 * heat; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; }
+    if (heat > 0.3 && this.once('burn')) { audio.play('boostOn', 0.7, 0.5); audio.play('thunder', 0.4, 0.7); }
+    this.alt(212 - 112 * k, 7.82 - 5.7 * k, k < 0.35 ? 'ORBITAL DROP · ENTRY CORRIDOR' : 'ENTRY INTERFACE · HULL HEATING');
+    if (t > T.pod - 0.12 && this.once('orbitcut')) this.flash(0.9);
+    this.post.render(os, cam, t);
+  }
+  /** Two cloud decks over the drop site that the pod falls through (gone again by touchdown). */
+  private makeClouds() {
+    if (this.clouds.length) return;
+    const g = this.game, tex = cloudTex();
+    for (let i = 0; i < 2; i++) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshBasicMaterial({ map: tex, color: i ? 0x8890a8 : 0xa8b0c8, transparent: true, opacity: i ? 0.85 : 0.75, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+      m.rotation.x = -Math.PI / 2; m.rotation.z = i * 1.3; m.position.set(this.L.x, CLOUD_Y[i], this.L.z - 40); m.renderOrder = 3;
+      g.scene.add(m); this.clouds.push(m);
+    }
+  }
+  private dropClouds() { for (const c of this.clouds) this.game.scene.remove(c); this.clouds = []; }
+  /** The drop readout: altitude, speed and what is happening. alt < 0 hides it. */
+  private alt(km: number, kms: number, what: string) {
+    if (!this.altEl) { this.altEl = document.createElement('div'); this.altEl.id = 'opAlt'; document.body.appendChild(this.altEl); }
+    const el = this.altEl;
+    if (km < 0) { el.classList.remove('on'); return; }
+    el.classList.add('on');
+    const bar = Math.max(0, Math.min(1, km / 212));
+    el.innerHTML = `<div class="hd">${FRAME_NAME} · DROP</div><div class="row"><span>ALT</span><b>${km >= 10 ? km.toFixed(1) : km.toFixed(2)}</b><i>KM</i></div><div class="row"><span>VEL</span><b>${kms.toFixed(2)}</b><i>KM/S</i></div><div class="tape"><em style="height:${(bar * 100).toFixed(1)}%"></em></div><div class="what">${what}</div><div class="dz">DROP ZONE · ${'THE DRY SEA'}</div>`;
+  }
+
   private startPod() {
     const g = this.game, p = g.p, L = this.L;
     this.phase = 'pod';
@@ -308,7 +406,9 @@ export class Opening {
       this.sheath = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0xff7a30, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, map: glowTex() }));
       g.scene.add(this.sheath);
     }
-    this.podPos.set(L.x + 46, 150, L.z - 70); this.podVel.set(-26, -44, 38).multiplyScalar(0.95);
+    this.podPos.set(L.x + 56, 170, L.z - 84); this.podVel.set(-26, -44, 38).multiplyScalar(0.95);
+    this.camera.far = 1100; this.camera.updateProjectionMatrix();
+    this.makeClouds();
     audio.play('surge', 0.8, 0.6); audio.song('zone');
     this.sub('o2', 'CHIEF OKAFOR', 'Re-entry looks good. Shell separation on my mark.');
   }
@@ -331,11 +431,12 @@ export class Opening {
       const pk0 = (t - T.pod) / (T.blow - T.pod);
       if (this.sheath && this.pod) { this.sheath.visible = pk0 < 0.75; this.sheath.position.copy(this.podPos); this.sheath.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), this.podVel.clone().normalize()); const sm = this.sheath.material as THREE.MeshBasicMaterial; sm.opacity = (0.35 + Math.random() * 0.2) * Math.max(0, 1 - pk0 / 0.75); this.sheath.scale.setScalar(1 + Math.random() * 0.08); }
       // punching down through a cloud deck: a ring of cloud thrown out round the pod
-      if (pk0 > 0.42 && this.once('cloudpunch')) {
+      for (const [cy, key] of [[CLOUD_Y[0], 'cloudpunch'], [CLOUD_Y[1], 'cloudpunch2']] as [number, string][]) if (this.podPos.y < cy && this.once(key)) {
         const nC = this.lite ? 10 : 22;
         for (let i = 0; i < nC; i++) { const a = (i / nC) * 6.28; g.fx.cel.emit(this.podPos.x + Math.sin(a) * 4, this.podPos.y, this.podPos.z + Math.cos(a) * 4, Math.sin(a) * 26, (Math.random() - 0.5) * 6, Math.cos(a) * 26, 2.4 + Math.random(), 7, 14, 0xe8ecf4, 0x8890a8, 0.85, 0.4, 0); }
         g.fx.shockwave(this.podPos.x, this.podPos.y, this.podPos.z, 2.2); audio.play('thunder', 0.6, 1.2); this.flash(0.25);
       }
+      this.alt(8 + 92 * Math.max(0, 1 - pk0), 2.1 - pk0 * 1.4, pk0 < 0.6 ? 'RE-ENTRY · PLASMA BLACKOUT' : 'THROUGH THE CLOUD DECK');
       const dir = this.podVel.clone().normalize(), hx = this.podPos.x + dir.x * 0.3, hy = this.podPos.y + dir.y * 0.3, hz = this.podPos.z + dir.z * 0.3;
       for (let i = 0; i < (this.lite ? 1 : 3); i++) g.fx.fire.emit(hx + (Math.random() - 0.5) * 3, hy + (Math.random() - 0.5) * 2, hz + (Math.random() - 0.5) * 3, -this.podVel.x * 0.35, -this.podVel.y * 0.35, -this.podVel.z * 0.35, 0.35 + Math.random() * 0.2, 3, 1.2, 0xfff0a0, 0xd03010, 1, 1.5, 0);
       g.fx.glow.emit(hx, hy, hz, 0, 0, 0, 0.1, 9, 6, 0xffb060, 0xff4010, 0.8);
@@ -350,6 +451,8 @@ export class Opening {
     } else {
       if (this.once('blow')) this.blowShell();
       const k = Math.min(1, (t - T.blow) / (T.land - T.blow));
+      this.alt(8 * (1 - k) * (1 - k), 0.32 * (1 - k) + 0.01, k > 0.6 ? 'JETS · BRAKING BURN' : 'SHELL AWAY · FREE FALL');
+      for (const c of this.clouds) { const mm = c.material as THREE.MeshBasicMaterial; mm.opacity = Math.max(0, mm.opacity - dt * 1.2); }
       // free fall to the drop site, wings spread, then the jets brake hard
       const y = this.fallFrom.y * (1 - k) * (1 - k), hk = ease(k * 1.15);
       const x = this.fallFrom.x + (L.x - this.fallFrom.x) * hk, z = this.fallFrom.z + (L.z - this.fallFrom.z) * hk;
@@ -413,6 +516,7 @@ export class Opening {
     for (const e of this.patrol) { if (e.dead) continue; e.aggro = true; e.stun = 1.4; const dx = e.x - L.x, dz = e.z - L.z, d = Math.hypot(dx, dz) || 1; e.vx += dx / d * 12; e.vz += dz / d * 12; }
     g.scene.remove(...this.flying.map(f => f.o)); this.flying = [];
     if (this.pod) { g.scene.remove(this.pod); this.pod = null; }
+    this.dropClouds(); this.alt(-1, 0, ''); this.camera.far = 320; this.camera.updateProjectionMatrix();
   }
 
   private updateLand(dt: number, t: number) {
@@ -464,7 +568,8 @@ export class Opening {
     bootFrame(-1); $('opening').className = ''; $('opEyes').classList.remove('on'); $('opCard').classList.remove('on'); $('opSub').classList.remove('show'); $('opBoot').innerHTML = '';
     $('cinetext').innerHTML = ''; $('cinetext').style.opacity = '1';
     this.post.mat.uniforms.uPaint.value = 0; this.post.mat.uniforms.uInk.value = 0; this.post.fx = g.fx;
-    this.camera.near = 4; this.camera.updateProjectionMatrix();
+    this.camera.near = 4; this.camera.far = 320; this.camera.updateProjectionMatrix();
+    this.dropClouds(); this.alt(-1, 0, '');
     for (const f of this.flying) g.scene.remove(f.o); this.flying = [];
     if (this.pod) g.scene.remove(this.pod);
     this.hfx.clear();
@@ -473,6 +578,26 @@ export class Opening {
     p.mech.root.position.y = 0;
     this.done(this.landed && !skipped ? true : this.landed);
   }
+}
+
+const CLOUD_Y = [128, 84];
+/** 0.21: the planet seen from orbit: ochre desert, the pale salt basin of the Dry Sea, dark ridges, thin cloud. */
+function planetTex(): THREE.Texture {
+  const c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const g = c.getContext('2d')!;
+  g.fillStyle = '#7a5a3e'; g.fillRect(0, 0, 2048, 1024);
+  const blot = (x: number, y: number, r: number, col: string) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); };
+  for (let i = 0; i < 260; i++) blot(Math.random() * 2048, 120 + Math.random() * 780, 20 + Math.random() * 120, Math.random() < 0.5 ? 'rgba(150,110,70,.35)' : 'rgba(70,48,34,.35)');
+  // the Dry Sea: a huge pale salt basin with cracked edges, where the drop goes in (centre of the texture)
+  for (let i = 0; i < 60; i++) blot(1024 + (Math.random() - 0.5) * 420, 512 + (Math.random() - 0.5) * 200, 40 + Math.random() * 110, 'rgba(214,200,176,.42)');
+  // ridges: dark wandering lines
+  g.lineCap = 'round';
+  for (let i = 0; i < 70; i++) { let x = Math.random() * 2048, y = 150 + Math.random() * 720, a = Math.random() * 6.28; g.strokeStyle = `rgba(40,26,20,${0.25 + Math.random() * 0.3})`; g.lineWidth = 1 + Math.random() * 4; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 30; k++) { a += (Math.random() - 0.5) * 0.8; x += Math.cos(a) * 9; y += Math.sin(a) * 9; g.lineTo(x, y); } g.stroke(); }
+  // two small dark seas and the polar ice
+  blot(420, 360, 120, 'rgba(24,40,60,.8)'); blot(1640, 640, 90, 'rgba(24,40,60,.75)');
+  const ice = g.createLinearGradient(0, 0, 0, 1024); ice.addColorStop(0, 'rgba(236,240,248,.95)'); ice.addColorStop(0.09, 'rgba(236,240,248,0)'); ice.addColorStop(0.91, 'rgba(236,240,248,0)'); ice.addColorStop(1, 'rgba(236,240,248,.95)'); g.fillStyle = ice; g.fillRect(0, 0, 2048, 1024);
+  // cloud streaks
+  for (let i = 0; i < 90; i++) { const x = Math.random() * 2048, y = 100 + Math.random() * 820, w = 60 + Math.random() * 260; g.fillStyle = `rgba(250,250,255,${0.08 + Math.random() * 0.14})`; g.beginPath(); g.ellipse(x, y, w, 6 + Math.random() * 18, (Math.random() - 0.5) * 0.4, 0, 6.28); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 
 const NONE = { mx: 0, mz: 0, ax: 0, az: 0, aimed: false, fire: false, boost: false, missile: false, saber: false, repair: false, reload: false, map: false, strike: false, hop: false, special: false };
@@ -489,7 +614,7 @@ function bootFrame(n: number) {
     <path class="${on(2)}" d="M60 72 L40 78 L32 130 L44 160 L52 158 L46 128 L58 96 M140 72 L160 78 L168 130 L176 172 L168 176 L156 130 L142 96 M168 150 L196 150"/>
     <path class="${on(3)}" d="M40 150 L20 212 M44 162 L24 220"/>
     <path class="${on(4)}" d="M88 150 L76 200 L70 248 L90 248 L94 200 L100 160 L106 200 L110 248 L130 248 L124 200 L112 150 M66 110 L52 104 L54 124 M134 110 L148 104 L146 124"/>
-  </g></svg><div class="fl">AV-7 KESTREL · FRAME CHECK</div>`;
+  </g></svg><div class="fl">${FRAME_NAME} · FRAME CHECK</div>`;
   el.classList.add('on');
 }
 let _cloud: THREE.Texture | null = null;

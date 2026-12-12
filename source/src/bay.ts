@@ -3,9 +3,10 @@
 // Built light (like the iPad opening): a sky fill and two point lights, no shadows, few particles.
 import * as THREE from 'three';
 import { HERO, nightSky } from './game';
-import { Mech } from './render/mechs';
+import { Mech, type MechKind } from './render/mechs';
 import { cine, hangarSet } from './render/models';
 import { DeckCrew } from './crew';
+import { HangarLife } from './hangarlife';
 import { blob } from './render/textures';
 import type { Slot } from './loot';
 import type { Sub } from './arms';
@@ -23,7 +24,8 @@ export class Bay {
   private weld: THREE.PointLight; private launchT = -1;
   // 0.20: the install moment: a parts crate lowered on the crane cable, a long weld, then the kit appears
   private installT = -1; private crate: THREE.Group; private cable: THREE.Mesh; private crateTop = new THREE.Vector3(); private crateAt = new THREE.Vector3(); private crateSet = false;
-  constructor(env: THREE.Texture | null) {
+  life: HangarLife;
+  constructor(env: THREE.Texture | null, lite = false) {
     const s = this.scene;
     s.background = nightSky(); s.environment = env; s.environmentIntensity = 0.12;
     s.fog = new THREE.Fog(0x05060c, 45, 130);
@@ -44,6 +46,7 @@ export class Bay {
       const f = new THREE.Mesh(new THREE.BoxGeometry(16, 0.3, 64), new THREE.MeshStandardMaterial({ color: 0x3a3e46 })); f.position.set(0, -0.15, 26); s.add(f);
     }
     const sh = cine('shuttle'); if (sh) { sh.position.set(0, 0, 2); s.add(sh); }
+    this.life = new HangarLife(s, hangar, lite);
     // contact shadow under the frame and the shuttle (the bake has no frame in it)
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(7, 8), new THREE.MeshBasicMaterial({ map: blob(), color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false }));
     shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.03, 2); s.add(shadow);
@@ -69,6 +72,13 @@ export class Bay {
     for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0xffe0a0 })); m.visible = false; s.add(m); this.spark.push({ m, v: new THREE.Vector3(), t: 0 }); }
   }
   setSub(s: Sub | null) { this.mech.setSub(s); }
+  /** 0.21.0: swap the frame on the deck for another class. */
+  setFrame(kind: MechKind, sub: Sub | null) {
+    if (this.mech.kind === kind) return;
+    this.scene.remove(this.mech.root);
+    this.mech = new Mech(kind, HERO); this.mech.root.position.set(0, 0.45, 2); this.scene.add(this.mech.root);
+    this.mech.setHatch(1, true); this.mech.setSub(sub);
+  }
   /** Something was fitted or tuned: a shower of welding sparks where the camera is looking. */
   fitFx() { this.sparkT = 0; }
   launch() { this.launchT = 0; }
@@ -114,6 +124,7 @@ export class Bay {
     if (this.launchT >= 0) { this.launchT += dt; m.crouch = 1; m.flare = Math.min(1, this.launchT * 2); for (const f of m.flames) f.scale.set(1.2, 1.6 + this.launchT * 2, 1.2); }
     // deck crew: one waves the wands, the others work
     this.crew.update(dt); this.crew.setWands(this.launchT >= 0 ? 0x40ff80 : 0xff9a30);
+    this.life.setScale(window.innerHeight * Math.min(window.devicePixelRatio || 1, 1.6) * 0.5 / Math.tan(cam.fov * Math.PI / 360)); this.life.update(dt);
     // launch lights pulse red while the frame is on the deck, green at launch
     const green = this.launchT >= 0;
     for (const l of this.lls) l.color.setHex(green ? 0x30ff70 : (Math.sin(this.t * 3) > 0 ? 0xff2010 : 0x601008));

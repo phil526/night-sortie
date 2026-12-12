@@ -292,5 +292,5 @@ if __name__ == '__main__':
             dome('dome'), dish('dish'), hopper('hopper')]
     glows = [o for o in bpy.data.objects if o.name.endswith('_glow')]
     for o in objs: print(o.name, tri_count(o))
-    export(os.path.join(ROOT, 'assets/models/ns_stages.glb'), objs + glows)
+    export(os.path.join(ROOT, 'tools/raw/ns_stages.glb'), objs + glows)
     if '--render' in sys.argv: render(objs, '/tmp/ns/renders/stages.png')

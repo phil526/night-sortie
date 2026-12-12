@@ -159,7 +159,7 @@ export class Immerse {
       b.obj.rotation.z = 0.3; b.obj.position.y = -0.4; g.fx.explode(b.x, 1.5, b.z, 2.2); g.fx.shockwave(b.x, 1, b.z, 1.4); audio.play('boom'); g.shake = Math.max(g.shake, 0.7);
       W.fires.push({ x: b.x, y: 1.5, z: b.z, s: 1.3 }); W.scorch.add(b.x, b.z, 12, Math.random() * 6);
       for (const e of g.foes) if (!e.dead && e.kind !== 'crate' && e.kind !== 'gen' && Math.hypot(e.x - b.x, e.z - b.z) < 8 + e.radius) { g.damage(e, 450, false, true); if (!e.aggro) g.alert(e); }
-      if (Math.hypot(g.p.x - b.x, g.p.z - b.z) < 6.5) g.hurtPlayer(120, b.x, b.z);
+      for (const q of g.players) if (Math.hypot(q.x - b.x, q.z - b.z) < 6.5) g.hurtPlayer(120, b.x, b.z, q);
       for (const h of this.hoses) if (h.bx === b.x && h.bz === b.z) h.line.visible = false;
       g.ev.pickup('FUEL BOWSER', 'BLOWN', '#ff8040');
     }
