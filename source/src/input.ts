@@ -29,10 +29,16 @@ export class Input {
   private tBtn: Record<Act, boolean> = { boost: false, missile: false, saber: false, repair: false, strike: false, hop: false, special: false };
   touchUsed = false;
   private mapTap = false;
+  /** 0.22.0: chase (third-person) camera: the right stick / arrows / mouse turn the view instead of aiming. */
+  chase = false; private camTap = false; private lookDX = 0; private lookDY = 0;
+  /** One press of the CAMERA VIEW key / button / touch key since the last call. */
+  takeCam() { const t = this.camTap; this.camTap = false; return t; }
+  /** Mouse movement since the last call (pixels), for turning the chase camera. */
+  takeLook(): [number, number] { const r: [number, number] = [this.lookDX, this.lookDY]; this.lookDX = this.lookDY = 0; return r; }
   touchDevice = false;
   padUsed = XBOX;
   private axisSeen: Record<number, boolean[]> = {};
-  private viewPrev: Record<number, boolean> = {};
+  private viewPrev: Record<number, boolean> = {}; private camPrev: Record<number, boolean> = {};
   private mouseMovedAt = -1e9; private midDown = false;
   /** Current bindings (main.ts hands in the saved ones). */
   keyBinds: KeyBinds = defaultKeys(); padBinds: PadBinds = defaultPad();
@@ -72,6 +78,7 @@ export class Input {
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
       if (this.keyBinds.map.includes(e.code)) this.mapTap = true;
+      if (!e.repeat && this.keyBinds.cam?.includes(e.code)) this.camTap = true;
       if (e.repeat) return;
       this.keys.add(e.code);
       switch (e.code) {
@@ -90,7 +97,7 @@ export class Input {
     window.addEventListener('mousedown', e => { if (!this.listenKey) return; e.preventDefault(); e.stopPropagation(); this.swallowClick = e.button === 0; this.swallowCtx = e.button === 2; const cb = this.listenKey; this.listenKey = null; cb('Mouse' + e.button); }, true);
     window.addEventListener('contextmenu', e => { if (this.swallowCtx) { this.swallowCtx = false; e.preventDefault(); } }, true);
     window.addEventListener('click', e => { if (this.swallowClick) { this.swallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
-    window.addEventListener('mousemove', e => { this.mouseX = e.clientX; this.mouseY = e.clientY; if (!XBOX) this.mouseActive = true; this.mouseMovedAt = performance.now(); });
+    window.addEventListener('mousemove', e => { if (this.chase) { this.lookDX += e.movementX || 0; this.lookDY += e.movementY || 0; } this.mouseX = e.clientX; this.mouseY = e.clientY; if (!XBOX) this.mouseActive = true; this.mouseMovedAt = performance.now(); });
     canvas.addEventListener('mousedown', e => {
       this.mouseX = e.clientX; this.mouseY = e.clientY; if (!XBOX) this.mouseActive = true; this.padUsed = false;
       if (e.button === 0) this.mouseDown = true;
@@ -126,6 +133,8 @@ export class Input {
     const mv = this.makeStick('move', 'MOVE'), am = this.makeStick('aim', 'AIM + FIRE');
     const mapB = document.createElement('div'); mapB.className = 'tmap'; mapB.innerHTML = '<span>MAP</span>'; layer.appendChild(mapB);
     mapB.addEventListener('pointerdown', e => { this.mapTap = true; e.stopPropagation(); e.preventDefault(); });
+    const camB = document.createElement('div'); camB.className = 'tcam'; camB.innerHTML = '<span>VIEW</span>'; layer.appendChild(camB);
+    camB.addEventListener('pointerdown', e => { this.camTap = true; e.stopPropagation(); e.preventDefault(); });
     const dp = document.createElement('div'); dp.className = 'tdpad';
     dp.innerHTML = '<b></b><i class="u"></i><i class="r"></i><i class="d"></i><i class="l"></i>';
     layer.appendChild(dp); this.dpadEl = dp;
@@ -206,11 +215,12 @@ export class Input {
     const aiming = Math.hypot(rx, ry) > 0.3;
     inp.aimed = aiming;
     const B = this.padBinds, any = (a: keyof PadBinds) => !!B[a]?.some(btn);
-    inp.fire = Math.hypot(rx, ry) > 0.55 || any('fire');
+    inp.fire = (this.chase && !second ? false : Math.hypot(rx, ry) > 0.55) || any('fire');
     inp.boost = any('boost'); inp.missile = any('missile'); inp.saber = any('saber'); inp.repair = any('repair');
     inp.reload = any('reload'); inp.hop = any('hop'); inp.strike = any('strike'); inp.special = any('special');
     if (second) return inp;
     const view = any('map'); if (view && !this.viewPrev[p.index]) this.mapTap = true; this.viewPrev[p.index] = view;
+    const cam = any('cam'); if (cam && !this.camPrev[p.index]) this.camTap = true; this.camPrev[p.index] = cam;
     if (aiming || inp.fire || inp.boost || inp.hop || inp.missile || inp.saber || Math.hypot(lx, ly) > 0.3) { this.padUsed = true; this.mouseActive = false; }
     return inp;
   }
@@ -261,6 +271,7 @@ export class Input {
     inp.repair = k('repair'); inp.reload = k('reload'); inp.strike = k('strike'); inp.special = k('special');
     const ax = (k('aimRight') ? 1 : 0) - (k('aimLeft') ? 1 : 0);
     const az = (k('aimDown') ? 1 : 0) - (k('aimUp') ? 1 : 0);
+    if (this.chase) { inp.ax = ax; inp.az = az; inp.aimed = !!(ax || az); inp.fire = k('fire'); return inp; }
     if (ax || az) { const l = Math.hypot(ax, az); inp.ax = ax / l; inp.az = az / l; inp.fire = true; inp.aimed = true; this.mouseActive = false; return inp; }
     if (this.mouseActive) {
       const g = this.screenToGround(this.mouseX, this.mouseY), p = this.playerPos();
@@ -294,7 +305,7 @@ export class Input {
     for (const p of this.pads()) if (p.index !== this.p2Pad) inp = this.merge(inp, this.padInput(p));
     inp.map = this.mapTap; this.mapTap = false;
     // Firing with no aim given (fire key, touch tap, trigger): aim at the nearest foe.
-    if (!inp.aimed || Math.hypot(inp.ax, inp.az) < 0.3) {
+    if (!this.chase && (!inp.aimed || Math.hypot(inp.ax, inp.az) < 0.3)) {
       const f = this.nearestFoe();
       if (f && (inp.fire || !this.mouseActive)) { inp.ax = f[0]; inp.az = f[1]; }
       else if (Math.hypot(inp.mx, inp.mz) > 0.2) { const l = Math.hypot(inp.mx, inp.mz); inp.ax = inp.mx / l; inp.az = inp.mz / l; }
