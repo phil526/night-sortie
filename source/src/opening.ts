@@ -14,7 +14,7 @@ import { applyKit } from './render/kit';
 import { Fx } from './render/fx';
 import { cine, hangarSet } from './render/models';
 import { DeckCrew } from './crew';
-import { HangarLife } from './hangarlife';
+import { HangarLife, lifeScale } from './hangarlife';
 import { blob, glow as glowTex } from './render/textures';
 import type { Post } from './render/post';
 import { audio } from './audio/audio';
@@ -187,7 +187,7 @@ export class Opening {
     }
     // crew wave it on; the launch lights go green down the deck, near to far
     this.crew?.update(dt);
-    this.life.setScale(window.innerHeight * Math.min(window.devicePixelRatio || 1, 1.6) * 0.5 / Math.tan(this.camera.fov * Math.PI / 360)); this.life.update(dt);
+    this.life.setScale(lifeScale(this.camera.fov)); this.life.update(dt);
     if (this.shadow) { this.shadow.position.z = z; this.shadow.visible = ot <= 0; }
     this.updateUmbilicals(dt, t);
     // establishing shot: the mechanic on the tower still welding, steam off the deck vents
