@@ -23,6 +23,8 @@ interface TouchStick { id: number; ox: number; oy: number; x: number; y: number;
 
 export class Input {
   private keys = new Set<string>();
+  /** 0.25.4: where the mouse pointer is on screen (for free-cursor aiming when the pointer isn't locked). */
+  get cursor(): [number, number] { return [this.mouseX, this.mouseY]; }
   private mouseX = 0; private mouseY = 0; private mouseDown = false; private rightDown = false; mouseActive = false;
   private menu: MenuInput = { dx: 0, dy: 0, confirm: false, back: false, pause: false };
   private padPrev: Record<number, { x: number; y: number; a: boolean; b: boolean; start: boolean; t: number }> = {};

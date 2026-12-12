@@ -28,7 +28,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.25.3';
+const VERSION = '0.25.4';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -657,6 +657,10 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
   game.aimCone = 0.26 - 0.1 * zoomK;
   const sens = 1 - 0.55 * zoomK;
   const lx = inp.aimed ? inp.ax : 0, ly = inp.aimed ? inp.az : 0;
+  // 0.25.4: free cursor. Where the page can't lock the mouse pointer (the Claude link runs in a frame that may refuse it),
+  // the pointer stays on screen: the shot goes where the pointer is, and the view turns when it nears the screen edge.
+  const free = !document.pointerLockElement && input.mouseActive && !input.padUsed && !input.touchUsed;
+  const [cux, cuy] = input.cursor, cnx = Math.max(-1, Math.min(1, (cux / window.innerWidth) * 2 - 1)), cny = Math.max(-1, Math.min(1, 1 - (cuy / window.innerHeight) * 2));
   if (live && inp.lockTap) {
     if (P.hard) { P.hard = false; audio.play('tick', 0.6, 0.9); }
     else { const t = P.lock ?? game.pickLock(P, P.aimYaw, P.aimPitch, 0.7); if (t) { P.lock = t; P.hard = true; audio.play('lock', 0.7, 1.2); } else audio.play('tick', 0.5, 0.7); }
@@ -664,7 +668,7 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
   if (P.hard && (!P.lock || P.lock.dead)) P.hard = false;
   if (live && P.hard && P.lock) {
     // held lock: the view swings onto the target; a flick of the stick, the D-pad or a quick mouse swipe moves to the next one
-    const fl = inp.flick || (Math.abs(lx) > 0.8 && Math.abs(flickPrev) <= 0.8 ? Math.sign(lx) : 0) || (Math.abs(mdx) > 60 ? Math.sign(mdx) : 0);
+    const fl = inp.flick || (Math.abs(lx) > 0.8 && Math.abs(flickPrev) <= 0.8 ? Math.sign(lx) : 0) || (!free && Math.abs(mdx) > 60 ? Math.sign(mdx) : 0);
     flickPrev = lx;
     if (fl) game.switchLock(P, fl);
     const L = P.lock, d = Math.hypot(L.x - P.x, L.z - P.z), by = Math.max(P.mech.root.position.y || 0, game.world.groundY(P.x, P.z)) + 4.2;
@@ -675,12 +679,20 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
     lockV.set(L.x, game.aimHeight(L), L.z).project(camera);
     if (lockV.z < 1 && Math.abs(lockV.x) < 1.1 && Math.abs(lockV.y) < 1.1) {
       const tv = Math.tan((camera.fov * Math.PI) / 360), th = tv * camera.aspect;
-      camYaw -= Math.atan(lockV.x * th) * k; camPitch = Math.max(-0.4, Math.min(0.9, camPitch + Math.atan(lockV.y * tv) * k));
+      const ox = free ? cnx : 0, oy = free ? cny : 0; // with a free pointer, bring the target under the pointer instead of the centre
+      camYaw -= (Math.atan(lockV.x * th) - Math.atan(ox * th)) * k; camPitch = Math.max(-0.4, Math.min(0.9, camPitch + (Math.atan(lockV.y * tv) - Math.atan(oy * tv)) * k));
     } else { camYaw += angDiffM(wy, camYaw) * k; camPitch += (wp - camPitch) * k; }
   } else if (live) {
     flickPrev = lx;
+    if (free) {
+      // pointer near the left/right edge turns the view, near the top/bottom tilts it
+      const ex = Math.abs(cnx) > 0.72 ? Math.sign(cnx) * ((Math.abs(cnx) - 0.72) / 0.28) : 0, ey = Math.abs(cny) > 0.8 ? Math.sign(cny) * ((Math.abs(cny) - 0.8) / 0.2) : 0;
+      camYaw -= (lx * Math.abs(lx) * 2.7 + ex * 2.2) * dt * sens;
+      camPitch = Math.max(-0.4, Math.min(0.9, camPitch - (ly * Math.abs(ly) * 1.6 - ey * 1.1) * dt * sens));
+    } else {
     camYaw -= (lx * Math.abs(lx) * 2.7 * dt + mdx * 0.0042) * sens;
     camPitch = Math.max(-0.4, Math.min(0.9, camPitch - (ly * Math.abs(ly) * 1.6 * dt + mdy * 0.0032) * sens));
+    }
   }
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
   const turn = (o: PlayerInput, aim: boolean) => {
@@ -689,14 +701,16 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
   };
   turn(inp, false);
   // where the crosshair points: a ray from the camera through the screen centre, stopped by ground, rock or a foe
-  const W = game.world, cy0 = 1.9 + P.y; camera.getWorldDirection(aimDir); const o = camera.position;
+  const W = game.world, cy0 = 1.9 + P.y; const o = camera.position;
+  if (free) aimDir.set(cnx, cny, 0.5).unproject(camera).sub(o).normalize(); else camera.getWorldDirection(aimDir);
   let hx = o.x + aimDir.x * 150, hy = o.y + aimDir.y * 150, hz = o.z + aimDir.z * 150, best = 1e9;
   for (const e of game.foes) {
     if (e.dead || e.kind === 'crate') continue;
     const ex = e.x - o.x, ey = game.aimHeight(e) - o.y, ez = e.z - o.z, t = ex * aimDir.x + ey * aimDir.y + ez * aimDir.z;
     if (t < 4 || t > 150 || t > best) continue;
     const px = ex - aimDir.x * t, py = ey - aimDir.y * t, pz = ez - aimDir.z * t;
-    if (px * px + py * py + pz * pz < (e.radius + 0.9) ** 2) { best = t; hx = e.x; hy = game.aimHeight(e); hz = e.z; }
+    // 0.25.4: the exact point on the ray, not the foe's centre (no pull onto targets)
+    if (px * px + py * py + pz * pz < (e.radius + 0.3) ** 2) { best = t; hx = o.x + aimDir.x * t; hy = o.y + aimDir.y * t; hz = o.z + aimDir.z * t; }
   }
   for (let t = 6; t < Math.min(150, best); t += 1.5) {
     const x = o.x + aimDir.x * t, y = o.y + aimDir.y * t, z = o.z + aimDir.z * t;
@@ -769,6 +783,10 @@ function chaseCamera(dt: number) {
     if (bg && !(bg as any).isCubeTexture && im && im.width) { const a = window.innerWidth / window.innerHeight, ia = im.width / im.height;
       if (a < ia) { bg.repeat.set(a / ia, 1); bg.offset.set((1 - a / ia) / 2, 0); } else { bg.repeat.set(1, ia / a); bg.offset.set(0, 1 - ia / a); } } }
   const box = $('chasebox'); box.classList.toggle('locked', !!game.p.lock);
+  // 0.25.4: the aim box sits on the free pointer (the system arrow is hidden over the game)
+  const fp = chaseView() && screen === 'play' && !document.pointerLockElement && input.mouseActive && !input.padUsed && !input.touchUsed;
+  document.body.classList.toggle('freeaim', fp);
+  if (fp) { const [x, y] = input.cursor; box.style.left = x + 'px'; box.style.top = y + 'px'; } else if (box.style.left) { box.style.left = ''; box.style.top = ''; }
 }
 
 // ------------------------------------------------------------------ 0.23.0: cutaways and threat arrows (from Philip's high-speed mech clip)

@@ -408,3 +408,7 @@ body.chase.playing #touch.used .tstick.aim { display: none; }
 .tc-lock { right: calc(max(14px, env(safe-area-inset-right)) + 300px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 160px); width: 60px; height: 60px; }
 .tc-zoom { right: calc(max(14px, env(safe-area-inset-right)) + 388px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 100px); width: 60px; height: 60px; }
 @media (max-height: 500px) { .tc-fire { right: calc(max(14px, env(safe-area-inset-right)) + 236px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 20px); width: 84px; height: 84px; } .tc-lock { right: calc(max(14px, env(safe-area-inset-right)) + 244px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 116px); width: 52px; height: 52px; } .tc-zoom { right: calc(max(14px, env(safe-area-inset-right)) + 330px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 60px); width: 52px; height: 52px; } }
+
+/* 0.25.4 free-pointer aiming: the hex box follows the mouse, no system arrow over the game */
+body.freeaim canvas, body.freeaim #touch { cursor: none; }
+body.freeaim #chasebox { transition: opacity .25s; }
