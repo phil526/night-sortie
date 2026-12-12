@@ -29,7 +29,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.26.2';
+const VERSION = '0.26.3';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
@@ -140,11 +140,11 @@ function startSortie(intro: boolean, hard = false) {
   input.resetTouchCursor();
   audio.unlock(); hardRun = hard;
   closeBay();
-  if ((save.op ?? 0) !== 0) intro = false; // 0.19: the opening film belongs to the Dry Sea
+  // 0.26.3 (Philip: "the intro is not playing at all on either level"): the opening plays before every operation
   newGame();
   applyProfile(game, prof); prof.sorties++; store();
   // 0.21.0: co-op: the second frame (a second pad, or the computer when there is none)
-  if ((save.wing ?? 'cpu') !== 'off') { const q = game.addP2(classOf(save.cls2 ?? 'bastion'), save.wing !== 'p2'); if (intro && (save.op ?? 0) === 0) q.mech.root.visible = false; }
+  if ((save.wing ?? 'cpu') !== 'off') { const q = game.addP2(classOf(save.cls2 ?? 'bastion'), save.wing !== 'p2'); if (intro) q.mech.root.visible = false; }
   menu.hide(); $('title').classList.remove('on'); hud.show(false);
   document.body.classList.add('playing');
   document.body.classList.toggle('touch', input.touchDevice);
@@ -283,9 +283,9 @@ function bayMenu(sel = 0) {
     hover: () => { B.focus = 'SPECIAL'; showFrame(null); },
     act: () => cycleSub(1), left: () => cycleSub(-1), right: () => cycleSub(1),
   });
-  const toggleIntro = () => { if ((save.op ?? 0) === 0) bayIntro = !bayIntro; };
-  const cycleOp = (d: number) => { let i = save.op ?? 0; for (let n = 0; n < STAGES.length; n++) { i = (i + d + STAGES.length) % STAGES.length; if (opOpen(i)) break; } save.op = i; if (save.op !== 0) bayIntro = false; audio.play('tick', 0.8); store(); };
-  const opMap = () => { const at = items.indexOf(opItem); showMap({ sel: save.op ?? 0, confirm: 'SET COURSE', back: 'BACK TO THE HANGAR', onPick: i => { save.op = i; if (i !== 0) bayIntro = false; store(); screen = 'bay'; bayMenu(at); }, onBack: () => { screen = 'bay'; bayMenu(at); } }); };
+  const toggleIntro = () => { bayIntro = !bayIntro; };
+  const cycleOp = (d: number) => { let i = save.op ?? 0; for (let n = 0; n < STAGES.length; n++) { i = (i + d + STAGES.length) % STAGES.length; if (opOpen(i)) break; } save.op = i; audio.play('tick', 0.8); store(); };
+  const opMap = () => { const at = items.indexOf(opItem); showMap({ sel: save.op ?? 0, confirm: 'SET COURSE', back: 'BACK TO THE HANGAR', onPick: i => { save.op = i; store(); screen = 'bay'; bayMenu(at); }, onBack: () => { screen = 'bay'; bayMenu(at); } }); };
   const opItem: MenuItem = {
     label: 'OPERATION',
     value: () => { const S = STAGES[save.op ?? 0]; return `${S.op} · ${S.title}`; },
@@ -299,8 +299,8 @@ function bayMenu(sel = 0) {
   items.push(
     {
       label: hardRun ? 'LAUNCH · NIGHT 2' : 'LAUNCH', cls: 'launch',
-      value: () => (bayIntro && (save.op ?? 0) === 0 ? 'WITH THE OPENING' : 'QUICK DROP'),
-      info: () => `<div class="pname">${hardRun ? 'NIGHT 2 · ' : ''}${STAGES[save.op ?? 0].title}</div><div class="pstats">SORTIE ${prof.sorties + 1}${prof.level > 1 ? `<br>Directorate frames scale with your level: +${Math.round((prof.level - 1) * 4.5)}% armour` : ''}${(save.op ?? 0) === 0 ? '<br>← → opening on or off' : ''}</div>`,
+      value: () => (bayIntro ? 'WITH THE OPENING' : 'QUICK DROP'),
+      info: () => `<div class="pname">${hardRun ? 'NIGHT 2 · ' : ''}${STAGES[save.op ?? 0].title}</div><div class="pstats">SORTIE ${prof.sorties + 1}${prof.level > 1 ? `<br>Directorate frames scale with your level: +${Math.round((prof.level - 1) * 4.5)}% armour` : ''}<br>← → opening on or off</div>`,
       hover: () => { B.focus = 'LAUNCH'; showFrame(null); },
       left: toggleIntro, right: toggleIntro,
       act: () => {
@@ -450,8 +450,8 @@ function showTitle() {
   $('title').classList.add('on');
   audio.song('title');
   // 0.15.0: every sortie starts in the hangar, where the loadout is chosen
-  const items: MenuItem[] = [{ label: save.seenIntro ? 'SORTIE' : 'NEW SORTIE', act: () => openBay(!save.seenIntro, false) }];
-  if (save.night2) items.push({ label: 'NIGHT 2 · HARD', act: () => openBay(false, true) });
+  const items: MenuItem[] = [{ label: save.seenIntro ? 'SORTIE' : 'NEW SORTIE', act: () => openBay(true, false) }];
+  if (save.night2) items.push({ label: 'NIGHT 2 · HARD', act: () => openBay(true, true) });
   items.push({ label: 'HOW TO PLAY', act: showHelp }, { label: 'OPTIONS', act: () => menu.show('OPTIONS', '', options(showTitle), 'title') });
   if (ARCADE) items.push({ label: 'BACK TO ARCADE', act: goToArcade });
   const pl = prof.level > 1 || prof.stash.length || prof.scrap ? `PILOT LV ${prof.level} · SCRAP ${prof.scrap} · ${prof.stash.length} PARTS IN THE HANGAR` : '';
@@ -474,7 +474,7 @@ function pause() {
     { label: 'LOADOUT', act: () => { store(); menu.show('LOADOUT', 'PARTS FITTED TO THE KESTREL · CHANGE AND TUNE THEM IN THE HANGAR BETWEEN SORTIES', [{ label: 'BACK', act: pauseMenu }], '', hangarHtml(game) + pilotBar()); } },
     { label: 'OPTIONS', act: () => menu.show('OPTIONS', '', options(pauseMenu)) },
     { label: 'RESTART SORTIE', act: () => startSortie(false, hardRun) },
-    { label: 'BACK TO THE HANGAR', act: () => openBay(false, hardRun) },
+    { label: 'BACK TO THE HANGAR', act: () => openBay(true, hardRun) },
     { label: 'QUIT TO TITLE', act: showTitle },
   ];
   if (ARCADE) items.push({ label: 'BACK TO ARCADE', act: goToArcade });
@@ -487,7 +487,7 @@ function showDead() {
   menu.show('FRAME LOST', game.checkpoint ? 'Halcyon can drop a fresh Kestrel at the relay beacon.' : 'Halcyon can drop a fresh Kestrel at the landing zone.', [
     { label: 'DROP A NEW FRAME', act: () => { menu.hide(); game.respawn(); screen = 'play'; audio.song('zone'); dropT = 0; } },
     { label: 'RESTART SORTIE', act: () => startSortie(false, hardRun) },
-    { label: 'BACK TO THE HANGAR', act: () => openBay(false, hardRun) },
+    { label: 'BACK TO THE HANGAR', act: () => openBay(true, hardRun) },
     { label: 'QUIT TO TITLE', act: showTitle },
   ]);
 }
@@ -514,10 +514,10 @@ function showClear() {
     { label: next >= 0 ? 'CONTINUE · CAMPAIGN CHART' : 'CAMPAIGN CHART', act: () => {
       const here = stageIndex();
       if (next >= 0) { save.op = next; store(); }
-      showMap({ sel: next >= 0 ? next : here, from: here, to: next >= 0 ? next : undefined, confirm: 'TO THE HANGAR', back: 'TITLE', onPick: i => { save.op = i; store(); openBay(false, hardRun); }, onBack: showTitle });
+      showMap({ sel: next >= 0 ? next : here, from: here, to: next >= 0 ? next : undefined, confirm: 'TO THE HANGAR', back: 'TITLE', onPick: i => { save.op = i; store(); openBay(true, hardRun); }, onBack: showTitle });
     } },
-    { label: 'BACK TO THE HANGAR', act: () => openBay(false, hardRun) },
-    ...(save.night2 && !hardRun ? [{ label: 'NIGHT 2 · HARD', act: () => openBay(false, true) }] : []),
+    { label: 'BACK TO THE HANGAR', act: () => openBay(true, hardRun) },
+    ...(save.night2 && !hardRun ? [{ label: 'NIGHT 2 · HARD', act: () => openBay(true, true) }] : []),
     { label: 'TITLE', act: showTitle },
   ], '', hangarHtml(game));
 }
@@ -686,8 +686,8 @@ function chaseControl(dt: number, inp: PlayerInput, inp2: PlayerInput | null, li
   const free = (!document.pointerLockElement && input.mouseActive && !input.padUsed && !input.touchUsed) || !!tcur;
   const [cux, cuy] = tcur ?? input.cursor, cnx = Math.max(-1, Math.min(1, (cux / window.innerWidth) * 2 - 1)), cny = Math.max(-1, Math.min(1, 1 - (cuy / window.innerHeight) * 2));
   if (live && inp.lockTap) {
-    if (P.hard) { P.hard = false; audio.play('tick', 0.6, 0.9); }
-    else { const t = P.lock ?? game.pickLock(P, P.aimYaw, P.aimPitch, 0.7); if (t) { P.lock = t; P.hard = true; audio.play('lock', 0.7, 1.2); } else audio.play('tick', 0.5, 0.7); }
+    if (P.hard) { P.hard = false; }
+    else { const t = P.lock ?? game.pickLock(P, P.aimYaw, P.aimPitch, 0.7); if (t) { P.lock = t; P.hard = true; } } // 0.26.3: locking is silent
   }
   if (P.hard && (!P.lock || P.lock.dead)) P.hard = false;
   if (live && P.hard && P.lock) {

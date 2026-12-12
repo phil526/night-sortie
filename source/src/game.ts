@@ -547,7 +547,7 @@ export class Game {
         p.paintT = 0.22;
         const fresh = this.pickLock(p, p.aimYaw, p.aimPitch, this.aimCone * 1.6, p.paints);
         const t = p.paints.length === 0 && p.lock ? p.lock : fresh ?? (p.paints.length ? p.paints[p.paints.length % Math.max(1, new Set(p.paints).size)] : null);
-        if (t) { p.paints.push(t); if (main) audio.play('tick', 0.7, 1.3 + p.paints.length * 0.08); }
+        if (t) { p.paints.push(t); } // 0.26.3: painting targets is silent too
       }
       p.paints = p.paints.filter(e => !e.dead);
     }
@@ -923,7 +923,7 @@ export class Game {
       if (Math.sign(da) !== dir || Math.abs(da) > 1.6) continue;
       const sc = Math.abs(da) * 30 + d * 0.3; if (sc < bs && (d < 14 || e.alt || this.world.lineClear(p.x, p.z, e.x, e.z))) { bs = sc; best = e; }
     }
-    if (best) { p.lock = best; p.mech.glint(); audio.play('tick', 0.8, 1.5); }
+    if (best) { p.lock = best; p.mech.glint(); } // 0.26.3: silent
     return !!best;
   }
   private aiGunship(e: Enemy, dt: number, dist: number, p: { x: number; z: number; dead: boolean }) {
