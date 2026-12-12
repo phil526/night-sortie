@@ -28,12 +28,12 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.22.1';
+const VERSION = '0.23.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings and save
-interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; voices?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; cls?: ClassId; wing?: 'off' | 'cpu' | 'p2'; cls2?: ClassId; cam?: 'top' | 'chase'; ops?: Record<string, { clears: number; best: number; grade: string }> }
+interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; voices?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; cls?: ClassId; wing?: 'off' | 'cpu' | 'p2'; cls2?: ClassId; cam?: 'top' | 'chase'; cuts?: boolean; ops?: Record<string, { clears: number; best: number; grade: string }> }
 const SAVE_KEY = 'nightsortie.v1';
 const save: Save = { night2: false, bestGrade: '', best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
@@ -361,6 +361,7 @@ function partMenu(k: Kept, sel = 0, note = '') {
 const options = (back: () => void): MenuItem[] => [
   { label: 'TOUCH CONTROLS', value: () => (save.dpad ? 'D-PAD' : 'JOYSTICK'), act: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); }, left: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); }, right: () => { save.dpad = !save.dpad; input.setDpad(save.dpad); store(); } },
   { label: 'CAMERA', value: () => (save.cam === 'chase' ? 'CHASE (BEHIND)' : 'TOP-DOWN'), act: () => setCam(save.cam === 'chase' ? 'top' : 'chase', false), left: () => setCam(save.cam === 'chase' ? 'top' : 'chase', false), right: () => setCam(save.cam === 'chase' ? 'top' : 'chase', false) },
+  { label: 'CUTAWAYS', value: () => (save.cuts !== false ? 'ON' : 'OFF'), act: () => { save.cuts = save.cuts === false; store(); }, left: () => { save.cuts = save.cuts === false; store(); }, right: () => { save.cuts = save.cuts === false; store(); } },
   { label: 'PICTURE', value: () => (save.quality === 'high' ? 'HIGH' : 'LOW (FASTER)'), act: () => { save.quality = save.quality === 'high' ? 'low' : 'high'; store(); applyQuality(); }, left: () => { save.quality = 'low'; store(); applyQuality(); }, right: () => { save.quality = 'high'; store(); applyQuality(); } },
   { label: 'SOUND EFFECTS', value: () => '■'.repeat(save.sfx) + '□'.repeat(10 - save.sfx), act: () => { save.sfx = (save.sfx + 1) % 11; vol(); }, left: () => { save.sfx = Math.max(0, save.sfx - 1); vol(); }, right: () => { save.sfx = Math.min(10, save.sfx + 1); vol(); } },
   { label: 'RADIO VOICES', value: () => (save.voices !== false ? 'ON' : 'OFF'), act: () => voicesSet(save.voices === false), left: () => voicesSet(save.voices === false), right: () => voicesSet(save.voices === false) },
@@ -584,7 +585,10 @@ function frame(now: number) {
     });
     if (landed === game.players.length) { dropT = -1; dropBrake = false; }
   }
-  if (chaseView()) chaseCamera(dt);
+  game.viewYaw = chaseView() ? camYaw : Math.PI;
+  watchCuts(dt);
+  if (cut) cutCamera(dt);
+  else if (chaseView()) chaseCamera(dt);
   else {
   // camera: follows with a lead towards the aim, and shakes
   const lead = 4.5;
@@ -602,6 +606,7 @@ function frame(now: number) {
   camera.position.set(camTarget.x + CAM.x + (Math.random() - 0.5) * sh, (CAM.y + (portrait ? 8 : 0)) * pull + (Math.random() - 0.5) * sh * 0.5, camTarget.z + (CAM.z + (portrait ? 4 : 0)) * pull + (Math.random() - 0.5) * sh);
   camera.lookAt(camTarget.x, 0, camTarget.z - 1);
   }
+  threatHud(screen === 'play' && dropT < 0 && !cut);
   const co = (window as any).__camOverride; if (co) { camera.position.set(co[0], co[1], co[2]); camera.lookAt(co[3], co[4], co[5]); }
   $('touch').classList.toggle('strike', !!game.level?.strikeReady);
   { const sk = game.arms?.kind ?? null, tb = document.querySelector('.tb-special') as HTMLElement | null;
@@ -620,7 +625,7 @@ function frame(now: number) {
 // Philip 12 Dec: "switch camera to a third person view" like a mech-sim clip. The view sits low behind and to the right of
 // the frame so it stands in the lower left; the right stick / arrows / mouse turn it, the left stick moves relative to it,
 // and the guns fire where it looks, snapping to a lock inside the hexagon aim box. T / L3 / the VIEW key swap views.
-let camYaw = Math.PI, camPitch = 0, chaseDist = 10, chaseSide = 3, chaseReady = false;
+let camYaw = Math.PI, camPitch = 0, chaseDist = 10, chaseSide = 3, chaseReady = false, camAuto = 0, camRoll = 0;
 const chaseAt = new THREE.Vector3(), chaseLook = new THREE.Vector3();
 function chaseView() { return save.cam === 'chase' && (screen === 'play' || screen === 'pause' || screen === 'dead' || screen === 'clear'); }
 /** Body classes, touch label, fov and near plane for the current view. */
@@ -661,7 +666,10 @@ function chaseCamera(dt: number) {
   const wide = window.innerWidth >= window.innerHeight;
   const my = P.mech.root.position.y || 0, gy = W.groundY(P.x, P.z);
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw), rx = -fz, rz = fx;
-  const pit = camPitch - 0.17, cp = Math.cos(pit), sp = Math.sin(pit);
+  // 0.23.0: the view tilts up to keep a gunship overhead in frame
+  { const L = game.p.lock, up = L && L.alt && L.alt > 3 && !L.dead ? Math.max(0, Math.min(0.36, Math.atan2(L.alt + 1 - 4.2, Math.max(6, Math.hypot(L.x - P.x, L.z - P.z))) * 0.85)) : 0;
+    camAuto += (up - camAuto) * Math.min(1, dt * 2.5); }
+  const pit = camPitch - 0.17, cp = Math.cos(pit), sp = Math.sin(pit); // camAuto tilts only the look (below), so the camera keeps its height
   const side = wide ? 3.3 : 1.4, want = wide ? 11 : 13.5;
   // pivot over the right shoulder; the camera swings back from it, pulled in where a cliff or outcrop is in the way
   // hugging a cliff on the right: slide the shoulder pivot back towards the frame so it never sits inside the rock
@@ -682,9 +690,12 @@ function chaseCamera(dt: number) {
   const sh = game.shake * game.shake * 0.5;
   const cx = px - fx * cp * chaseDist + (Math.random() - 0.5) * sh, cy = py - sp * chaseDist + 1 + (Math.random() - 0.5) * sh * 0.5, cz = pz - fz * cp * chaseDist + (Math.random() - 0.5) * sh;
   chaseAt.set(cx, Math.max(cy, gy + 1.2), cz);
-  chaseLook.set(px + fx * cp * 30, py + sp * 30 - 0.6, pz + fz * cp * 30);
+  { const lp = pit + camAuto, lc = Math.cos(lp); chaseLook.set(px + fx * lc * 30, py + Math.sin(lp) * 30 - 0.6, pz + fz * lc * 30); }
   if (!chaseReady) { camera.position.copy(chaseAt); chaseReady = true; } else camera.position.lerp(chaseAt, Math.min(1, dt * 18));
   camera.lookAt(chaseLook);
+  // 0.23.0: like the clip, the camera banks into strafes and dashes, and widens a touch on boost
+  { const lat = P.vx * rx + P.vz * rz, roll = Math.max(-0.075, Math.min(0.075, -lat * 0.0042)); camRoll += (roll - camRoll) * Math.min(1, dt * 5); camera.rotateZ(camRoll);
+    const f0 = wide ? 56 : 74, fw = f0 + (P.boosting ? 5 : 0); if (Math.abs(camera.fov - fw) > 0.05) { camera.fov += (fw - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); } }
   camTarget.set(P.x + fx * 6, 0, P.z + fz * 6); // the top-down view picks up from here if swapped back
   // looking along the ground, the far canyon fades into the night sooner so the far end is never drawn (iPad)
   { const f = game.scene.fog as THREE.Fog; f.near = Math.min(f.near, 62); f.far = Math.min(f.far, 168); }
@@ -693,6 +704,71 @@ function chaseCamera(dt: number) {
     if (bg && !(bg as any).isCubeTexture && im && im.width) { const a = window.innerWidth / window.innerHeight, ia = im.width / im.height;
       if (a < ia) { bg.repeat.set(a / ia, 1); bg.offset.set((1 - a / ia) / 2, 0); } else { bg.repeat.set(1, ia / a); bg.offset.set(0, 1 - ia / a); } } }
   const box = $('chasebox'); box.classList.toggle('locked', !!game.p.lock);
+}
+
+// ------------------------------------------------------------------ 0.23.0: cutaways and threat arrows (from Philip's high-speed mech clip)
+// A short letterboxed shot of a big moment (the commander's entrance, an ace or gunship going down), in either camera,
+// then straight back to play. The pilot can't be hurt while it runs.
+let cut: { t: number; dur: number; x: number; y: number; z: number; side: number; r: number } | null = null;
+let cutSeen = new Set<number>(), cutBoss = false, cutGame: unknown = null, cutWait: { t: number; go: () => void } | null = null;
+function startCut(x: number, y: number, z: number, dur: number, r: number) {
+  if (cut || save.cuts === false) return;
+  cut = { t: 0, dur, x, y, z, side: Math.random() < 0.5 ? -1 : 1, r };
+  $('cine').classList.add('on'); document.body.classList.add('cutting'); game.p.inv = Math.max(game.p.inv, dur + 0.4); if (game.p2) game.p2.inv = Math.max(game.p2.inv, dur + 0.4);
+}
+function watchCuts(dt: number) {
+  if (cutGame !== game) { cutGame = game; cutSeen = new Set(); cutBoss = false; cut = null; cutWait = null; document.body.classList.remove('cutting'); }
+  if (screen !== 'play' || dropT >= 0) { cutWait = null; return; }
+  if (cutWait && (cutWait.t -= dt) <= 0) { const w = cutWait; cutWait = null; if (!game.p.dead) w.go(); }
+  const b = game.boss;
+  if (!cutBoss && game.bossSeen && b) { cutBoss = true; startCut(b.x, 4.5, b.z, 1.7, 15); }
+  for (const e of game.foes) {
+    if (!e.dead || cutSeen.has(e.id)) continue; cutSeen.add(e.id);
+    if (e.kind === 'boss' || (e.kind === 'elite' && e.rank >= 2) || (e.gunship && (e.alt ?? 0) < 7.5)) { // a gunship gets a cutaway when it's shot down low on a strafing run
+      // cut in a beat after the kill, once the white flash has gone and the fireball is rolling
+      if (Math.hypot(e.x - game.p.x, e.z - game.p.z) < 60) { const boss = e.kind === 'boss', x = e.x, y = (e.alt ?? 0) + 2.5, z = e.z; cutWait = { t: boss ? 0.3 : 0.34, go: () => startCut(x, y, z, boss ? 2 : 1.15, boss ? 17 : 13) }; }
+    }
+  }
+}
+function cutCamera(dt: number) {
+  const c = cut!; c.t += dt;
+  const W = game.world, k = c.t / c.dur, base = Math.atan2(game.p.x - c.x, game.p.z - c.z);
+  // pick the side with open ground once, then orbit; pull in so the camera never sits inside rock
+  const open = (a: number, r: number) => { const x = c.x + Math.sin(a) * r, z = c.z + Math.cos(a) * r, y = Math.max(W.heightAt(x, z) + 1.4, c.y * 0.35 + 1.2); return !(W.solid(x, y, z) || W.heightAt(x, z) > y - 0.8); };
+  if (c.t === dt) { let best = c.side; for (const sd of [c.side, -c.side, 0]) { if (open(base + sd * 1.1, c.r * 0.7)) { best = sd; break; } } c.side = best; }
+  const a = base + c.side * (1.1 + k * 0.5);
+  let r = c.r; while (r > 3 && !open(a, r)) r -= 0.75;
+  for (let q = 0.2; q < 1; q += 0.2) { const qx = c.x + Math.sin(a) * r * q, qz = c.z + Math.cos(a) * r * q; if (W.solid(qx, c.y, qz) || W.heightAt(qx, qz) > c.y - 0.5) { r = Math.max(3, r * q - 0.5); break; } }
+  const cx = c.x + Math.sin(a) * r, cz = c.z + Math.cos(a) * r;
+  camera.position.set(cx, Math.max(W.heightAt(cx, cz) + 1.4, c.y * 0.35 + 1.2), cz);
+  camera.lookAt(c.x, c.y, c.z);
+  if (camera.near !== 0.3) { camera.near = 0.3; camera.fov = window.innerWidth / window.innerHeight < 1 ? 70 : 50; camera.updateProjectionMatrix(); }
+  if (c.t >= c.dur) { cut = null; $('cine').classList.remove('on'); document.body.classList.remove('cutting'); chaseReady = false; resize(); }
+}
+/** Red arrows on the screen edge for missile salvos, ambushes and close foes the view can't see. */
+let thrEl: HTMLDivElement | null = null; const thrV = new THREE.Vector3();
+function threatHud(show: boolean) {
+  if (!thrEl) { thrEl = document.createElement('div'); thrEl.id = 'threats'; for (let i = 0; i < 8; i++) { const a = document.createElement('div'); a.className = 'thr'; a.innerHTML = '<i></i><span></span>'; thrEl.appendChild(a); } $('hud').appendChild(thrEl); }
+  const els = thrEl.children as HTMLCollectionOf<HTMLElement>; let n = 0;
+  if (show && game) {
+    const W = window.innerWidth, H = window.innerHeight, p = game.p;
+    const put = (x: number, y: number, z: number, cls: string, label: string) => {
+      if (n >= els.length) return;
+      thrV.set(x, y, z).project(camera);
+      const on = thrV.z < 1 && Math.abs(thrV.x) < 0.92 && Math.abs(thrV.y) < 0.88; if (on && cls !== 'mis') return;
+      let sx = thrV.x, sy = thrV.y; if (thrV.z > 1) { sx = -sx; sy = -sy; if (Math.abs(sy) < 0.2) sy = -0.9; }
+      if (on) { sy = Math.max(sy, -0.6); }
+      const m = Math.max(Math.abs(sx) / 0.9, sy > 0 ? sy / 0.62 : -sy / 0.58) || 1; sx /= m; sy /= m; // clear of the objective/radar at the top and the gauges at the bottom
+      const px = (sx * 0.5 + 0.5) * W, py = (-sy * 0.5 + 0.5) * H, ang = Math.atan2(sx, sy);
+      const el = els[n++]; el.className = 'thr on ' + cls; (el.lastChild as HTMLElement).textContent = label;
+      el.style.transform = `translate(${px}px, ${py}px)`; (el.firstChild as HTMLElement).style.transform = `rotate(${ang}rad)`;
+    };
+    for (const w of game.angles.warn) put(w.x, 3, w.z, w.kind === 'missile' ? 'mis' : 'amb', w.kind === 'missile' ? 'MISSILES' : 'CONTACT');
+    const near = game.foes.filter(e => e.aggro && !e.dead && (e.kind === 'grunt' || e.kind === 'drone' || e.kind === 'elite' || e.kind === 'crawler') && Math.hypot(e.x - p.x, e.z - p.z) < 34)
+      .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+    for (const e of near) put(e.x, (e.alt ?? 0) + 2, e.z, e.alt ? 'air' : 'foe', e.alt ? 'ABOVE' : '');
+  }
+  for (let i = n; i < els.length; i++) if (els[i].classList.contains('on')) els[i].className = 'thr';
 }
 
 // ------------------------------------------------------------------ 0.21.0: co-op tags over each frame and P2's own gauge strip

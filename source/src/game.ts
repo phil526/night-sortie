@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { World, rng, AREAS, CLOUD_T } from './world';
 import { ST } from './stages';
+import { Angles } from './angles';
 import { stageSky } from './sky';
 import { Weather } from './weather';
 import { WINDOW } from './dress';
@@ -36,8 +37,10 @@ export interface Enemy {
   phase: number; summoned: boolean; lastFoot: [number, number] | null; radius: number; xp: number;
   sniper?: boolean; duel?: boolean; post?: boolean; escort?: boolean; misOnly?: boolean; ping?: number;
   job?: 'weld' | 'fuel' | 'scan'; jx?: number; jz?: number;
+  /** 0.23.0: gunships fly high (alt) and dive in strafing runs. */
+  gunship?: boolean; alt?: number; diveCd?: number; dive?: number; diveX?: number; diveZ?: number;
 }
-interface Bullet { x: number; y: number; z: number; vx: number; vz: number; life: number; dmg: number; mine: boolean; col: number; len: number; w: number; whiz?: boolean; splash?: number; fx?: string }
+interface Bullet { x: number; y: number; z: number; vx: number; vz: number; vy?: number; life: number; dmg: number; mine: boolean; col: number; len: number; w: number; whiz?: boolean; splash?: number; fx?: string }
 interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; mine: boolean; target: Enemy | null; arm: number; speed: number; turn: number; trailT: number; big: boolean; kind?: 'rocket' | 'swarm'; wob?: number }
 interface Shell { x: number; z: number; t: number; max: number; dmg: number; r: number; mine?: boolean }
 export interface Loot { id: number; x: number; z: number; kind: 'part' | 'ammo' | 'repair' | 'flare' | 'weapon'; part?: Part; grade: Grade; t: number; beam?: THREE.Mesh; label: string; sub?: Sub; obj?: THREE.Object3D | null }
@@ -147,6 +150,7 @@ export class Game {
     this.populate();
     this.level = new Level(this); this.level.build();
     this.imm = new Immerse(this);
+    this.angles = new Angles(this);
     this.arms = new Arms(this);
     // the first special weapon waits on the sand a little way in, so every sortie gets to try one
     { const at = this.world.routeAt(0.085); let x = at.x, z = at.z; for (let k = 0; k < 40; k++) { const tx = at.x + (k % 2 ? 1 : -1) * (2 + k * 0.5), tz = at.z + (k % 3 - 1) * 2; if (!this.world.blocked(tx, tz, 1.5)) { x = tx; z = tz; break; } } this.addLoot(x, z, 'weapon', 2, undefined, this.arms.roll()); }
@@ -252,7 +256,7 @@ export class Game {
     this.updateShells(dt);
     this.updateLoot(dt);
     this.updateWorld(dt);
-    this.level.update(dt, inp);
+    this.level.update(dt, inp); this.angles.update(dt);
     this.imm.update(dt);
     this.updateDebris(dt);
     this.fx.update(dt); this.fadeGhosts(dt);
@@ -266,6 +270,9 @@ export class Game {
   // ------------------------------------------------------------------ player
   /** 0.22.0: how far off the aim a lock still pulls the guns onto it (wider in the chase camera's aim box). */
   aimCone = 0.22;
+  /** 0.23.0: which way the view faces (world yaw; the top-down camera looks up -z = PI), for 'behind you' calls and ambushes. */
+  viewYaw = Math.PI;
+  angles!: Angles;
   private updatePlayer(dt: number, inp: PlayerInput, p: Player) {
     const W = this.world, st = p.st, main = p === this.p, C = p.cls, G = C.gun;
     if (p.dead) return;
@@ -492,7 +499,8 @@ export class Game {
         const side = cid === 'swift' ? ((p.twin = !p.twin) ? 0.42 : -0.42) : 0;
         if (side) { v3.x += sz * side; v3.z -= sx * side; }
         // start the round from the muzzle, but along the aim line from the frame's chest so close shots still land
-        this.bullets.push({ x: p.x + sx * 1.2 + sz * side, y: 1.9, z: p.z + sz * 1.2 - sx * side, vx: sx * 95 * G.speed, vz: sz * 95 * G.speed, life: 0.6 / G.speed, dmg: 25 * G.dmg * (1 + st.rifleDmg / 100) * p.dmgLv * (this.imm.overwatch ? 1.5 : 1), mine: true, col: G.col, len: G.len, w: G.w, splash: G.splash || undefined, fx: cid });
+        const la = p.lock?.alt ?? 0, lvy = la > 1 && p.lock ? ((la + 1.6 - 1.9) * 95 * G.speed) / Math.max(4, Math.hypot(p.lock.x - p.x, p.lock.z - p.z)) : 0; // 0.23.0: rounds climb to a gunship overhead
+        this.bullets.push({ vy: lvy || undefined, x: p.x + sx * 1.2 + sz * side, y: 1.9, z: p.z + sz * 1.2 - sx * side, vx: sx * 95 * G.speed, vz: sz * 95 * G.speed, life: 0.6 / G.speed, dmg: 25 * G.dmg * (1 + st.rifleDmg / 100) * p.dmgLv * (this.imm.overwatch ? 1.5 : 1), mine: true, col: G.col, len: G.len, w: G.w, splash: G.splash || undefined, fx: cid });
         if (cid === 'bastion') this.fx.cannonBlast(v3.x, v3.y, v3.z, sx, sz);
         else if (cid === 'swift') this.fx.needleMuzzle(v3.x, v3.y, v3.z, sx, sz);
         else { this.fx.muzzle(v3.x, v3.y, v3.z, sx, sz, 0xffc060, true); this.fx.glow.emit(v3.x + sx * 0.4, v3.y, v3.z + sz * 0.4, sx * 3, 0, sz * 3, 0.05, 3.4, 1.6, 0xfff0c0, 0xff9030, 1, 6); }
@@ -668,7 +676,7 @@ export class Game {
       for (const o of this.foes) { if (o === e || o.dead || Math.abs(o.z - e.z) > 5 || inert(o)) continue; const dx = e.x - o.x, dz = e.z - o.z, d = Math.hypot(dx, dz), min = e.radius + o.radius; if (d < min && d > 0.01) { e.x += (dx / d) * (min - d) * 0.5; e.z += (dz / d) * (min - d) * 0.5; } }
       for (const q of this.players) { const dq = Math.hypot(e.x - q.x, e.z - q.z); if (dq < e.radius + 1.3 && dq > 0.01) { e.x += ((e.x - q.x) / dq) * (e.radius + 1.3 - dq); e.z += ((e.z - q.z) / dq) * (e.radius + 1.3 - dq); } }
       if (e.kind !== 'drone') W.collide(e, e.radius);
-      const root = this.rootOf(e)!; root.position.set(e.x, 0, e.z);
+      const root = this.rootOf(e)!; root.position.set(e.x, e.alt ?? 0, e.z);
       if (e.shieldMesh) { e.shieldMesh.visible = e.shield > 0; const su = (e.shieldMesh.material as THREE.ShaderMaterial).uniforms; if (su) { su.uTime.value = this.t; su.uLow.value = e.shield < (e.kind === 'boss' ? 180 : 60) ? 1 : 0; } }
       if (e.ring) e.ring.rotation.z += dt;
     }
@@ -779,6 +787,7 @@ export class Game {
     const p = this.level.targetOf(e), dr = e.drone!;
     if (p !== this.p) dist = Math.hypot(p.x - e.x, p.z - e.z);
     let tx = 0, tz = 0;
+    if (e.gunship) { this.aiGunship(e, dt, dist, p); return; }
     if (e.aggro && !p.dead) {
       e.orbit += dt * 0.8 * e.strafe * e.spdMul;
       const R = 12 + Math.sin(this.t * 0.7 + e.id) * 3;
@@ -798,6 +807,40 @@ export class Game {
     if (this.world.distAt(e.x, e.z) > 0) this.world.collide(e, 1);
     e.yaw = Math.atan2(p.x - e.x, p.z - e.z);
     dr.root.rotation.y = e.yaw;
+    dr.animate(dt, this.t + e.id, e.vx, e.vz, e.yaw);
+  }
+  /** 0.23.0: a gunship circles high over the pilot, drops missiles, then dives in a strafing run across them and climbs away. */
+  private aiGunship(e: Enemy, dt: number, dist: number, p: { x: number; z: number; dead: boolean }) {
+    const dr = e.drone!; let tx = 0, tz = 0, want = ST.id === 'jungle' ? 9.5 : 15; // under the jungle canopy, not lost in it
+    e.diveCd = (e.diveCd ?? 4) - dt;
+    if (e.dive && e.dive > 0) {
+      e.dive -= dt; want = 4.2;
+      const gx = (e.diveX ?? p.x) - e.x, gz = (e.diveZ ?? p.z) - e.z, gl = Math.hypot(gx, gz) || 1;
+      tx = (gx / gl) * 26; tz = (gz / gl) * 26;
+      e.fireCd -= dt;
+      if ((e.alt ?? 0) < 8 && e.fireCd <= 0 && dist < 34) {
+        e.fireCd = 0.11;
+        const a = Math.atan2(p.x - e.x, p.z - e.z) + (Math.random() - 0.5) * 0.1, y0 = (e.alt ?? 0) + 1.4, t = Math.max(0.08, dist / 38);
+        this.bullets.push({ x: e.x, y: y0, z: e.z, vx: Math.sin(a) * 38, vz: Math.cos(a) * 38, vy: (1.7 - y0) / t, life: 1.3, dmg: 7 * e.dmgMul, mine: false, col: 0xff8040, len: 1.3, w: 0.34 });
+        if (Math.random() < 0.5) { this.fx.muzzle(e.x + Math.sin(a), y0, e.z + Math.cos(a), Math.sin(a), Math.cos(a), 0xff8040); audio.from(e.x, y0, e.z).play('foeShot', 0.3, 1.45); }
+      }
+      if (e.dive <= 0) e.diveCd = 5 + this.r() * 3;
+    } else if (e.aggro && !p.dead) {
+      e.orbit += dt * 0.55 * e.strafe * e.spdMul;
+      const R = 22, gx = p.x + Math.sin(e.orbit) * R - e.x, gz = p.z + Math.cos(e.orbit) * R - e.z, gl = Math.hypot(gx, gz) || 1, sp = Math.min(17, gl * 1.6);
+      tx = (gx / gl) * sp; tz = (gz / gl) * sp;
+      e.misCd -= dt;
+      if (e.misCd <= 0 && dist < 45) { e.misCd = 6 + this.r() * 3; this.chat?.missiles(); for (let i = 0; i < 2; i++) this.missiles.push({ x: e.x, y: (e.alt ?? 0), z: e.z, vx: (i ? 4 : -4), vy: -2, vz: 0, life: 4, dmg: 30 * e.dmgMul, mine: false, target: null, arm: 0.3, speed: 10, turn: 2.6, trailT: 0, big: false }); }
+      if (e.diveCd <= 0 && dist < 40) {
+        // line up a run straight over the pilot and out the far side
+        e.dive = 2.4; const a = Math.atan2(p.x - e.x, p.z - e.z); e.diveX = p.x + Math.sin(a) * 26; e.diveZ = p.z + Math.cos(a) * 26; e.fireCd = 0.5;
+        audio.from(e.x, e.alt ?? 10, e.z).play('dash', 0.6, 0.7);
+      }
+    } else { e.orbit += dt * 0.5; tx = Math.cos(e.orbit) * 4; tz = -Math.sin(e.orbit) * 4; }
+    e.alt = (e.alt ?? want) + (want - (e.alt ?? want)) * Math.min(1, dt * (e.dive && e.dive > 0 ? 1.8 : 0.9));
+    this.moveFrame(e, dt, tx, tz, e.dive && e.dive > 0 ? 4 : 2);
+    const hx = e.vx, hz = e.vz; e.yaw = e.dive && e.dive > 0 && Math.hypot(hx, hz) > 2 ? Math.atan2(hx, hz) : Math.atan2(p.x - e.x, p.z - e.z);
+    dr.root.rotation.y = e.yaw; dr.root.rotation.z = Math.max(-0.5, Math.min(0.5, -(hx * Math.cos(e.yaw) - hz * Math.sin(e.yaw)) * 0.03));
     dr.animate(dt, this.t + e.id, e.vx, e.vz, e.yaw);
   }
   private aiCrawler(e: Enemy, dt: number, dist: number) {
@@ -863,7 +906,7 @@ export class Game {
     }
     this.kills++; this.p.mech.setKills(this.kills);
     const size = e.kind === 'boss' ? 2.6 : e.kind === 'elite' ? 1.6 : e.kind === 'crawler' ? 1.4 : e.kind === 'drone' ? 0.7 : 1.1;
-    this.fx.death(e.x, e.kind === 'drone' ? 2.2 : 1.4, e.z, size, () => { this.shake = Math.max(this.shake, 0.25 * size); });
+    this.fx.death(e.x, (e.alt ?? 0) + (e.kind === 'drone' ? 2.2 : 1.4), e.z, size, () => { this.shake = Math.max(this.shake, 0.25 * size); });
     this.world.scorch.add(e.x, e.z, 5 * size, this.r() * 6);
     audio.from(e.x, 1.5, e.z).play('boom', Math.min(1, 0.6 + size * 0.2), e.kind === 'drone' ? 1.3 : 1);
     if (e.kind !== 'drone') this.fx.after(0.35, () => audio.from(e.x, 1, e.z).play('collapse', Math.min(1, 0.5 + size * 0.2), size > 1.5 ? 0.85 : 1));
@@ -999,7 +1042,7 @@ export class Game {
     const p = this.p, W = this.world, q2 = this.p2;
     for (const b of this.bullets) {
       const ox = b.x, oz = b.z;
-      b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt;
+      b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt; if (b.vy) b.y += b.vy * dt;
       if (W.solid(b.x, b.y, b.z)) { b.life = 0; if (b.splash) this.burst(b); this.imm.hit(b.x, b.z, b.mine ? b.dmg : b.dmg * 0.5); const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, b.y, b.z, b.vx / bl, b.vz / bl); if (Math.random() < 0.3) audio.from(b.x, b.y, b.z).play('rico', 0.8, 0.8 + Math.random() * 0.5); continue; } // 0.18.0: rounds whine off the rock
       if (b.life <= 0 && b.splash) this.burst(b);
       else if (b.life <= 0 && b.mine && Math.random() < 0.5) { const bl = Math.hypot(b.vx, b.vz) || 1; this.fx.impact(b.x, 0.3, b.z, b.vx / bl, b.vz / bl); audio.from(b.x, 0.3, b.z).play('puff', 0.7, 0.8 + Math.random() * 0.4); }
@@ -1042,7 +1085,7 @@ export class Game {
       let tx: number, ty: number, tz: number;
       const tg = m.mine ? (m.target && !m.target.dead ? m.target : null) : null;
       if (m.big) { tx = m.x; ty = m.y + 10; tz = m.z - 10; }
-      else if (m.mine) { if (tg) { tx = tg.x; ty = tg.kind === 'drone' ? 2.2 : 1.6; tz = tg.z; } else { tx = m.x + m.vx; ty = 1.6; tz = m.z + m.vz; } }
+      else if (m.mine) { if (tg) { tx = tg.x; ty = (tg.alt ?? 0) + (tg.kind === 'drone' ? 2.2 : 1.6); tz = tg.z; } else { tx = m.x + m.vx; ty = 1.6; tz = m.z + m.vz; } }
       else { const tp = this.nearestPlayer(m.x, m.z); tx = tp.x; ty = 1.6; tz = tp.z; }
       const dx = tx - m.x, dy = ty - m.y, dz = tz - m.z, dl = Math.hypot(dx, dy, dz) || 1;
       if (m.arm <= 0) {
