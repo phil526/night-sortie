@@ -185,10 +185,10 @@ class Ribbons {
     let v = 0, n = 0;
     for (const r of this.ribs) {
       if (this.clock - r.last > 0.12) r.ended = true;
-      const L0 = r.style === 1 ? 2.7 : r.big ? life * 1.4 : life;
+      const L0 = r.style === 1 ? 0.75 : r.big ? life * 1.4 : life;
       while (r.pts.length && this.clock - r.pts[0].t > L0) r.pts.shift();
       // the smoke hangs, rises a little and curls (the clip smoke drifts and waves a little more, and spreads)
-      const dr = r.style === 1 ? 0.75 : 0.45, up = r.style === 1 ? 0.28 : 0.35;
+      const dr = r.style === 1 ? 0.15 : 0.45, up = r.style === 1 ? 0.1 : 0.35;
       for (const q of r.pts) { const age = this.clock - q.t; q.y += dt * up; q.x += Math.sin(age * 2.2 + r.seed + q.t * 3) * dt * dr; q.z += Math.cos(age * 1.7 + r.seed * 1.3 + q.t * 2) * dt * dr; }
     }
     this.ribs = this.ribs.filter(r => r.pts.length > 1 || !r.ended);
@@ -196,7 +196,7 @@ class Ribbons {
     for (const r of this.ribs) {
       const pts = r.pts; if (pts.length < 2) continue;
       let psx = 0, psy = 0, psz = 0;
-      const v0 = v, S = r.style === 1, L = S ? 2.7 : r.big ? life * 1.4 : life;
+      const v0 = v, S = r.style === 1, L = S ? 0.75 : r.big ? life * 1.4 : life;
       for (let i = 0; i < pts.length; i++) {
         const q = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
         d.set(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
@@ -208,8 +208,8 @@ class Ribbons {
         { const sl = side.length(); if (i > 0 && sl < 0.6) { const kk = (0.6 - sl) * 3; side.x += psx * kk; side.y += psy * kk; side.z += psz * kk; } side.normalize(); }
         psx = side.x; psy = side.y; psz = side.z;
         const age = this.clock - q.t, k = age / L;
-        const w = S ? 0.12 + Math.sqrt(age) * 0.62 : (r.big ? 0.4 : 0.16) + Math.sqrt(age) * (r.big ? 0.8 : 0.42);
-        const al = S ? Math.pow(Math.max(0, 1 - k), 1.15) * 0.78 * Math.min(1, (pts.length - 1 - i + 1) * 0.35 + 0.15)
+        const w = S ? 0.045 + Math.sqrt(age) * 0.1 : (r.big ? 0.4 : 0.16) + Math.sqrt(age) * (r.big ? 0.8 : 0.42);
+        const al = S ? Math.pow(Math.max(0, 1 - k), 1.3) * 0.42 * Math.min(1, (pts.length - 1 - i + 1) * 0.35 + 0.15)
           : Math.pow(Math.max(0, 1 - k), 1.4) * (r.big ? 0.8 : 0.62) * Math.min(1, (pts.length - 1 - i + 1) * 0.5 + 0.2);
         const hot = Math.max(0, 1 - age / 0.07);
         for (const sgn of [-1, 1]) {
@@ -381,11 +381,10 @@ export class Fx {
   /** Missile exhaust: a curling painted ribbon (one per missile, keyed by the missile) plus a few puffs for body. */
   trail(x: number, y: number, z: number, big = false, key?: object, style = 0) {
     if (style === 1 && key) {
-      // 0.25.0 clip trail: a thick soft white smoke ribbon that hangs and drifts, behind a pink-magenta head with a hot orange core
+      // 0.25.1: a thin short white streak right behind the missile (Philip: smaller, thinner, barely trailing), behind a pink-magenta head with a hot orange core
       this.ribbons.push(key, x, y, z, big, 1);
-      this.glow.emit(x, y, z, 0, 0, 0, 0.05, 1.15, 0.5, 0xff9ce8, 0xd02aa8, 0.9);
+      this.glow.emit(x, y, z, 0, 0, 0, 0.05, 0.8, 0.35, 0xff9ce8, 0xd02aa8, 0.9);
       this.glow.emit(x, y, z, 0, 0, 0, 0.035, 0.5, 0.25, 0xfff4d8, 0xff8a30, 1);
-      if (Math.random() < 0.12) this.smoke.emit(x, y, z, (Math.random() - 0.5) * 0.5, 0.25, (Math.random() - 0.5) * 0.5, 2.4, 0.8, 2.6, 0xf2f2f4, 0xa4a8b4, 0.2, 0.8, 0.1, (Math.random() - 0.5) * 2);
       return;
     }
     if (key) this.ribbons.push(key, x, y, z, big);
