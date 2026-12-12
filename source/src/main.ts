@@ -28,7 +28,7 @@ import { OVA } from './render/mechs';
 import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.25.0';
+const VERSION = '0.25.1';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
