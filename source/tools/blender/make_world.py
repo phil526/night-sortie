@@ -297,6 +297,6 @@ if __name__ == '__main__':
     reset()
     objs = [ledge(), pillar(), rubble(), arch(), halcyon(), dropcrate(), blackbox(), bowser()]
     for o in objs: print(o.name, tri_count(o))
-    export(os.path.join(ROOT, 'assets/models/ns_world.glb'), objs)
+    export(os.path.join(ROOT, 'tools/raw/ns_world.glb'), objs)
     if '--render' in sys.argv: render(objs, '/tmp/ns/renders/world.png')
     if '--ship' in sys.argv: render_close(objs)

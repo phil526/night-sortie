@@ -8,6 +8,9 @@ import { type Profile, SLOTS, fitted, tuned } from './profile';
 
 const RATE_NAME: Record<Slot, string> = { RIFLE: 'FIREPOWER', MISSILES: 'MISSILES', SABER: 'SABER', ARMOUR: 'ARMOUR', THRUSTERS: 'MOBILITY' };
 /** 0..100 per slot: a base the pilot's level lifts, plus the part's power. */
+/** 0.21.0: the class shown on the deck (FRAME STATUS header). */
+let frameLabel = 'AV-7 KESTREL';
+export function setFrameLabel(s: string) { frameLabel = s; }
 export function ratings(pr: Profile, swap?: { slot: Slot; part: Part | null }): number[] {
   return SLOTS.map(s => {
     const k = fitted(pr, s), p = swap && swap.slot === s ? swap.part : k ? tuned(k) : null;
@@ -26,7 +29,7 @@ export function frameHtml(pr: Profile, focus?: Slot | null, preview?: Part | nul
     return `<div class="frow${focus === s ? ' on' : ''}"><span class="fn">${RATE_NAME[s]}</span><span class="fbar"><i class="fb" style="width:${lo}%;--c:${col}"></i>${d > 0 ? `<i class="fup" style="left:${lo}%;width:${d}%"></i>` : d < 0 ? `<i class="fdn" style="left:${lo}%;width:${-d}%"></i>` : ''}<u></u></span><b class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${b}${d ? `<small>${d > 0 ? '+' : ''}${d}</small>` : ''}</b></div>`;
   }).join('');
   const sc = frameScore(now), sn = frameScore(nxt);
-  return `<div class="frame"><div class="fhead"><span>FRAME STATUS</span><em>RX-07 KESTREL</em></div>${rows}<div class="fscore">FRAME RATING <b>${sn}</b>${sn !== sc ? `<small class="${sn > sc ? 'up' : 'down'}">${sn > sc ? '▲' : '▼'} ${Math.abs(sn - sc)}</small>` : ''}</div></div>`;
+  return `<div class="frame"><div class="fhead"><span>FRAME STATUS</span><em>${frameLabel}</em></div>${rows}<div class="fscore">FRAME RATING <b>${sn}</b>${sn !== sc ? `<small class="${sn > sc ? 'up' : 'down'}">${sn > sc ? '▲' : '▼'} ${Math.abs(sn - sc)}</small>` : ''}</div></div>`;
 }
 
 // ------------------------------------------------------------------ the install moment

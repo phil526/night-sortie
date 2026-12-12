@@ -17,20 +17,21 @@ import { Bay } from './bay';
 import { GRADE_COL, GRADE_NAME, type Slot, type Part } from './loot';
 import { kitFit } from './profile';
 import { applyKit } from './render/kit';
-import { frameHtml, ratings, startInstall, updateInstall, installing } from './frameui';
+import { frameHtml, ratings, startInstall, updateInstall, installing, setFrameLabel } from './frameui';
 import { GRADE_HEX } from './loot';
 import { loadProfile, applyProfile, syncProfile, SLOTS, fitted, tuned, slotParts, isFitted, partHtml, compareHtml, tuneCost, scrapValue, scrapPart, xpNeed, TUNE_MAX, STASH_MAX, LEVEL_MAX, gradeBonus, type Kept } from './profile';
 import { Opening } from './opening';
 import { STAGES, ST, setStage } from './stages';
 import { OVA } from './render/mechs';
+import { CLASS_IDS, classOf, classHtml, type ClassId } from './classes';
 import { BIND_ACTS, PAD_ACTS, ACT_LABEL, defaultKeys, defaultPad, mergeBinds, keysText, padText, keyName, padName, type BindAct, type KeyBinds, type PadBinds } from './controls';
 
-const VERSION = '0.20.0';
+const VERSION = '0.21.0';
 const $ = (id: string) => document.getElementById(id)!;
 const qs = new URLSearchParams(location.search);
 
 // ------------------------------------------------------------------ settings and save
-interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; ops?: Record<string, { clears: number; best: number; grade: string }> }
+interface Save { night2: boolean; bestGrade: string; best: number; clears: number; dpad: boolean; quality: 'high' | 'low'; sfx: number; recSound?: boolean; mus: number; seenIntro: boolean; keys?: KeyBinds; pad?: PadBinds; pilot?: unknown; op?: number; cls?: ClassId; wing?: 'off' | 'cpu' | 'p2'; cls2?: ClassId; ops?: Record<string, { clears: number; best: number; grade: string }> }
 const SAVE_KEY = 'nightsortie.v1';
 const save: Save = { night2: false, bestGrade: '', best: 0, clears: 0, dpad: false, quality: XBOX ? 'low' : 'high', sfx: 8, mus: 6, seenIntro: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* fresh */ }
@@ -79,7 +80,7 @@ const menu = new Menu();
 let game: Game;
 type Screen = 'title' | 'bay' | 'intro' | 'play' | 'pause' | 'dead' | 'clear';
 let screen: Screen = 'title';
-let dropT = -1, dropBrake = false;
+let dropT = -1, dropBrake = false, coopZoom = 1;
 let opening: Opening | null = null;
 
 const events = {
@@ -98,7 +99,7 @@ function newGame() {
   OVA.ink = save.quality === 'high';
   if (game) { game.fx.clear(); }
   setStage(save.op ?? 0);
-  game = new Game(events, save.quality, hardRun, prof.level);
+  game = new Game(events, save.quality, hardRun, prof.level, classOf(save.cls));
   $('zone').textContent = ST.title; ($('bossbar').querySelector('span') as HTMLElement).textContent = `${ST.boss.name} · '${ST.boss.short}'`;
   game.scene.environment = envMap(); game.scene.environmentIntensity = 0.07;
   { const v = new THREE.Vector3(); audio.ear = (x, y, z) => { v.set(x, y, z).project(camera); const p = game.p; return { pan: Math.max(-1, Math.min(1, v.x)), dist: Math.hypot(x - p.x, z - p.z) }; }; } // 0.18.0: sounds pan by where they are on screen
@@ -121,6 +122,8 @@ function startSortie(intro: boolean, hard = false) {
   if ((save.op ?? 0) !== 0) intro = false; // 0.19: the opening film belongs to the Dry Sea
   newGame();
   applyProfile(game, prof); prof.sorties++; store();
+  // 0.21.0: co-op: the second frame (a second pad, or the computer when there is none)
+  if ((save.wing ?? 'cpu') !== 'off') { const q = game.addP2(classOf(save.cls2 ?? 'bastion'), save.wing !== 'p2'); if (intro && (save.op ?? 0) === 0) q.mech.root.visible = false; }
   menu.hide(); $('title').classList.remove('on'); hud.show(false);
   document.body.classList.add('playing');
   document.body.classList.toggle('touch', input.touchDevice);
@@ -136,6 +139,7 @@ function beginPlay(drop: boolean) {
   hud.show(true); screen = 'play';
   audio.song('zone'); audio.ambience(true);
   game.p.mech.root.visible = true;
+  if (game.p2) { const q = game.p2, p = game.p; q.mech.root.visible = true; q.x = p.x + 3.5; q.z = p.z + 2.5; q.yaw = q.aimYaw = p.yaw; q.mech.root.position.set(q.x, 0, q.z); hud.banner(q.cpu ? 'WINGMAN ONLINE' : 'PLAYER 2 ONLINE', `${q.cls.code} ${q.cls.name} · ${q.cpu ? 'COMPUTER PILOT' : 'SECOND CONTROLLER'}`); }
   dropT = drop ? 0 : -1;
   if (ST.id !== 'drysea' && drop) setTimeout(() => hud.banner(ST.title, ST.sub), 600);
   if (hardRun) setTimeout(() => hud.banner('NIGHT 2', 'THE DIRECTORATE IS WAITING'), ST.id !== 'drysea' && drop ? 4200 : 1400);
@@ -158,8 +162,8 @@ function bayView() {
 function openBay(intro: boolean, hard: boolean) {
   audio.unlock(); hardRun = hard; bayIntro = intro;
   if (game?.prof) { syncProfile(game, prof); store(); }
-  if (!bay) bay = new Bay(envMap());
-  bay.setSub(prof.startSub); bay.focus = 'ALL'; bayKit();
+  if (!bay) bay = new Bay(envMap(), input.touchDevice || save.quality === 'low');
+  bay.setFrame(save.cls ?? 'kestrel', prof.startSub); bay.setSub(prof.startSub); bay.focus = 'ALL'; bayKit();
   hud.show(false); document.body.classList.remove('playing'); $('cine').classList.remove('on'); $('bigmap').style.display = 'none'; $('bossbar').classList.remove('on');
   $('title').classList.remove('on'); $('landmarks').innerHTML = '';
   audio.ambience(false); audio.hold('jetLoop', 0); audio.hold('servoLoop', 0); audio.song('title');
@@ -176,7 +180,7 @@ const xpBar = () => { const k = prof.level >= LEVEL_MAX ? 1 : Math.min(1, prof.x
 function pilotBar() {
   let ap = 1000 + (prof.level - 1) * 60;
   for (const s of SLOTS) { const k = fitted(prof, s); if (k) ap += tuned(k).stats.ap ?? 0; }
-  return `<div class="pilot"><b>PILOT LV ${prof.level}${prof.level >= LEVEL_MAX ? ' · MAX' : ''}</b>${xpBar()}<span>AP ${ap}</span><span>DAMAGE +${(prof.level - 1) * 7}%</span><span class="scrap">SCRAP ${prof.scrap}</span><span>HANGAR ${prof.stash.length}/${STASH_MAX}</span></div>`;
+  return `<div class="pilot"><b>PILOT LV ${prof.level}${prof.level >= LEVEL_MAX ? ' · MAX' : ''}</b>${xpBar()}<span>AP ${Math.round(ap * classOf(save.cls).ap)}</span><span>DAMAGE +${(prof.level - 1) * 7}%</span><span class="scrap">SCRAP ${prof.scrap}</span><span>HANGAR ${prof.stash.length}/${STASH_MAX}</span></div>`;
 }
 const partLabel = (k: Kept) => `<b style="color:${GRADE_COL[k.grade]}">${tuned(k).name}</b>${k.isNew ? ' <i class="newtag">NEW</i>' : ''}`;
 // 0.20.0: the fitted parts' kit on the hangar frame, the FRAME STATUS panel and the install moment
@@ -214,6 +218,38 @@ function bayMenu(sel = 0) {
       act: () => slotMenu(s),
     };
   });
+  // 0.21.0: the frame class, and who flies alongside (the computer, a second controller, or nobody)
+  const cycleCls = (d: number, two = false) => {
+    const cur = two ? (save.cls2 ?? 'bastion') : (save.cls ?? 'kestrel'), n = CLASS_IDS[(CLASS_IDS.indexOf(cur) + d + CLASS_IDS.length) % CLASS_IDS.length];
+    if (two) save.cls2 = n; else save.cls = n;
+    B.setFrame(n, prof.startSub); bayKit(); B.fitFx(); audio.play('clank', 0.6, 0.9); audio.play('reload', 0.5); store(); bayMenu(two ? SLOTS.length + 2 : 0);
+  };
+  const WINGS = ['cpu', 'p2', 'off'] as const;
+  const cycleWing = (d: number) => { const i = WINGS.indexOf(save.wing ?? 'cpu'); save.wing = WINGS[(i + d + WINGS.length) % WINGS.length]; audio.play('tick', 0.8); store(); menu.refresh(); };
+  const wingName = () => ({ cpu: 'COMPUTER', p2: 'PLAYER 2', off: 'SOLO' }[save.wing ?? 'cpu']);
+  const frameItem: MenuItem = {
+    label: 'FRAME',
+    value: () => { const c = classOf(save.cls); return `${c.code} ${c.name}`; },
+    info: () => classHtml(classOf(save.cls)) + '<div class="pspare">← → TO CHOOSE · PARTS AND TUNING CARRY ACROSS ALL THREE</div>',
+    hover: () => { B.focus = 'ALL'; showFrame(null); },
+    act: () => cycleCls(1), left: () => cycleCls(-1), right: () => cycleCls(1),
+  };
+  const wingItem: MenuItem = {
+    label: 'WINGMAN',
+    value: wingName,
+    info: () => `<div class="pname">${wingName()}</div><div class="pstats">${save.wing === 'off' ? 'Fly alone.' : save.wing === 'p2' ? 'Two players on one screen. P2 flies with a second controller (on a PC or tablet, one controller is P2 and P1 keeps the keyboard or touch). Until a controller is there, the computer flies P2.' : 'A computer pilot keeps formation off your shoulder, picks fights near you, fires missiles at tough targets and cuts up close.'}${save.wing === 'off' ? '' : '<br>A downed frame reboots beside its partner. The sortie ends only if both go down.'}</div><div class="pspare">← → COMPUTER · PLAYER 2 · SOLO</div>`,
+    hover: () => { B.focus = 'ALL'; showFrame(null); },
+    act: () => cycleWing(1), left: () => cycleWing(-1), right: () => cycleWing(1),
+  };
+  const frame2Item: MenuItem = {
+    label: 'WINGMAN FRAME',
+    value: () => (save.wing === 'off' ? '—' : (c => `${c.code} ${c.name}`)(classOf(save.cls2 ?? 'bastion'))),
+    info: () => save.wing === 'off' ? '<div class="pname none">NO WINGMAN</div>' : classHtml(classOf(save.cls2 ?? 'bastion')) + '<div class="pspare">← → TO CHOOSE THE SECOND FRAME</div>',
+    hover: () => { B.focus = 'ALL'; showFrame(null); },
+    act: () => cycleCls(1, true), left: () => cycleCls(-1, true), right: () => cycleCls(1, true),
+  };
+  items.unshift(frameItem);
+  items.push(wingItem, frame2Item);
   items.push({
     label: 'SPECIAL WEAPON',
     value: () => (prof.startSub ? SUB_INFO[prof.startSub].name : prof.subs.length ? 'NONE' : 'LOCKED'),
@@ -248,12 +284,14 @@ function bayMenu(sel = 0) {
     },
     { label: 'BACK TO TITLE', hover: () => { B.focus = 'ALL'; showFrame(null); }, act: () => { hideFrame(); showTitle(); } },
   );
+  // the deck shows the wingman's frame while its item is picked, P1's otherwise
+  for (const it of items) { const h = it.hover; it.hover = () => { const id = it === frame2Item && save.wing !== 'off' ? (save.cls2 ?? 'bastion') : (save.cls ?? 'kestrel'); if (B.mech.kind !== id) { B.setFrame(id, prof.startSub); bayKit(); } const c = classOf(id); setFrameLabel(`${c.code} ${c.name}`); h?.(); }; }
   menu.show('HANGAR', 'CV-03 HALCYON · LAUNCH DECK', items, 'bay', pilotBar());
   menu.select(sel);
 }
 function slotMenu(s: Slot, sel = 0, note = '') {
   const B = bay!;
-  bayBack = () => { clearNew(s); bayMenu(SLOTS.indexOf(s)); };
+  bayBack = () => { clearNew(s); bayMenu(SLOTS.indexOf(s) + 1); };
   const list = slotParts(prof, s), cur = fitted(prof, s);
   const items: MenuItem[] = list.map(k => ({
     label: partLabel(k),
@@ -275,7 +313,7 @@ function partMenu(k: Kept, sel = 0, note = '') {
   const card = () => { const cur = fitted(prof, s); return partHtml(k, cur ? tuned(cur) : null, isFitted(prof, k)); };
   const items: MenuItem[] = [];
   if (!isFitted(prof, k)) items.push({
-    label: 'FIT TO THE KESTREL', info: card, hover: () => { B.focus = s; showFrame(s, tuned(k)); },
+    label: 'FIT TO YOUR FRAMES', info: card, hover: () => { B.focus = s; showFrame(s, tuned(k)); },
     act: () => { const before = ratings(prof); prof.fit[s] = k.id; store(); runInstall(k, 'INSTALLING', before, () => slotMenu(s, slotParts(prof, s).indexOf(k), `${tuned(k).name.toUpperCase()} FITTED`)); },
   });
   if (k.tune < TUNE_MAX) {
@@ -475,7 +513,12 @@ function frame(now: number) {
   if (screen === 'title') { menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : menu.el.querySelector('.mtitle')?.textContent ? showTitle : undefined); renderTitle(now); return; }
   if (screen === 'pause' || screen === 'dead' || screen === 'clear') menu.input(m, menu.el.classList.contains('binds') && bindBack ? bindBack : screen === 'pause' ? resume : undefined);
   if (screen === 'play' && (m.pause || (m.back && !menu.open))) pause();
+  // 0.21.0: which pad flies P2 (two pads: the second; one pad on a PC or tablet: that pad, P1 keeps keys/mouse/touch)
+  { const q = game?.p2, ps = input.pads(); let idx: number | null = null;
+    if (q && save.wing === 'p2' && (screen === 'play' || screen === 'intro')) idx = ps.length >= 2 ? ps[1].index : ps.length === 1 && !XBOX ? ps[0].index : null;
+    input.p2Pad = idx; if (q && save.wing === 'p2') { const was = q.cpu; q.cpu = idx === null; if (was !== q.cpu && screen === 'play') hud.banner(q.cpu ? 'P2 CONTROLLER LOST' : 'PLAYER 2 JOINED', q.cpu ? 'THE COMPUTER FLIES P2 UNTIL IT IS BACK' : `${q.cls.code} ${q.cls.name}`); } }
   const inp = input.poll();
+  const inp2 = game?.p2 && !game.p2.cpu && input.p2Pad !== null ? input.pollPad(input.p2Pad) : null;
   if (screen === 'intro') {
     void inp;
     if (!opening || !opening.update(dt, m.confirm || m.back || m.pause)) { if (opening) opening.finish(true); }
@@ -483,43 +526,55 @@ function frame(now: number) {
   }
   if (game.hitstop > 0) { game.hitstop -= dt; dt *= 0.15; }
   if (screen === 'play' || screen === 'dead' || screen === 'clear') {
-    if (screen !== 'play' || dropT >= 0) { inp.fire = inp.boost = inp.missile = inp.saber = inp.repair = false; inp.mx = inp.mz = 0; }
-    if (!(window as any).__hold) game.update(dt, inp);
+    if (screen !== 'play' || dropT >= 0) { for (const i of [inp, inp2]) if (i) { i.fire = i.boost = i.missile = i.saber = i.repair = false; i.mx = i.mz = 0; } }
+    if (!(window as any).__hold) game.update(dt, inp, (screen !== 'play' || dropT >= 0) && game.p2 ? { ...inp, hop: false, aimed: false, special: false, reload: false, map: false, strike: false } : inp2);
   }
   const p = game.p;
-  // the drop: the frame falls from the carrier on its thrusters and lands in a ring of dust
+  // the drop: the frame falls from the carrier on its thrusters and lands in a ring of dust (0.21: P2 a beat behind)
   if (dropT >= 0) {
     dropT += dt;
-    const k = Math.min(1, dropT / 1.1), y = (1 - k) * (1 - k) * 36;
-    p.mech.root.position.y = y;
-    // last stretch: the thrusters fire hard to brake, flaring and blowing the sand out from under it
-    const brake = k > 0.62 ? 1 : 0;
-    p.mech.boost = 1; p.mech.flare = Math.max(p.mech.flare, brake);
-    for (const f of p.mech.flames) f.scale.set(1.2 + brake * 0.5, 1.6 + brake * 1.4, 1.2 + brake * 0.5);
-    if (Math.random() < 0.8) game.fx.thrust(p.x, y + 1.5, p.z + 0.5, 0, 0);
-    if (brake) {
-      if (Math.random() < 0.6) game.fx.flashLight(p.x, y + 1, p.z - 1, 0x70c0ff, 6, 0.1);
-      if (y < 12) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28; game.fx.dust(p.x + Math.sin(a) * 2, p.z + Math.cos(a) * 2, Math.sin(a) * 10, Math.cos(a) * 10, 1.1); }
-      if (!dropBrake) { dropBrake = true; audio.play('dash', 0.9, 0.7); }
-    }
-    if (k >= 1) {
-      dropT = -1; dropBrake = false; p.mech.root.position.y = 0; audio.play('thud'); audio.play('boom', 0.6, 1.3); game.shake = 0.85; post.flash = 0.6;
-      p.mech.crouch = 1.4;
-      for (let i = 0; i < 28; i++) { const a = (i / 28) * 6.28; game.fx.dust(p.x + Math.sin(a) * 1.5, p.z + Math.cos(a) * 1.5, Math.sin(a) * 18, Math.cos(a) * 18, 2); }
-      for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.28; game.fx.glow.emit(p.x + Math.sin(a) * 1.2, 0.3, p.z + Math.cos(a) * 1.2, Math.sin(a) * 9, 2.5, Math.cos(a) * 9, 0.35, 0.5, 0.12, 0xffd080, 0xff6010, 1, 2, -14); }
-      game.fx.shock.push({ x: p.x, z: p.z, t: 0, max: 0.6, r: 14 });
-      game.fx.flashLight(p.x, 2, p.z, 0x9fd8ff, 9, 0.35);
-    }
+    let landed = 0;
+    game.players.forEach((q, n) => {
+      const k = Math.max(0, Math.min(1, (dropT - n * 0.35) / 1.1)), y = (1 - k) * (1 - k) * 36;
+      const was = q.mech.root.position.y;
+      q.mech.root.position.y = y;
+      // last stretch: the thrusters fire hard to brake, flaring and blowing the sand out from under it
+      const brake = k > 0.62 ? 1 : 0;
+      q.mech.boost = 1; q.mech.flare = Math.max(q.mech.flare, brake);
+      for (const f of q.mech.flames) f.scale.set(1.2 + brake * 0.5, 1.6 + brake * 1.4, 1.2 + brake * 0.5);
+      if (Math.random() < 0.8) game.fx.thrust(q.x, y + 1.5, q.z + 0.5, 0, 0);
+      if (brake) {
+        if (Math.random() < 0.6) game.fx.flashLight(q.x, y + 1, q.z - 1, 0x70c0ff, 6, 0.1);
+        if (y < 12) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28; game.fx.dust(q.x + Math.sin(a) * 2, q.z + Math.cos(a) * 2, Math.sin(a) * 10, Math.cos(a) * 10, 1.1); }
+        if (!dropBrake && n === 0) { dropBrake = true; audio.play('dash', 0.9, 0.7); }
+      }
+      if (k >= 1) {
+        landed++;
+        if (was > 0) {
+          q.mech.root.position.y = 0; audio.play('thud'); audio.play('boom', 0.6, 1.3); game.shake = 0.85; if (n === 0) post.flash = 0.6;
+          q.mech.crouch = 1.4;
+          for (let i = 0; i < 28; i++) { const a = (i / 28) * 6.28; game.fx.dust(q.x + Math.sin(a) * 1.5, q.z + Math.cos(a) * 1.5, Math.sin(a) * 18, Math.cos(a) * 18, 2); }
+          for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.28; game.fx.glow.emit(q.x + Math.sin(a) * 1.2, 0.3, q.z + Math.cos(a) * 1.2, Math.sin(a) * 9, 2.5, Math.cos(a) * 9, 0.35, 0.5, 0.12, 0xffd080, 0xff6010, 1, 2, -14); }
+          game.fx.shock.push({ x: q.x, z: q.z, t: 0, max: 0.6, r: 14 });
+          game.fx.flashLight(q.x, 2, q.z, 0x9fd8ff, 9, 0.35);
+        }
+      }
+    });
+    if (landed === game.players.length) { dropT = -1; dropBrake = false; }
   }
   // camera: follows with a lead towards the aim, and shakes
   const lead = 4.5;
   const target = new THREE.Vector3(p.x + Math.sin(p.aimYaw) * lead, 0, p.z + Math.cos(p.aimYaw) * lead * 0.75);
+  // 0.21.0 co-op: frame both pilots (the middle of the two), pulling back as they spread out
+  let spread = 0;
+  { const q = game.p2; if (q && !q.dead && q.mech.root.visible) { if (p.dead) target.set(q.x, 0, q.z); else { spread = Math.hypot(q.x - p.x, q.z - p.z); target.set((p.x + q.x) / 2 + Math.sin(p.aimYaw) * lead * 0.5, 0, (p.z + q.z) / 2 + Math.cos(p.aimYaw) * lead * 0.4); } } }
+  coopZoom += ((1 + Math.max(0, spread - 12) / 44) - coopZoom) * Math.min(1, dt * 2);
   // on a lookout ledge the camera pulls back and leans towards what lies ahead
   const lk = game.imm.lookK; if (lk > 0.01) target.lerp(game.imm.look, 0.45 * lk);
   camTarget.lerp(target, Math.min(1, dt * 3.2 * (1 - lk * 0.6)));
   const sh = game.shake * game.shake * 0.8;
   const portrait = camera.fov > 45;
-  const pull = 1 + lk * 0.7;
+  const pull = (1 + lk * 0.7) * coopZoom;
   camera.position.set(camTarget.x + CAM.x + (Math.random() - 0.5) * sh, (CAM.y + (portrait ? 8 : 0)) * pull + (Math.random() - 0.5) * sh * 0.5, camTarget.z + (CAM.z + (portrait ? 4 : 0)) * pull + (Math.random() - 0.5) * sh);
   camera.lookAt(camTarget.x, 0, camTarget.z - 1);
   const co = (window as any).__camOverride; if (co) { camera.position.set(co[0], co[1], co[2]); camera.lookAt(co[3], co[4], co[5]); }
@@ -531,8 +586,35 @@ function frame(now: number) {
   post.mat.uniforms.uMood.value.copy(game.mood); post.hurt = Math.max(0, post.hurt - dt * 2.5); post.flash = Math.max(0, post.flash - dt * 3);
   post.render(game.scene, camera, now / 1000);
   if (screen === 'play' || screen === 'pause' || screen === 'dead') hud.update(dt, game, camera);
+  coopHud(screen === 'play' && dropT < 0);
   if (screen === 'dead') hud.show(false); else if (screen === 'play' && dropT < 0) hud.show(true);
   if (fpsAvg < 40 && pixelScale > 0.6) { lowFor += dt; if (lowFor > 3) { pixelScale -= 0.15; lowFor = 0; resize(); } } else lowFor = 0;
+}
+
+// ------------------------------------------------------------------ 0.21.0: co-op tags over each frame and P2's own gauge strip
+let coopEl: HTMLDivElement | null = null;
+const tagV = new THREE.Vector3();
+function coopHud(show: boolean) {
+  const q = game?.p2;
+  if (!coopEl) { coopEl = document.createElement('div'); coopEl.id = 'coop'; coopEl.innerHTML = '<div class="ctag p1"></div><div class="ctag p2"></div><div id="p2hud"></div>'; document.body.appendChild(coopEl); }
+  coopEl.classList.toggle('on', show && !!q);
+  if (!show || !q) return;
+  const W = window.innerWidth, H = window.innerHeight;
+  [game.p, q].forEach((pl, i) => {
+    const el = coopEl!.children[i] as HTMLElement;
+    tagV.set(pl.x, (pl.mech.root.position.y || 0) + 6.4, pl.z).project(camera);
+    const name = pl.cpu && pl.tag === 'P2' ? 'P2 · CPU' : pl.tag;
+    const k = pl.dead ? 0 : pl.ap / pl.maxAp;
+    const html = pl.dead ? `<b>${name}</b><span class="reb">${pl.reviveT > 0 ? 'REBOOT ' + Math.ceil(pl.reviveT) : 'DOWN'}</span>` : `<b>${name}</b><span class="cap"><i style="width:${Math.round(k * 100)}%;background:${k < 0.3 ? '#ff5a3a' : ''}"></i></span>`;
+    if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
+    el.style.transform = `translate(${((tagV.x + 1) / 2) * W}px, ${((1 - tagV.y) / 2) * H}px) translate(-50%, -100%)`;
+  });
+  const p2h = coopEl.children[2] as HTMLElement, G = q.cls.gun;
+  const bk = q.boost / q.boostCap, ak = q.dead ? 0 : q.ap / q.maxAp;
+  const html = `<b class="who">${q.cpu ? (q.tag === 'P2' ? 'P2 · CPU' : 'CPU WINGMAN') : 'PLAYER 2'}</b><span class="cls">${q.cls.code} ${q.cls.name}</span>`
+    + `<span class="bar ap"><i style="width:${Math.round(ak * 100)}%"></i><em>AP ${Math.ceil(q.ap)}</em></span><span class="bar bo${q.overheat > 0 ? ' hot' : ''}"><i style="width:${Math.round(bk * 100)}%"></i><em>BOOST</em></span>`
+    + `<span class="am">${G.name} ${q.reloadT > 0 ? 'RELOAD' : q.mag + '/' + q.reserve} · MIS ${q.missiles} · REP ${'◆'.repeat(q.repairs)}${'◇'.repeat(Math.max(0, 3 - q.repairs))}</span>`;
+  if (p2h.dataset.h !== html) { p2h.innerHTML = html; p2h.dataset.h = html; }
 }
 
 function renderTitle(now: number) {

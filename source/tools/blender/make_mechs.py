@@ -21,7 +21,12 @@ KIND = ['']
 def J(name, par, x, y, z): return joint(KIND[0] + '_' + name if par is not None else name, par, B(x, y, z))
 def E(name, par, x, y, z, rot=(0, 0, 0)): return empty(KIND[0] + '_' + name, par, B(x, y, z), (rot[0], -rot[2], rot[1]))
 
+HEROES = ('kestrel', 'bastion', 'swift')
+def hero(kind): return kind in HEROES
 PAL = {
+    # 0.21: the two new hero classes: BASTION (heavy, olive drab with yellow) and SWIFT (light, white/navy/red)
+    'bastion': dict(main=0x8c9278, second=0x4a4e46, trim=0xe8b830, joint=0x23252a, eye=0xffc040),
+    'swift':   dict(main=0xd6d9dc, second=0x342c4e, trim=0x38c8b0, joint=0x1e1c26, eye=0xff5a9a),   # pale grey, indigo, mint trim, rose eyes
     'kestrel': dict(main=0xcfc8bb, second=0x7a7272, trim=0xf0903a, joint=0x23252c, eye=0x7dff9a),   # 0.17: grey-violet slate like the title art
     'graul':   dict(main=0xa2452e, second=0x3a3836, trim=0xc89a50, joint=0x26241f, eye=0xffa040),
     'elite':   dict(main=0x6e1a26, second=0x262428, trim=0xe0b848, joint=0x18161a, eye=0xff4060),
@@ -32,7 +37,7 @@ def marks(torso, armL, armR, kind, c):
     """Unit markings: a Sable crest (black hex with a red chevron) on the shoulder, unit number bars,
     soot under the vents. The Kestrel gets Halcyon stripes and its number instead."""
     sh = 0.52 if kind != 'boss' else 0.62
-    if kind == 'kestrel':
+    if hero(kind):
         # "07" painted on the top of the right shoulder pad, read from the chase camera (x right, -z up)
         D, th, y = 0x1e2128, 0.04, 0.392   # 0.16: on top of the taller pauldron (0.18: bolder strokes)
         def bar(x, z, w, d, r=0): P(armR, w, 0.012, d, x, y, z, D, bevel=0, rot=(0, r, 0))
@@ -56,14 +61,14 @@ def seam(par, w, h, d, x, y, z, rot=(0, 0, 0)):
 
 def frame(kind):
     KIND[0] = kind
-    ns_kit.HILITE[0] = 1.0 if kind == 'kestrel' else 0.0   # 0.18: cel highlight edges on the hero only
-    WEAR[0] = 0.8 if kind == 'kestrel' else 0.85   # 0.17: the Kestrel's paint is as battered as the title art's
+    ns_kit.HILITE[0] = 1.0 if hero(kind) else 0.0   # 0.18: cel highlight edges on the hero only
+    WEAR[0] = 0.8 if hero(kind) else 0.85   # 0.17: the Kestrel's paint is as battered as the title art's
     c = PAL[kind]; M, S2, T, K = c['main'], c['second'], c['trim'], c['joint']
-    heavy = kind != 'kestrel'
+    heavy = not hero(kind)
     root = J(kind, None, 0, 0, 0)
     # 0.16: the Kestrel stands taller on longer legs, like the title art (the game reads the hip height from here)
-    hips = J('hips', root, 0, 1.52 if kind == 'kestrel' else 1.38, 0)
-    kes0 = kind == 'kestrel'
+    hips = J('hips', root, 0, 1.52 if hero(kind) else 1.38, 0)
+    kes0 = hero(kind)
     P(hips, 0.5 if kes0 else 0.6, 0.3, 0.42, 0, 0, 0, S2, taper=(1.12, 1))
     # skirt armour hangs from hinges so it can swing and lift when skating (moving armour)
     skF = J('skirtF', hips, 0, 0.04, 0.23)
@@ -83,7 +88,7 @@ def frame(kind):
         else:
             P(sk, 0.2, 0.44, 0.36, s * 0.04, -0.2, 0, M, taper=(0.8, 0.9), rot=(0, 0, s * 0.18))
             P(sk, 0.04, 0.3, 0.2, s * 0.15, -0.22, 0.02, S2, rot=(0, 0, s * 0.18))
-        if kind == 'kestrel' and s < 0:   # 0.17: the beam saber hilt hangs ready on the left hip
+        if hero(kind) and s < 0:   # 0.17: the beam saber hilt hangs ready on the left hip
             CY(sk, 0.045, 0.045, 0.3, s * 0.28, -0.24, 0.1, K, rot=(0.35, 0, 0), seg=8)
             CY(sk, 0.058, 0.058, 0.05, s * 0.28, -0.1, 0.15, 0xb0b0b0, rot=(0.35, 0, 0), seg=8)
             P(sk, 0.05, 0.08, 0.12, s * 0.255, -0.2, 0.1, S2, bevel=0.01)
@@ -92,10 +97,10 @@ def frame(kind):
     skB = J('skirtB', hips, 0, 0.07, -0.24)
     P(skB, 0.36, 0.3, 0.12, 0, -0.15, 0, S2)
     torso = J('torso', hips, 0, 0.18, 0)
-    wz = 0.8 if kind == 'kestrel' else 1.0   # 0.18: the Kestrel's waist is pinched in
-    P(torso, 0.44 * wz, 0.3, 0.34, 0, 0.12, 0, K, taper=(1.3 / wz if kind == 'kestrel' else 1.3, 1.2))
+    wz = 0.8 if hero(kind) else 1.0   # 0.18: the Kestrel's waist is pinched in
+    P(torso, 0.44 * wz, 0.3, 0.34, 0, 0.12, 0, K, taper=(1.3 / wz if hero(kind) else 1.3, 1.2))
     for i in range(3): P(torso, (0.5 - i * 0.02) * wz, 0.05, 0.36, 0, 0.04 + i * 0.08, 0, K, bevel=0.015)
-    if kind == 'kestrel':
+    if hero(kind):
         # 0.16 (title art): a slate chest core with chamfered light armour either side in a V, an orange
         # belly plate, a high back collar behind the head
         P(torso, 0.84, 0.5, 0.54, 0, 0.56, 0, S2, taper=(0.86, 0.92), bevel=0.06)
@@ -148,7 +153,7 @@ def frame(kind):
     pk = (0.74, 0.54, 0.36) if not heavy else (0.8, 0.5, 0.36)
     P(torso, pk[0], pk[1], pk[2], 0, 0.56, -0.42 - (0.06 if heavy else 0), S2, taper=(0.86, 0.9))
     P(torso, pk[0] * 0.7, 0.1, 0.2, 0, 0.86, -0.42, K)
-    if kind == 'kestrel':   # spare beam saber racked on the backpack
+    if hero(kind):   # spare beam saber racked on the backpack
         CY(torso, 0.05, 0.05, 0.38, 0.3, 0.98, -0.5, K, rot=(-0.55, 0, -0.3), seg=8)
         CY(torso, 0.065, 0.065, 0.06, 0.36, 1.13, -0.41, 0xb0b0b0, rot=(-0.55, 0, -0.3), seg=8)
         P(torso, 0.08, 0.06, 0.1, 0.27, 0.86, -0.56, T, bevel=0.01)
@@ -157,8 +162,8 @@ def frame(kind):
             hf = J('vent' + ('L' if s < 0 else 'R'), torso, s * 0.2, 0.83, -0.32 - 0.06)
             P(hf, 0.26, 0.04, 0.3, 0, 0.02, -0.15, S2)
     for s in (-1, 1):
-        noz = J('noz' + ('L' if s < 0 else 'R'), torso, s * (0.26 if kind == 'kestrel' else 0.22), 0.38, -0.62 - (0.06 if heavy else 0))
-        if kind == 'kestrel':
+        noz = J('noz' + ('L' if s < 0 else 'R'), torso, s * (0.26 if hero(kind) else 0.22), 0.38, -0.62 - (0.06 if heavy else 0))
+        if hero(kind):
             # 0.18: big angled booster blocks on the backpack, a wide bell and a glowing throat each
             P(torso, 0.26, 0.52, 0.3, s * 0.27, 0.6, -0.62, M, taper=(0.85, 0.8), rot=(-0.3, 0, -s * 0.08), bevel=0.06)
             P(torso, 0.05, 0.3, 0.24, s * 0.41, 0.62, -0.62, T, rot=(-0.3, 0, -s * 0.08), bevel=0.012)
@@ -170,7 +175,7 @@ def frame(kind):
             CY(noz, 0.12, 0.17, 0.26, 0, 0, 0, K, rot=(-1.93, 0, 0), seg=14)
             CY(noz, 0.105, 0.105, 0.02, 0, -0.045, -0.125, 0xff8040, rot=(-1.93, 0, 0), seg=14)
         E('flame' + ('L' if s < 0 else 'R'), noz, 0, -0.08, -0.12, rot=(-1.1 + math.pi, 0, 0))
-        if kind == 'kestrel':
+        if hero(kind):
             wg = J('wing' + ('L' if s < 0 else 'R'), torso, s * 0.34, 0.8, -0.56)
             P(wg, 0.46, 0.06, 0.26, s * 0.22, 0, -0.06, M, taper=(0.55, 0.7), top=(s * 0.08, -0.05))
             P(wg, 0.36, 0.08, 0.08, s * 0.2, 0.02, 0.05, S2)
@@ -178,7 +183,7 @@ def frame(kind):
             glow(wg, KIND[0] + '_wingtip' + ('L' if s < 0 else 'R'), S(0.05, 0.03, 0.05), B(s * 0.49, 0.04, -0.18), 0x60c8ff)
     # head
     head = J('head', torso, 0, 0.92, 0.02) if not heavy else J('head', torso, 0, 0.84 if kind != 'boss' else 0.88, 0.18)
-    if kind == 'kestrel':
+    if hero(kind):
         # 0.16 (title art): a compact helmet with a jutting brow over a dark face slot and green eyes,
         # cheek guards, and one long curved horn sweeping up and back from the right of the head
         P(head, 0.26, 0.24, 0.3, 0, 0.13, -0.01, M, taper=(0.8, 0.82), bevel=0.05)
@@ -191,7 +196,7 @@ def frame(kind):
         P(head, 0.07, 0.1, 0.24, 0, 0.27, -0.04, M, taper=(0.6, 0.8), bevel=0.02)
         # 0.17: the horn is one smooth crescent blade: many short segments whose ends match, no gaps or steps
         px, py, pz, a = 0.13, 0.2, 0.03, 0.05
-        n = 16
+        n = 16 if kind == 'kestrel' else 0   # 0.21: the horn is the Kestrel's alone
         for k in range(n):
             L = 0.078
             dy, dz = math.cos(a), -math.sin(a)
@@ -200,7 +205,7 @@ def frame(kind):
             P(head, w0, L + 0.012, d0, px + 0.006 * k, py + dy * L / 2, pz + dz * L / 2, M, taper=(w1 / w0, d1 / d0), bevel=0, rot=(-a, 0, -0.1))
             py += dy * L; pz += dz * L; a += 0.115
         # a tall fin behind the head, like the painting's
-        P(head, 0.035, 0.3, 0.2, 0, 0.32, -0.15, M, taper=(0.5, 0.35), rot=(-0.45, 0, 0), bevel=0.008)
+        if kind == 'kestrel': P(head, 0.035, 0.3, 0.2, 0, 0.32, -0.15, M, taper=(0.5, 0.35), rot=(-0.45, 0, 0), bevel=0.008)
         P(head, 0.08, 0.08, 0.1, 0.11, 0.22, 0.02, K, bevel=0.015)
     else:
         bs = 0.24 if kind != 'boss' else 0.26
@@ -222,7 +227,7 @@ def frame(kind):
     # shoulders and arms
     for s, nm in ((-1, 'L'), (1, 'R')):
         arm = J('arm' + nm, torso, s * (0.66 if heavy else 0.6), 0.7, 0)
-        if kind == 'kestrel':
+        if hero(kind):
             # 0.16 (title art): big chamfered block pauldrons, an orange corner front and back
             pad = J('pad' + nm, arm, s * 0.12, 0.3, 0)
             P(pad, 0.54, 0.5, 0.64, s * 0.02, -0.17, 0, M, taper=(0.86, 0.9), bevel=0.11)
@@ -255,7 +260,7 @@ def frame(kind):
             for k in range(n_sp):
                 zz = (k - (n_sp - 1) / 2) * 0.2
                 CY(pad, 0.07, 0.004, ln, s * 0.14, 0.04 + ln * 0.4, zz, T if kind == 'elite' else K, rot=(0, 0, -s * 0.55), seg=6)
-        if kind == 'kestrel':
+        if hero(kind):
             # 0.18: longer arms: an armoured upper arm with an inked seam
             P(arm, 0.2, 0.56, 0.22, s * 0.04, -0.33, 0, K, taper=(1.1, 1.1))
             P(arm, 0.26, 0.3, 0.28, s * 0.05, -0.4, 0.01, M, taper=(0.92, 0.92), bevel=0.05)
@@ -266,14 +271,14 @@ def frame(kind):
             fore = J('fore' + nm, arm, s * 0.04, -0.52, 0)
         fw = 0.26 if not heavy else 0.34
         P(fore, fw, 0.5, fw + 0.04, 0, -0.24, 0, M if heavy else S2, taper=(0.85, 0.85))
-        if kind == 'kestrel':
+        if hero(kind):
             P(fore, fw + 0.06, 0.4, fw + 0.1, 0, -0.26, 0.02, M, taper=(0.86, 0.86), bevel=0.06)
             seam(fore, 0.26, 0.012, 0.012, 0, -0.32, 0.205)
             # 0.18: an elbow guard pointing back, and a second layered plate over the top of the forearm
             P(fore, 0.2, 0.18, 0.16, 0, 0.0, -0.13, M, taper=(0.7, 0.5), top=(0, -0.05), bevel=0.04)
             P(fore, fw + 0.03, 0.14, fw + 0.06, 0, -0.06, 0.03, M, taper=(0.9, 0.9), bevel=0.04)
             P(fore, 0.04, 0.12, 0.1, s * (fw / 2 + 0.04), -0.06, 0.03, T, bevel=0.01)
-        if kind == 'kestrel':
+        if hero(kind):
             # 0.17: chunky jointed hands: palm, knuckle guard, four curled fingers and a thumb
             P(fore, 0.19, 0.15, 0.2, 0, -0.54, 0, K, bevel=0.02)
             P(fore, 0.2, 0.06, 0.08, 0, -0.6, 0.08, S2, bevel=0.015)
@@ -288,7 +293,7 @@ def frame(kind):
     # weapon in the right hand (+Z of three along the forearm when the arm is raised)
     gun = J('gun', fR, 0, -0.56, 0.05)
     gun.rotation_euler = (math.pi / 2, 0, 0)
-    if kind == 'kestrel':
+    if hero(kind):
         # 0.16 (title art): a long scoped rifle: stock, box magazine, shrouded barrel, scope with a green lens
         P(gun, 0.14, 0.2, 0.86, 0, 0.02, 0.3, S2, bevel=0.03)
         P(gun, 0.1, 0.28, 0.14, 0, -0.18, 0.06, K)
@@ -327,15 +332,15 @@ def frame(kind):
         CY(hilt, 0.06, 0.06, 0.05, 0, 0, 0.15, 0xb0b0b0, rot=(math.pi / 2, 0, 0), seg=8)
     E('bladeTip', hilt, 0, 0, 2.0)
     # shoulder missile pod
-    pod = J('podG', torso, -0.62 if kind == 'kestrel' else (0.0 if kind == 'boss' else 0.66), 1.05 if kind != 'boss' else 0.95, -0.18 if kind != 'boss' else -0.62)
-    P(pod, 0.38, 0.32, 0.5, 0, 0, 0, S2 if kind == 'kestrel' else M)
+    pod = J('podG', torso, -0.62 if hero(kind) else (0.0 if kind == 'boss' else 0.66), 1.05 if kind != 'boss' else 0.95, -0.18 if kind != 'boss' else -0.62)
+    P(pod, 0.38, 0.32, 0.5, 0, 0, 0, S2 if hero(kind) else M)
     for i in range(6):
         glow(pod, KIND[0] + '_tube%d' % i, S(0.07, 0.02, 0.07), B(-0.11 + (i % 3) * 0.11, 0.16, -0.08 + (i // 3) * 0.16), 0x902018)
     E('pod', pod, 0, 0.2, 0)
     # legs
     for s, nm in ((-1, 'L'), (1, 'R')):
         th = J('leg' + nm, hips, s * 0.26, -0.12, 0)
-        kes = kind == 'kestrel'
+        kes = hero(kind)
         if kes:
             # 0.16 (title art): longer legs, chunky chamfered thigh armour
             P(th, 0.24, 0.64, 0.28, 0, -0.3, 0, K, taper=(1.15, 1.1))
@@ -384,8 +389,90 @@ def frame(kind):
         P(torso, 0.34, 0.9, 0.03, 0.12, 0.4, -0.36, 0x6e1a26, taper=(1.1, 1), rot=(0.12, 0, 0))
         P(torso, 0.36, 0.05, 0.04, 0.12, 0.86, -0.34, T)
         P(torso, 0.04, 0.9, 0.04, -0.06, 0.4, -0.36, T, rot=(0.12, 0, 0))
+    if kind in ('bastion', 'swift'): class_extras(kind, c)
     finalize(root)
+    if kind in ('bastion', 'swift'): class_shape(kind)
     return root
+
+def ob(kind, j): return bpy.data.objects[kind + '_' + j]
+def class_extras(kind, c):
+    """0.21: parts that make each class read at a glance from the high camera."""
+    M, S2, T, K = c['main'], c['second'], c['trim'], c['joint']
+    torso = ob(kind, 'torso')
+    if kind == 'bastion':
+        # a twin-barrel shoulder cannon over the right shoulder, a slab of chest armour, heavy shin plates, a tall missile box
+        cb = J('cannon', torso, 0.5, 1.12, -0.28)
+        P(cb, 0.3, 0.26, 0.7, 0, 0, 0.05, S2, bevel=0.04)
+        P(cb, 0.32, 0.06, 0.5, 0, 0.15, 0.0, T, bevel=0.01)
+        for xx in (-0.07, 0.07):
+            CY(cb, 0.055, 0.055, 1.2, xx, 0.02, 0.85, K, rot=(math.pi / 2, 0, 0), seg=10)
+            CY(cb, 0.075, 0.075, 0.16, xx, 0.02, 1.42, K, rot=(math.pi / 2, 0, 0), seg=10)
+        P(cb, 0.16, 0.22, 0.22, -0.1, -0.2, -0.2, K, bevel=0.02)
+        P(torso, 0.7, 0.2, 0.12, 0, 0.36, 0.34, M, taper=(0.85, 1), bevel=0.04)
+        P(torso, 0.5, 0.05, 0.04, 0, 0.3, 0.41, T, bevel=0)
+        pod = ob(kind, 'podG')
+        P(pod, 0.44, 0.22, 0.56, 0, 0.26, 0, S2, bevel=0.03)
+        for i in range(6): glow(pod, KIND[0] + '_tubeB%d' % i, S(0.07, 0.02, 0.07), B(-0.13 + (i % 3) * 0.13, 0.38, -0.1 + (i // 3) * 0.2), 0x902018)
+        for nm in ('L', 'R'):
+            s = -1 if nm == 'L' else 1
+            sh = ob(kind, 'shin' + nm)
+            P(sh, 0.46, 0.36, 0.12, 0, -0.3, 0.28, M, taper=(0.85, 1), bevel=0.04)
+            P(sh, 0.06, 0.4, 0.3, s * 0.27, -0.4, 0.0, T, bevel=0.015)
+            pad = ob(kind, 'pad' + nm)
+            P(pad, 0.5, 0.1, 0.6, s * 0.03, 0.12, 0, T, taper=(0.85, 0.85), bevel=0.03)
+            sk = ob(kind, 'skirt' + nm)
+            P(sk, 0.24, 0.3, 0.44, s * 0.12, -0.36, 0, S2, rot=(0, 0, s * 0.32), bevel=0.04)
+        hd = ob(kind, 'head')
+        P(hd, 0.34, 0.08, 0.3, 0, 0.26, -0.02, M, taper=(0.8, 0.8), bevel=0.02)   # flat heavy brow cap
+        P(hd, 0.22, 0.05, 0.03, 0, 0.15, 0.19, 0x0b0b0e, bevel=0)
+        P(hd, 0.08, 0.12, 0.2, -0.2, 0.16, 0.0, S2, bevel=0.015)   # rangefinder pod on the left of the head
+        glow(hd, KIND[0] + '_scopeR', S(0.05, 0.05, 0.02), B(-0.2, 0.17, 0.105), c['eye'])
+        CY(hd, 0.01, 0.01, 0.3, -0.2, 0.36, -0.06, K, seg=5)
+    else:
+        # SWIFT: a tall V-fin crest, big swept wing binders, ankle fins, a second hilt on the right hip
+        hd = ob(kind, 'head')
+        for s in (-1, 1):   # twin blades swept straight back from the temples, like a hawk's crest
+            P(hd, 0.03, 0.05, 0.46, s * 0.12, 0.25, -0.2, M, taper=(0.5, 0.3), top=(0, -0.08), rot=(-0.35, 0, -s * 0.12), bevel=0.006)
+            P(hd, 0.032, 0.02, 0.3, s * 0.122, 0.28, -0.16, T, rot=(-0.35, 0, -s * 0.12), bevel=0)
+        P(hd, 0.12, 0.05, 0.12, 0, 0.27, 0.06, T, taper=(0.6, 0.8), bevel=0.01)
+        for nm in ('L', 'R'):
+            s = -1 if nm == 'L' else 1
+            wg = ob(kind, 'wing' + nm)
+            P(wg, 0.7, 0.04, 0.24, s * 0.45, 0.12, -0.05, M, taper=(0.4, 1), rot=(0, 0, s * 0.42), bevel=0.01)
+            P(wg, 0.5, 0.03, 0.06, s * 0.42, 0.14, 0.07, T, taper=(0.4, 1), rot=(0, 0, s * 0.42), bevel=0)
+            ft = ob(kind, 'foot' + nm)
+            P(ft, 0.03, 0.2, 0.22, s * 0.17, 0.08, -0.18, T, taper=(1, 0.5), rot=(-0.4, 0, 0), bevel=0)
+        sk = ob(kind, 'skirtR')
+        CY(sk, 0.045, 0.045, 0.3, 0.28, -0.24, 0.1, K, rot=(0.35, 0, 0), seg=8)
+        CY(sk, 0.058, 0.058, 0.05, 0.28, -0.1, 0.15, 0xb0b0b0, rot=(0.35, 0, 0), seg=8)
+
+def scale_joint(kind, j, sx, sy, sz, move_kids=True):
+    """Scale a joint's own mesh (three axes) about its pivot, and push its child joints out to match."""
+    from mathutils import Matrix
+    o = ob(kind, j)
+    if o.type == 'MESH': o.data.transform(Matrix.Diagonal((sx, sz, sy, 1.0)))
+    if move_kids:
+        for ch in o.children:
+            ch.location = (ch.location[0] * sx, ch.location[1] * sz, ch.location[2] * sy)
+def class_shape(kind):
+    if kind == 'bastion':
+        scale_joint(kind, 'torso', 1.16, 1.0, 1.12); scale_joint(kind, 'hips', 1.14, 1.0, 1.08)
+        for nm in ('L', 'R'):
+            scale_joint(kind, 'arm' + nm, 1.18, 1.0, 1.14); scale_joint(kind, 'pad' + nm, 1.22, 1.15, 1.2, False)
+            scale_joint(kind, 'fore' + nm, 1.18, 1.0, 1.16, False)
+            scale_joint(kind, 'leg' + nm, 1.18, 0.94, 1.14); scale_joint(kind, 'shin' + nm, 1.18, 0.94, 1.14)
+            scale_joint(kind, 'foot' + nm, 1.2, 1.1, 1.12, False)
+        scale_joint(kind, 'gun', 1.35, 1.35, 1.0)
+        h = ob(kind, 'hips'); h.location[2] -= 0.66 * 0.06 + 0.76 * 0.06
+    else:
+        scale_joint(kind, 'torso', 0.88, 1.0, 0.9); scale_joint(kind, 'hips', 0.86, 1.0, 0.9)
+        for nm in ('L', 'R'):
+            scale_joint(kind, 'arm' + nm, 0.86, 1.0, 0.88); scale_joint(kind, 'pad' + nm, 0.78, 0.9, 0.82, False)
+            scale_joint(kind, 'fore' + nm, 0.86, 1.0, 0.86, False)
+            scale_joint(kind, 'leg' + nm, 0.86, 1.1, 0.88); scale_joint(kind, 'shin' + nm, 0.86, 1.08, 0.88)
+            scale_joint(kind, 'foot' + nm, 0.86, 0.9, 1.0, False)
+        scale_joint(kind, 'gun', 0.8, 0.8, 0.72)   # a short carbine
+        h = ob(kind, 'hips'); h.location[2] += 0.66 * 0.1 + 0.76 * 0.08
 
 def drone():
     NAV, DK, RED = 0x2a3350, 0x16181e, 0xff3020
@@ -521,7 +608,7 @@ def render(roots, path, cam=None, rot=-25, res=(1400, 600)):
     scn.render.engine = 'CYCLES'; scn.cycles.device = 'CPU'
     if scn.render.engine == 'CYCLES': scn.cycles.samples = 24
     scn.render.resolution_x, scn.render.resolution_y = res
-    xs = [-7.5, -4.6, -1.4, 2.6, 6.2, 9.4] if cam is None else [0]
+    xs = [-7.5, -4.6, -1.4, 2.6, 6.2, 9.4] if cam is None else [(i - (len(roots) - 1) / 2) * 3.8 for i in range(len(roots))]
     for i, r in enumerate(roots): r.location.x = xs[i]; r.rotation_euler.z = math.radians(rot)
     cm = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); scn.collection.objects.link(cm); scn.camera = cm
     cm.location = (1, -24, 11) if cam is None else cam[0]; cm.rotation_euler = (math.radians(68), 0, 0) if cam is None else tuple(math.radians(a) for a in cam[1]); cm.data.lens = 50
@@ -534,9 +621,9 @@ def render(roots, path, cam=None, rot=-25, res=(1400, 600)):
 if __name__ == '__main__':
     PANEL[0] = 0.85
     reset()
-    roots = [frame('kestrel'), frame('graul'), frame('elite'), frame('boss'), drone(), crawler(), weapons()]
+    roots = [frame('kestrel'), frame('graul'), frame('elite'), frame('boss'), drone(), crawler(), weapons(), frame('bastion'), frame('swift')]
     for r in roots: print(r.name, 'tris', tri_count(r))
-    export(os.path.join(ROOT, 'assets/models/ns_units.glb'), roots)
+    export(os.path.join(ROOT, 'tools/raw/ns_units.glb'), roots)
     if '--weapons' in sys.argv:
         for r in roots[:6]:
             r.hide_render = True
@@ -560,6 +647,14 @@ if __name__ == '__main__':
         bpy.data.objects['kestrel'].rotation_euler.z = math.radians(180)
         scn = bpy.context.scene; scn.camera.location = (0, -5.5, 8.5); scn.camera.rotation_euler = (math.radians(38), 0, 0)
         scn.render.filepath = '/tmp/ns/renders/hero_chase.png'; bpy.ops.render.render(write_still=True)
+    if '--classes' in sys.argv:
+        # 0.21: the three hero classes side by side
+        for r in roots[1:7]:
+            r.hide_render = True
+            for ch in r.children_recursive: ch.hide_render = True
+        trio = [roots[7], roots[0], roots[8]]
+        render(trio, '/tmp/ns/renders/classes.png', cam=((0, -13, 3.4), (84, 0, 0)), rot=-20, res=(1500, 760))
+        sys.exit(0)
     if '--hero2' in sys.argv:
         # 0.16: close looks at the Kestrel alone: front three-quarter, side, back
         for r in roots[1:]:

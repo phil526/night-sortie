@@ -38,6 +38,8 @@ const sableImg = card(x => {
 const FACES: Record<Who, [string, string]> = { okafor: [okaforImg, 'CHIEF OKAFOR · HALCYON'], mira: [miraImg, 'LT. MIRA SADOW · KESTREL'], kroll: [krollImg, 'VASHTI KROLL · DIRECTORATE'], box: [boxImg, 'BLACK BOX · RAVEN SQUADRON'], sable: [sableImg, 'INTERCEPT · SABLE NET'] };
 
 export class Hud {
+  /** 0.21.0: P1's frame code under the damage outline. */
+  frameCode = 'AV-7';
   root = $('hud');
   private gauge = $('gauge') as HTMLCanvasElement; private gg = this.gauge.getContext('2d')!;
   private mini = $('minimap') as HTMLCanvasElement; private mg = this.mini.getContext('2d')!;
@@ -87,6 +89,7 @@ export class Hud {
     while (this.feed.length > 5) this.feed.pop()!.el.remove();
   }
   update(dt: number, g: Game, cam: THREE.Camera) {
+    this.frameCode = g.p.cls.code;
     const p = g.p;
     $('status').textContent = g.status; $('status').style.opacity = g.status ? '1' : '0';
     $('lv').textContent = `LV ${p.level}`;
@@ -210,7 +213,7 @@ export class Hud {
     part(d.armL, [35, 11, 45, 11, 45, 18, 43, 40, 37, 40, 35, 18]);
     part(d.legs, [14, 36, 22, 36, 21, 62, 12, 62]); part(d.legs, [24, 36, 32, 36, 34, 62, 25, 62]);
     c.shadowBlur = 0;
-    c.font = '8px "Share Tech Mono", Consolas, monospace'; c.fillStyle = 'rgba(157,255,180,.7)'; c.textAlign = 'center'; c.fillText('AV-7', x + 23, y + 76);
+    c.font = '8px "Share Tech Mono", Consolas, monospace'; c.fillStyle = 'rgba(157,255,180,.7)'; c.textAlign = 'center'; c.fillText(this.frameCode, x + 23, y + 76);
   }
 
   // ---------------------------------------------------------------- danger: red arcs at the screen edge facing each shooter, vignette when low

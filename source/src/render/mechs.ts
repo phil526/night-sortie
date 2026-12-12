@@ -11,10 +11,14 @@ function contact(size: number, op = 0.55) {
   m.rotation.x = -Math.PI / 2; m.position.y = 0.06; m.renderOrder = 2; return m;
 }
 
-export type MechKind = 'kestrel' | 'graul' | 'elite' | 'boss';
+export type MechKind = 'kestrel' | 'graul' | 'elite' | 'boss' | 'bastion' | 'swift';
+/** 0.21: the three player classes share the hero look (cel highlights, long jets, glint, stance). */
+export const isHero = (k: MechKind) => k === 'kestrel' || k === 'bastion' || k === 'swift';
 export interface Palette { main: number; second: number; trim: number; joint: number; eye: number }
 const PAL: Record<MechKind, Palette> = {
   // the player's AV-7 KESTREL: off-white and slate, burnt-orange trim, green visor slits
+  bastion: { main: 0x8c9278, second: 0x4a4e46, trim: 0xe8b830, joint: 0x23252a, eye: 0xffc040 },
+  swift: { main: 0xd6d9dc, second: 0x342c4e, trim: 0x38c8b0, joint: 0x1e1c26, eye: 0xff5a9a },
   kestrel: { main: 0xdcd8cc, second: 0x56606e, trim: 0xd8682a, joint: 0x22252c, eye: 0x7dff9a },
   // Directorate GRAUL line frames: rust red and olive with an amber goggle visor
   graul: { main: 0xa04a34, second: 0x5a5a40, trim: 0xd8b060, joint: 0x26241e, eye: 0xffa040 },
@@ -51,7 +55,7 @@ export class Mech {
     const P = PAL[kind];
     const main = toon(P.main), second = toon(P.second), trim = toon(P.trim), joint = toon(P.joint), eye = toon(P.eye, P.eye);
     const add = <T extends THREE.Object3D>(p: THREE.Object3D, m: T, x = 0, y = 0, z = 0): T => { m.position.set(x, y, z); p.add(m); if ((m as any).isMesh) this.meshes.push(m as any); return m; };
-    const heavy = kind !== 'kestrel';
+    const heavy = !isHero(kind);
     const R = this.root;
     this.hips = grp(R, 0, 1.38, 0);
     add(this.hips, part(tbox(0.62, 0.3, 0.42, 1.15), second));
@@ -61,7 +65,7 @@ export class Mech {
     add(this.torso, part(tbox(0.46, 0.32, 0.36, 1.3), joint), 0, 0.12, 0); // waist
     const chest = add(this.torso, part(tbox(heavy ? 1.02 : 0.92, 0.56, heavy ? 0.66 : 0.58, 0.82, 0.9), main), 0, 0.55, 0);
     add(chest, part(box(0.56, 0.16, 0.08), trim), 0, 0.02, heavy ? 0.33 : 0.29); // chest band
-    if (kind === 'kestrel') { for (const s of [-1, 1]) add(chest, part(box(0.16, 0.12, 0.1), second), s * 0.28, 0.1, 0.27); } // intakes
+    if (isHero(kind)) { for (const s of [-1, 1]) add(chest, part(box(0.16, 0.12, 0.1), second), s * 0.28, 0.1, 0.27); } // intakes
     // backpack + thrusters
     const pack = add(this.torso, part(tbox(0.72, 0.52, 0.34, 0.85), second), 0, 0.58, -0.42);
     for (const s of [-1, 1]) {
@@ -72,7 +76,7 @@ export class Mech {
     }
     // head
     this.head = grp(this.torso, 0, 0.92, 0.02);
-    if (kind === 'kestrel') {
+    if (isHero(kind)) {
       add(this.head, part(tbox(0.3, 0.26, 0.32, 0.75), main), 0, 0.13, 0);
       add(this.head, part(box(0.22, 0.12, 0.08), second), 0, 0.03, 0.16); // jaw
       for (const s of [-1, 1]) { const e = add(this.head, new THREE.Mesh(box(0.08, 0.035, 0.04), eye), s * 0.065, 0.16, 0.165); e.rotation.z = s * -0.25; this.eyes.push(e as THREE.Mesh); }
@@ -88,7 +92,7 @@ export class Mech {
     // shoulders and arms
     const shoulder = (s: number) => {
       const arm = grp(this.torso, s * (heavy ? 0.66 : 0.6), 0.7, 0);
-      if (kind === 'kestrel') { const sh = add(arm, part(tbox(0.42, 0.34, 0.46, 0.75), main), s * 0.08, 0.1, 0); add(sh, part(box(0.44, 0.06, 0.2), trim, 0.03), 0, -0.1, 0.2); }
+      if (isHero(kind)) { const sh = add(arm, part(tbox(0.42, 0.34, 0.46, 0.75), main), s * 0.08, 0.1, 0); add(sh, part(box(0.44, 0.06, 0.2), trim, 0.03), 0, -0.1, 0.2); }
       else { add(arm, part(sph(0.3, 10), main), s * 0.1, 0.1, 0).scale.set(1, 0.85, 1.05); add(arm, part(cyl(0.05, 0.05, 0.16, 6), trim, 0.02), s * 0.3, 0.18, 0); }
       add(arm, part(tbox(0.2, 0.46, 0.22, 1.1), joint), s * 0.04, -0.28, 0);
       const fore = grp(arm, s * 0.04, -0.52, 0);
@@ -100,7 +104,7 @@ export class Mech {
     [this.armR, this.foreR] = shoulder(1);
     // rifle in the right hand (points along the forearm, which is raised forward when aiming)
     const rifle = grp(this.foreR, 0, -0.56, 0.05); rifle.rotation.x = Math.PI / 2;
-    const rcol = kind === 'kestrel' ? second : joint;
+    const rcol = isHero(kind) ? second : joint;
     add(rifle, part(box(0.14, 0.2, 1.1), rcol), 0, 0.02, 0.3);
     add(rifle, part(box(0.1, 0.24, 0.14), joint), 0, -0.16, 0.05);
     add(rifle, part(cyl(0.045, 0.045, 0.5, 6), joint, 0.03), 0, 0.04, 1.05).rotation.x = Math.PI / 2;
@@ -109,7 +113,7 @@ export class Mech {
     // saber hilt in the left hand, the beam blade appears only when swung
     const hilt = grp(this.foreL, 0, -0.56, 0.02); hilt.rotation.x = Math.PI / 2;
     add(hilt, part(cyl(0.05, 0.05, 0.3, 6), joint, 0.02)).rotation.x = Math.PI / 2;
-    const bladeCol = kind === 'kestrel' ? 0xb8f4ff : 0xff7090;
+    const bladeCol = isHero(kind) ? 0xb8f4ff : 0xff7090;
     this.blade = new THREE.Mesh(cyl(0.06, 0.09, 1.9, 8), glowMat(bladeCol, 0.95));
     this.blade.geometry.rotateX(Math.PI / 2); this.blade.geometry.translate(0, 0, 1.1);
     const core = new THREE.Mesh(cyl(0.025, 0.04, 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -117,8 +121,8 @@ export class Mech {
     this.blade.visible = false; hilt.add(this.blade);
     this.bladeTip.position.set(0, 0, 2.0); hilt.add(this.bladeTip);
     // shoulder missile pod
-    const podG = grp(this.torso, kind === 'kestrel' ? -0.62 : 0.66, 1.05, -0.18);
-    add(podG, part(box(0.36, 0.3, 0.5), kind === 'kestrel' ? second : main));
+    const podG = grp(this.torso, isHero(kind) ? -0.62 : 0.66, 1.05, -0.18);
+    add(podG, part(box(0.36, 0.3, 0.5), isHero(kind) ? second : main));
     for (let i = 0; i < 4; i++) add(podG, new THREE.Mesh(cyl(0.045, 0.045, 0.04, 6), toon(0x111111)), -0.08 + (i % 2) * 0.16, 0.16, -0.08 + Math.floor(i / 2) * 0.16);
     this.pod.position.set(0, 0.2, 0); podG.add(this.pod);
     // legs
@@ -127,7 +131,7 @@ export class Mech {
       add(th, part(tbox(0.26, 0.56, 0.3, 1.15), joint), 0, -0.28, 0);
       const sh = grp(th, 0, -0.6, 0);
       add(sh, part(tbox(0.34, 0.66, 0.42, 1.2, 1.1), main), 0, -0.3, 0.02);
-      add(sh, part(box(0.24, 0.2, 0.1), kind === 'kestrel' ? trim : second, 0.03), 0, -0.12, 0.24); // knee plate
+      add(sh, part(box(0.24, 0.2, 0.1), isHero(kind) ? trim : second, 0.03), 0, -0.12, 0.24); // knee plate
       add(sh, part(tbox(0.3, 0.2, 0.26, 0.7), second), 0, -0.5, -0.2); // calf thruster
       const ft = grp(sh, 0, -0.68, 0);
       add(ft, part(tbox(0.36, 0.16, 0.64, 0.75), second), 0, -0.04, 0.08);
@@ -154,10 +158,10 @@ export class Mech {
     this.vents = ['ventL', 'ventR'].map(n).filter(Boolean); this.hatch = n('hatch') ?? null;
     // one material per frame (hit flash, burnt wrecks); glows keep their own
     const frame = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.2, emissive: new THREE.Color(0) });
-    celFrame(frame, kind === 'kestrel' ? 0xa8d0ff : 0xffa070, kind === 'kestrel' ? 1.1 : 1.05);
+    celFrame(frame, isHero(kind) ? 0xa8d0ff : 0xffa070, isHero(kind) ? 1.1 : 1.05);
     frame.userData.wear.scale.value = scale * (kind === 'boss' ? 1.1 : 1);
     // 0.17: the hero's paint is scratched like the title art's, and its shadows take a cool violet cel tone
-    if (kind === 'kestrel') { frame.userData.wear.scr.value = 1.9; frame.userData.wear.shade.value.setRGB(0.9, 0.84, 0.97); }
+    if (isHero(kind)) { frame.userData.wear.scr.value = 1.9; frame.userData.wear.shade.value.setRGB(0.9, 0.84, 0.97); }
     for (const w of ['wingL', 'wingR']) { const o = n(w); if (o) this.wings.push(o); }
     m.traverse(o => {
       const me = o as THREE.Mesh; if (!me.isMesh) return;
@@ -174,23 +178,23 @@ export class Mech {
       if (/_scope/.test(e.name)) continue;
       const col = em.emissive ? em.emissive.getHex() : 0xff6030;
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: col, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85 }));
-      halo.scale.setScalar(kind === 'boss' ? 0.9 : kind === 'kestrel' ? 0.42 : 0.6); e.add(halo); this.halos.push(halo);
+      halo.scale.setScalar(kind === 'boss' ? 0.9 : isHero(kind) ? 0.42 : 0.6); e.add(halo); this.halos.push(halo);
     }
     // thruster flames out of the backpack nozzles (pointing back and down)
     const dir = new THREE.Vector3(0, -0.35, -0.94).normalize();
     for (const side of ['nozL', 'nozR']) {
       const noz = n(side); if (!noz) continue;
-      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.1, 10, 1, true), glowMat(kind === 'kestrel' ? 0x6cc4ff : 0xff9a50, 0.9));
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.1, 10, 1, true), glowMat(isHero(kind) ? 0x6cc4ff : 0xff9a50, 0.9));
       fl.geometry.translate(0, -0.55, 0); fl.geometry.rotateX(Math.PI);
       fl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); fl.position.copy(dir).multiplyScalar(0.12); fl.scale.setScalar(0.001);
       noz.add(fl); this.flames.push(fl);
-      if (kind === 'kestrel') { // 0.18: a white-hot core and a soft outer sheath ride inside the long jet
+      if (isHero(kind)) { // 0.18: a white-hot core and a soft outer sheath ride inside the long jet
         const core = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.8, 8, 1, true), glowMat(0xeaf8ff, 1)); core.geometry.translate(0, -0.4, 0); core.geometry.rotateX(Math.PI); fl.add(core);
         const sheath = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.25, 10, 1, true), glowMat(0x2f7cff, 0.32)); sheath.geometry.translate(0, -0.62, 0); sheath.geometry.rotateX(Math.PI); fl.add(sheath);
       }
     }
     const hilt = n('hilt');
-    const bladeCol = kind === 'kestrel' ? 0x6ae0ff : 0xff7090, hero = kind === 'kestrel';
+    const bladeCol = isHero(kind) ? 0x6ae0ff : 0xff7090, hero = isHero(kind);
     this.blade = new THREE.Mesh(cyl(hero ? 0.09 : 0.06, hero ? 0.13 : 0.09, hero ? 2.2 : 1.9, 8), glowMat(bladeCol, hero ? 1 : 0.95));
     this.blade.geometry.rotateX(Math.PI / 2); this.blade.geometry.translate(0, 0, hero ? 1.25 : 1.1);
     const core = new THREE.Mesh(cyl(hero ? 0.06 : 0.025, hero ? 0.085 : 0.04, hero ? 2.1 : 1.8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -222,7 +226,7 @@ export class Mech {
     for (const v of this.vents) follow(v, [1.12, 1.02, 1.06]);
     follow(this.hatch, [1.12, 1.02, 1.06]);
     this.decals(kind);
-    if (kind === 'kestrel') {
+    if (isHero(kind)) {
       // visor glint: a four-point star that flashes across the eyes
       this.glintS = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: 0xe8fff0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
       this.glintS.position.set(0.05, 0.16, 0.24); this.glintS.scale.setScalar(0.001); this.head.add(this.glintS);
@@ -252,7 +256,7 @@ export class Mech {
       rod(anchor(this.torso, s * 0.14, 0.86, -0.12), anchor(this.head, s * 0.1, 0.06, -0.1), 0.035, hose);
       rod(anchor(this.torso, s * 0.2, 0.08, -0.22), anchor(this.hips, s * 0.24, -0.04, -0.2), 0.04, hose);
       const vn = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.14, 8), dark); vn.position.set(s * 0.12, -0.45, -0.24); vn.rotation.x = 0.5; shin.add(vn);
-      const vf = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.5, 8, 1, true), glowMat(kind === 'kestrel' ? 0x6cc4ff : 0xff9a50, 0.85)); vf.geometry.translate(0, -0.25, 0); vf.position.y = -0.07; vf.scale.setScalar(0.001); vn.add(vf); this.verniers.push(vf);
+      const vf = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.5, 8, 1, true), glowMat(isHero(kind) ? 0x6cc4ff : 0xff9a50, 0.85)); vf.geometry.translate(0, -0.25, 0); vf.position.y = -0.07; vf.scale.setScalar(0.001); vn.add(vf); this.verniers.push(vf);
     }
     this.updateRods();
   }
@@ -267,14 +271,14 @@ export class Mech {
       m.userData.decal = true; m.castShadow = false; m.raycast = () => {}; par.add(m); return m;
     };
     const wing = (nm: string) => this.wings.find(w => w.name.endsWith(nm)) ?? null;
-    if (kind === 'kestrel') {
+    if (isHero(kind)) {
       put(this.pads[0] ?? null, decalTex('halcyon'), 0.34, 0.26, -0.29, -0.22, 0, 'x-', [1.16, 1.04, 1.12]);
       put(this.torso, decalTex('caution'), 0.56, 0.1, 0, 0.74, -0.6, 'z-', T);
-      put(this.torso, decalTex('stencil:AV-7  KESTREL  07'), 0.52, 0.07, 0, 0.62, -0.6, 'z-', T);
+      put(this.torso, decalTex(kind === 'bastion' ? 'stencil:AH-4  BASTION  12' : kind === 'swift' ? 'stencil:AL-9  SWIFT  03' : 'stencil:AV-7  KESTREL  07'), 0.52, 0.07, 0, 0.62, -0.6, 'z-', T);
       put(this.torso, decalTex('stencil:NO STEP'), 0.2, 0.05, 0.29, 0.44, 0.346, 'z+', T);
       // 0.18: small stencils on the thighs and forearm, like the title art's markings
-      put(this.legL, decalTex('stencil:AV-7'), 0.18, 0.05, -0.02, -0.42, 0.284, 'z+', [1, 1, 1]);
-      put(this.legR, decalTex('stencil:07'), 0.12, 0.06, 0.02, -0.42, 0.284, 'z+', [1, 1, 1]);
+      put(this.legL, decalTex(kind === 'bastion' ? 'stencil:AH-4' : kind === 'swift' ? 'stencil:AL-9' : 'stencil:AV-7'), 0.18, 0.05, -0.02, -0.42, 0.284, 'z+', [1, 1, 1]);
+      put(this.legR, decalTex(kind === 'bastion' ? 'stencil:12' : kind === 'swift' ? 'stencil:03' : 'stencil:07'), 0.12, 0.06, 0.02, -0.42, 0.284, 'z+', [1, 1, 1]);
       put(this.foreL, decalTex('stencil:HALCYON'), 0.2, 0.045, 0, -0.42, 0.205, 'z+', [1, 1, 1]);
       const k = killTex(); this.killCv = k.image as HTMLCanvasElement; this.killTex = k; this.setKills(0);
       put(wing('wingL'), k, 0.26, 0.13, -0.3, 0.036, -0.11, 'y+');
@@ -347,7 +351,7 @@ export class Mech {
       this.footL.rotation.x = -this.legL.rotation.x - this.shinL.rotation.x + this.lean * 0.5; this.footR.rotation.x = -this.legR.rotation.x - this.shinR.rotation.x + this.lean * 0.5;
     }
     // 0.17: the Kestrel's OVA stance: knees bent, feet wide, leaning forward into the fight (eases off in a boost)
-    if (this.kind === 'kestrel' && !this.dead) {
+    if (isHero(this.kind) && !this.dead) {
       const st = 1 - b * 0.6;
       this.hips.position.y -= 0.035 * st; this.hips.rotation.x += 0.1 * st;
       this.legL.rotation.x -= 0.24 * st; this.legR.rotation.x -= 0.17 * st; this.shinL.rotation.x += 0.44 * st; this.shinR.rotation.x += 0.33 * st;
@@ -368,9 +372,9 @@ export class Mech {
     this.head.rotation.y = Math.max(-0.4, Math.min(0.4, yawRel - yr)) * (1 - id) + scan * id;
     this.head.rotation.x = id * 0.12;
     this.recoil = Math.max(0, this.recoil - dt * 9);
-    const kick = this.kind === 'kestrel' ? 1.6 : 1;
+    const kick = isHero(this.kind) ? 1.6 : 1;
     this.armR.rotation.set(-1.45 + this.recoil * 0.25 * kick + id * 1.0, 0, 0.12 + id * 0.08); this.foreR.rotation.set(-0.12 - this.recoil * 0.3 * kick - id * 0.35, 0, 0);
-    if (this.kind === 'kestrel') { this.torso.rotation.x += this.recoil * 0.06; this.hips.position.y -= id * 0.05; }
+    if (isHero(this.kind)) { this.torso.rotation.x += this.recoil * 0.06; this.hips.position.y -= id * 0.05; }
     // visor blink and vent steam while idle (game.ts reads puff)
     if (id > 0.5) {
       this.blinkT -= dt; if (this.blinkT <= 0) this.blinkT = 2.5 + Math.random() * 3;
@@ -389,7 +393,7 @@ export class Mech {
       this.torso.rotation.y = yr + this.slashDir * (k - 0.5) * 0.9;
       this.blade.visible = true;
     } else {
-      if (this.kind === 'kestrel') { this.armL.rotation.set(s * 0.4 * w + b * 0.95, 0, -0.18 - b * 0.55); this.foreL.rotation.set(-0.3 - b * 0.25, 0, 0); } // 0.18: left arm swept back in the boost
+      if (isHero(this.kind)) { this.armL.rotation.set(s * 0.4 * w + b * 0.95, 0, -0.18 - b * 0.55); this.foreL.rotation.set(-0.3 - b * 0.25, 0, 0); } // 0.18: left arm swept back in the boost
       else { this.armL.rotation.set(s * 0.4 * w - b * 0.5, 0, -0.18 - b * 0.25); this.foreL.rotation.set(-0.3 - b * 0.4, 0, 0); }
       // harpoon: the left arm comes up level to shoot the anchor, then drops back
       this.aimL = Math.max(0, this.aimL - dt); this.aimLK += ((this.aimL > 0 ? 1 : 0) - this.aimLK) * Math.min(1, dt * 14);
@@ -398,9 +402,9 @@ export class Mech {
     }
     // living thrusters: a low shimmer at rest, full flame on boost, a big flare on the dash
     this.flare = Math.max(0, this.flare - dt * 4);
-    const pilot = this.kind === 'kestrel' && !this.dead ? 0.16 + Math.random() * 0.06 : 0;
+    const pilot = isHero(this.kind) && !this.dead ? 0.16 + Math.random() * 0.06 : 0;
     const fl = Math.max(pilot, b > 0.05 ? b * (0.85 + Math.random() * 0.35) : 0) + this.flare * 1.1;
-    { const hero = this.kind === 'kestrel', len = hero ? 2.6 : 1.3, wid = hero ? 0.7 : 0.5; // 0.18: the Kestrel's big boosters throw long jets
+    { const hero = isHero(this.kind), len = hero ? 2.6 : 1.3, wid = hero ? 0.7 : 0.5; // 0.18: the Kestrel's big boosters throw long jets
       for (const f of this.flames) f.scale.set(0.7 + fl * wid, fl * len + 0.001, 0.7 + fl * wid); }
     { const v = this.dead ? 0 : Math.max(b * (0.6 + Math.random() * 0.4), this.flare * 0.9, this.crouch > 0 ? 0.5 : 0); for (let i = 0; i < this.verniers.length; i++) { const e = Math.max(v, this.vern[i % 2] * (0.85 + Math.random() * 0.3)); this.verniers[i].scale.set(1 + e * 0.4, e + 0.001, 1 + e * 0.4); } this.vern[0] = Math.max(0, this.vern[0] - dt * 5); this.vern[1] = Math.max(0, this.vern[1] - dt * 5); }
     // ---- moving armour: shoulder pads lag and flare, skirts lift when skating or airborne, vents dump heat
@@ -418,11 +422,11 @@ export class Mech {
       if (sR) sR.rotation.z = this.skL * 0.8 + Math.max(0, this.bank) * 0.6;
       if (sF) sF.rotation.x = -(this.skL * 0.9 + Math.max(0, -Math.min(this.legL.rotation.x, this.legR.rotation.x)) * 0.7 + this.crouch * 0.3);
       if (sB) sB.rotation.x = this.skL * 0.7 + Math.max(0, Math.max(this.legL.rotation.x, this.legR.rotation.x)) * 0.4;
-      if (this.kind !== 'kestrel' && this.recoil > 0.95) this.heat = Math.min(1, this.heat + 0.12);
-      this.heat = Math.max(0, this.heat - dt * (this.kind === 'kestrel' ? 0.3 : 0.25));
+      if (!isHero(this.kind) && this.recoil > 0.95) this.heat = Math.min(1, this.heat + 0.12);
+      this.heat = Math.max(0, this.heat - dt * (isHero(this.kind) ? 0.3 : 0.25));
       this.ventK += ((this.heat > 0.2 && !this.dead ? 1 : 0) - this.ventK) * Math.min(1, dt * 8);
-      for (const v of this.vents) v.rotation.x = this.kind === 'kestrel' ? -this.ventK * 1.15 : this.ventK * 0.9;
-      if (this.kind === 'kestrel' && this.heat > 0.3 && Math.random() < dt * 5) this.puff = true;
+      for (const v of this.vents) v.rotation.x = isHero(this.kind) ? -this.ventK * 1.15 : this.ventK * 0.9;
+      if (isHero(this.kind) && this.heat > 0.3 && Math.random() < dt * 5) this.puff = true;
       this.hatchK += (this.hatchOpen - this.hatchK) * Math.min(1, dt * 7);
       if (this.hatch) this.hatch.rotation.x = -1.25 * this.hatchK * this.hatchK * (3 - 2 * this.hatchK);
     }

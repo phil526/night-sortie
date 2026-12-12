@@ -303,7 +303,7 @@ export class Level {
 
   // ------------------------------------------------------------------ 8: escort
   /** Who an enemy shoots at: escort-wave units go for the walker. */
-  targetOf(e: Enemy) { const w = this.walker; return e.escort && w && !w.dead && !w.safe ? w : this.g.p; }
+  targetOf(e: Enemy) { const w = this.walker; return e.escort && w && !w.dead && !w.safe ? w : this.g.nearestPlayer(e.x, e.z); }
   hitWalker(x0: number, z0: number, b: { x: number; z: number; dmg: number }) {
     const w = this.walker; if (!w || w.dead || w.safe || !w.started) return false;
     if (Math.hypot(b.x - w.x, b.z - w.z) > 2.2 && Math.hypot(x0 - w.x, z0 - w.z) > 2.2) return false;
