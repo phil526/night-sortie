@@ -224,7 +224,7 @@ export class Input {
 
   // ---------------------------------------------------------------- pads
   pads(): Gamepad[] {
-    const list = navigator.getGamepads ? navigator.getGamepads() : [];
+    const list = navigator.getGamepads ? ((globalThis as typeof globalThis & { TrocaderoPad?: { read(): ReturnType<Navigator['getGamepads']> } }).TrocaderoPad?.read() ?? navigator.getGamepads()) : [];
     const out: Gamepad[] = [];
     for (const p of list) if (p && p.connected && p.axes.length >= 2 && p.buttons.length >= 4) out.push(p);
     return out;
@@ -250,10 +250,10 @@ export class Input {
     inp.reload = any('reload'); inp.hop = any('hop'); inp.strike = any('strike'); inp.special = any('special');
     if (this.chase && !second) {
       // 0.24.0 lock-on shooter layout (third person only): RT fire, LT zoom, RB hold-to-paint missiles, R3 lock,
-      // D-pad up fire support, down reload, left/right switch target. The other buttons keep their bindings.
+      // D-pad up fire support, down saber, left/right switch target. The other buttons keep their bindings.
       const taken = new Set([5, 6, 7, 11, 12, 13, 14, 15]), own = (a: keyof PadBinds) => !!B[a]?.some(i => !taken.has(i) && btn(i));
-      inp.fire = btn(7); inp.zoom = btn(6); inp.missile = btn(5); inp.strike = btn(12); inp.reload = btn(13);
-      inp.boost = own('boost'); inp.saber = own('saber'); inp.repair = own('repair'); inp.hop = own('hop'); inp.special = own('special');
+      inp.fire = btn(7); inp.zoom = btn(6); inp.missile = btn(5); inp.strike = btn(12); inp.reload = own('reload') || (B.reload?.includes(5) && btn(13)) || false;
+      inp.boost = own('boost'); inp.saber = own('saber') || (!!B.saber?.includes(5) && btn(13)); inp.repair = own('repair'); inp.hop = own('hop'); inp.special = own('special');
       if (p.mapping === 'standard') { inp.mx = lx; inp.mz = ly; }
       const lk = btn(11); if (lk && !this.lockPrev[p.index]) this.lockTapQ = true; this.lockPrev[p.index] = lk;
       const dx = btn(14) ? -1 : btn(15) ? 1 : 0; if (dx && dx !== this.dpPrev[p.index]) this.flickQ = dx; this.dpPrev[p.index] = dx;

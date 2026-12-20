@@ -20,12 +20,15 @@ export const defaultKeys = (): KeyBinds => ({
   repair: ['KeyC', 'KeyH'], reload: ['KeyR'], strike: ['KeyG', 'KeyX'], map: ['Tab', 'KeyM'], cam: ['KeyT'],
   aimUp: ['ArrowUp'], aimDown: ['ArrowDown'], aimLeft: ['ArrowLeft'], aimRight: ['ArrowRight'],
 });
-export const defaultPad = (): PadBinds => ({ fire: [7], boost: [0], hop: [1], missile: [6], saber: [2], special: [4], repair: [3], reload: [5], strike: [11], map: [8], cam: [10] });
+export const defaultPad = (): PadBinds => ({ fire: [7], boost: [1], hop: [0], missile: [6], saber: [5], special: [4], repair: [3], reload: [2], strike: [11], map: [8], cam: [10] });
 
 /** Fill in anything missing from an older save (new actions get their defaults). */
 export function mergeBinds(k: Partial<KeyBinds> | undefined, p: PadBinds | undefined): { keys: KeyBinds; pad: PadBinds } {
   const keys = defaultKeys(), pad = defaultPad();
   if (k) for (const a of BIND_ACTS) if (Array.isArray(k[a])) keys[a] = k[a]!.slice(0, 2);
+  // Move only saved copies of the complete old factory pad.
+  const former: PadBinds = { fire: [7], boost: [0], hop: [1], missile: [6], saber: [2], special: [4], repair: [3], reload: [5], strike: [11], map: [8], cam: [10] };
+  if (p && PAD_ACTS.every(a => JSON.stringify(p?.[a]) === JSON.stringify(former[a]))) p = undefined;
   if (p) for (const a of PAD_ACTS) if (Array.isArray(p[a])) pad[a] = p[a]!.slice(0, 2);
   // 0.12: LB moved from boost to the new special weapon; free it on saves that still have the old boost default
   if (p && !Array.isArray(p.special)) { const b = pad.boost ?? []; if (b.includes(4)) pad.boost = b.filter(x => x !== 4); if (!pad.boost!.length) pad.boost = [0]; for (const a of PAD_ACTS) if (a !== 'special' && pad[a]?.includes(4)) pad.special = []; }
