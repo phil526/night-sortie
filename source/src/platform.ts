@@ -30,6 +30,6 @@ export function claimController() {
 const ARCADE_HOST = /^(phil526\.github\.io|(www\.)?trocaderoarcade\.com)$/.test(location.hostname);
 export const ARCADE = ARCADE_HOST || new URLSearchParams(location.search).has('arcade');
 // 0.16.1: the arcade moved to trocaderoarcade.com; go back to whichever arcade address the game was opened from
-export const ARCADE_URL = ARCADE_HOST ? location.origin + '/' : 'https://phil526.github.io/';
+export const ARCADE_URL = ARCADE_HOST ? location.origin + '/' : 'https://www.trocaderoarcade.com/';
 /** Leaves for the arcade's home page, a moment after the menu sound has started. */
 export function goToArcade() { setTimeout(() => { location.href = ARCADE_URL; }, 200); }
